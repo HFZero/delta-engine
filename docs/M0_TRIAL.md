@@ -25,7 +25,7 @@ you to load the `.nki` and press Enter, and saves the state. It then restarts th
 plays a short phrase at velocity 60 and reports engine CPU and process RSS (`ps`). Record those numbers in Results.
 
 You do not need `plugins.scan` for this: `plugins.describe` / `instrument.load` take the file path. Scanning is out of
-process (`delta-engine-scan`, killed after 20 s per file; hangs/crashes are listed under `blocked` and skipped next time);
+process (`delta-engine-scan`, killed after 60 s per file, background priority, one at a time; hangs/crashes are listed under `blocked` and skipped next time);
 `plugins.scan` is VST3-only by default, AudioUnit only if you list `AudioUnit` in `formats`. `instrument.load` itself still
 instantiates the plugin inside the engine (known limitation until M7); SIGTERM always ends the engine within ~5 s.
 

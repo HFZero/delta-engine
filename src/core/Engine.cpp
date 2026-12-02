@@ -197,6 +197,8 @@ void Engine::process(float* const* out, int numChannels, int numSamples) noexcep
         const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         const double budget = numSamples / sr.load(std::memory_order_relaxed);
         const float ratio = static_cast<float>(elapsed / budget);
+        if (elapsed > budget)
+            callbackOverruns.fetch_add(1, std::memory_order_relaxed);
         cpu.store(0.9f * cpu.load(std::memory_order_relaxed) + 0.1f * ratio, std::memory_order_relaxed);
     }
 }

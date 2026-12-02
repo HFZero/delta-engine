@@ -59,6 +59,14 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown)
         options.pathsGiven = pathsGiven;
         options.timeoutMs = static_cast<int>(pr::optInt(p, "timeoutMs", 100, 3600000).value_or(defaultScanTimeoutMs));
         options.rescanBlocked = pr::optBool(p, "rescanBlocked").value_or(false);
+        options.pauseMs = static_cast<int>(pr::optInt(p, "pauseMs", 0, 60000).value_or(defaultScanPauseMs));
+        if (pr::has(p, "scanPriority"))
+        {
+            const auto sp = p["scanPriority"].toString();
+            if (sp != "background" && sp != "normal")
+                pr::fail(pr::err::invalidField, "scanPriority must be \"background\" or \"normal\"");
+            options.backgroundPriority = sp == "background";
+        }
         const bool wait = pr::optBool(p, "wait").value_or(false);
         const int waitTimeoutMs = static_cast<int>(pr::optInt(p, "waitTimeoutMs", 100, 86400000).value_or(300000));
         return controller.scan(options, wait, waitTimeoutMs);

@@ -102,6 +102,8 @@ public:
     std::uint64_t pendingOverflowCount() const { return pendingOverflow.load(); }
     std::uint64_t staleEventCount() const { return staleEvents.load(); }
     std::uint64_t lateEventCount() const { return lateEvents.load(); }
+    /** Audio callbacks whose processing took longer than the buffer duration (cumulative). */
+    std::uint64_t callbackOverrunCount() const { return callbackOverruns.load(std::memory_order_relaxed); }
 
     // ---- message thread -----------------------------------------------------
     struct Attached
@@ -158,7 +160,7 @@ private:
     int heapCount = 0;
     std::uint64_t nextSeq = 0;
 
-    std::atomic<std::uint64_t> fifoOverflow { 0 }, pendingOverflow { 0 }, staleEvents { 0 }, lateEvents { 0 };
+    std::atomic<std::uint64_t> fifoOverflow { 0 }, pendingOverflow { 0 }, staleEvents { 0 }, lateEvents { 0 }, callbackOverruns { 0 };
 };
 
 } // namespace delta

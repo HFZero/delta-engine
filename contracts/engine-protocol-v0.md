@@ -81,11 +81,11 @@ Result:
 | `anchor` | `{host_ns, position, sample_rate, speed}` | see Time model |
 | `hostNowNs` | int | now, on the anchor clock |
 | `tokens` | string[] | loaded instrument tokens |
-| `counters` | object | `fifoOverflow`, `pendingOverflow`, `staleEvents`, `lateEvents` (cumulative) |
+| `counters` | object | `fifoOverflow`, `pendingOverflow`, `staleEvents`, `lateEvents`, `callbackOverruns` (cumulative; the last = audio callbacks that took longer than the buffer duration) |
 
 ### `plugins.scan`
 
-Request: `{"cmd":"plugins.scan","formats":["VST3"],"paths":["/Library/Audio/Plug-Ins/VST3", "/path/to/X.vst3"],"timeoutMs":20000,"rescanBlocked":false,"wait":false}`
+Request: `{"cmd":"plugins.scan","formats":["VST3"],"paths":["/Library/Audio/Plug-Ins/VST3", "/path/to/X.vst3"],"timeoutMs":60000,"rescanBlocked":false,"pauseMs":50,"scanPriority":"background","wait":false}`
 
 - `formats` (optional, default `["VST3"]`): which plugin formats to scan, from `VST3`, `AudioUnit` (alias `AU`).
   **AudioUnit is scanned only when it is listed explicitly.** A format that is not listed is never touched.
@@ -94,7 +94,13 @@ Request: `{"cmd":"plugins.scan","formats":["VST3"],"paths":["/Library/Audio/Plug
   `AudioUnit` with `paths`, a path may be an identifier (`AudioUnit:Synths/aumu,...`), a `.component` bundle, or a
   folder searched for `.component` bundles; JUCE's own AU search is never used in that case because it enumerates
   every system AU regardless of the folder.
-- `timeoutMs` (optional, 100..3600000, default 20000): per-file limit for the scanner process.
+- `timeoutMs` (optional, 100..3600000, default 60000): per-file limit for the scanner process (Vienna Instruments
+  plugins need ~20 s).
+- `pauseMs` (optional, 0..60000, default 50): pause after each file that needed a scanner process, so the machine
+  (and the audio callback) can breathe.
+- `scanPriority` (optional, `"background"` (default) | `"normal"`): the scanner child lowers its own priority
+  first thing (macOS `setpriority(PRIO_DARWIN_PROCESS, 0, PRIO_DARWIN_BG)`: CPU, I/O and network; Linux nice 19 and
+  idle I/O class). Only one scanner process runs at a time, across all scans and `plugins.describe` calls.
 - `rescanBlocked` (optional, default false): re-examine files recorded as blocked (see below).
 - `wait` (optional, default false) and `waitTimeoutMs` (optional, default 300000): with `wait: true` the reply is held
   until the scan is done or `waitTimeoutMs` passes, and has the shape of `plugins.scan.status`
@@ -111,7 +117,8 @@ it is recorded with `reason` `timeout`, `crash` (died by signal / exit code 0 or
 A file that is simply not a plugin is an `errors` entry (not blocked).
 
 Results are cached in `<stateDir>/plugin-cache.json`, keyed by format + path and the file's modification time;
-blocked files are cached too. To learn about one known plugin file use `plugins.describe`; to use it use
+blocked files are cached too. The cache file is re-read whenever its modification time changed (a missing file means
+an empty cache), before each scan file / `plugins.describe`, so deleting it forces a rescan. To learn about one known plugin file use `plugins.describe`; to use it use
 `instrument.load` directly. A full scan is not a prerequisite for either.
 
 ### `plugins.scan.status`
@@ -127,12 +134,13 @@ Request: `{"cmd":"plugins.scan.status","scanId":"scan-1"}` (unknown id: `invalid
 | `blocked` | `[{format,file,reason,exitCode,message,cached}]` | `cached: true` = skipped because it was blocked earlier |
 | `errors` | `[{format,file,message,...}]` | files that are not plugins / could not be examined |
 | `elapsedMs` | int | |
+| `callbackOverruns` | int | audio callback overruns the engine counted while this scan ran (`counters.callbackOverruns` delta) |
 
 The last 16 scans are kept. Formats: `VST3`, `AudioUnit` (macOS), `internal`.
 
 ### `plugins.describe`
 
-Request: `{"cmd":"plugins.describe","format":"VST3","fileOrIdentifier":"/Library/Audio/Plug-Ins/VST3/Kontakt 8.vst3","timeoutMs":20000,"rescanBlocked":false}`
+Request: `{"cmd":"plugins.describe","format":"VST3","fileOrIdentifier":"/Library/Audio/Plug-Ins/VST3/Kontakt 8.vst3","timeoutMs":60000,"rescanBlocked":false}`
 
 Returns `{"plugins":[{format,name,manufacturer,fileOrIdentifier,uid}, ...]}` for exactly that one file/bundle/identifier
 (more than one entry only if the file is a multi-plugin shell). Nothing else is scanned. Uses the same scanner process,
@@ -141,7 +149,7 @@ says why). `format` accepts `VST3`, `AudioUnit` (`AU`), `internal`.
 
 ### `instrument.load`
 
-Request: `{"cmd":"instrument.load","token":"V_Vc1","plugin":{"fileOrIdentifier":"...","format":"VST3","name":"optional"},"scanTimeoutMs":20000}`
+Request: `{"cmd":"instrument.load","token":"V_Vc1","plugin":{"fileOrIdentifier":"...","format":"VST3","name":"optional"},"scanTimeoutMs":60000}`
 
 `format` accepts `VST3`, `AudioUnit` (alias `AU`), `internal`. The plugin is located directly from
 `fileOrIdentifier` (e.g. a `.vst3` bundle path); no prior `plugins.scan` is needed. Its description comes from the

@@ -43,7 +43,7 @@
         { "properties": { "cmd": { "const": "engine.status" } } },
         { "properties": { "cmd": { "const": "engine.shutdown" } } },
         { "properties": { "cmd": { "const": "instrument.list" } } },
-        { "properties": { "cmd": { "const": "plugins.scan" }, "formats": { "type": "array", "items": { "enum": ["VST3", "AudioUnit", "AU"] } }, "paths": { "type": "array", "items": { "type": "string" } }, "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 3600000 }, "rescanBlocked": { "type": "boolean" }, "wait": { "type": "boolean" }, "waitTimeoutMs": { "type": "integer", "minimum": 100, "maximum": 86400000 } } },
+        { "properties": { "cmd": { "const": "plugins.scan" }, "formats": { "type": "array", "items": { "enum": ["VST3", "AudioUnit", "AU"] } }, "paths": { "type": "array", "items": { "type": "string" } }, "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 3600000 }, "rescanBlocked": { "type": "boolean" }, "pauseMs": { "type": "integer", "minimum": 0, "maximum": 60000 }, "scanPriority": { "enum": ["background", "normal"] }, "wait": { "type": "boolean" }, "waitTimeoutMs": { "type": "integer", "minimum": 100, "maximum": 86400000 } } },
         { "properties": { "cmd": { "const": "plugins.scan.status" }, "scanId": { "type": "string" } }, "required": ["scanId"] },
         { "properties": { "cmd": { "const": "plugins.describe" }, "format": { "enum": ["VST3", "AudioUnit", "AU", "internal"] }, "fileOrIdentifier": { "type": "string", "minLength": 1 }, "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 3600000 }, "rescanBlocked": { "type": "boolean" } }, "required": ["format", "fileOrIdentifier"] },
         { "properties": { "cmd": { "const": "instrument.load" }, "token": { "$ref": "#/$defs/token" }, "plugin": { "$ref": "#/$defs/pluginRef" }, "scanTimeoutMs": { "type": "integer", "minimum": 100, "maximum": 3600000 } }, "required": ["token", "plugin"] },
@@ -75,12 +75,13 @@
           }
         },
         "hostNowNs": { "type": "integer" },
+        "callbackOverruns": { "type": "integer", "minimum": 0 },
         "tokens": { "type": "array", "items": { "$ref": "#/$defs/token" } },
         "counters": {
           "type": "object",
           "properties": {
             "fifoOverflow": { "type": "integer" }, "pendingOverflow": { "type": "integer" },
-            "staleEvents": { "type": "integer" }, "lateEvents": { "type": "integer" }
+            "staleEvents": { "type": "integer" }, "lateEvents": { "type": "integer" }, "callbackOverruns": { "type": "integer" }
           }
         },
         "plugins": { "type": "array", "items": { "$ref": "#/$defs/pluginRef" } },

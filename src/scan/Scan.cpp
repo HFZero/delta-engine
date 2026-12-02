@@ -8,6 +8,10 @@
 #include <iostream>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <unistd.h>
+#include <sys/resource.h>
+#if JUCE_LINUX
+ #include <sys/syscall.h>
+#endif
 
 namespace
 {
@@ -29,6 +33,23 @@ juce::var failure(const juce::String& message)
 
 int main(int argc, char** argv)
 {
+    // First thing: keep the scanner from competing with the engine's audio thread.
+    bool background = true;
+    for (int i = 1; i + 1 < argc; ++i)
+        if (juce::String(argv[i]) == "--priority")
+            background = juce::String(argv[i + 1]) != "normal";
+    if (background)
+    {
+#if JUCE_MAC
+        ::setpriority(PRIO_DARWIN_PROCESS, 0, PRIO_DARWIN_BG); // lowers CPU, I/O and network priority
+#else
+        ::setpriority(PRIO_PROCESS, 0, 19);
+  #if JUCE_LINUX && defined(SYS_ioprio_set)
+        ::syscall(SYS_ioprio_set, 1 /* IOPRIO_WHO_PROCESS */, 0, (3 << 13) /* IOPRIO_CLASS_IDLE */);
+  #endif
+#endif
+    }
+
     juce::String format, file;
     for (int i = 1; i < argc; ++i)
     {
@@ -37,7 +58,7 @@ int main(int argc, char** argv)
         else if (a == "--file" && i + 1 < argc) file = juce::String::fromUTF8(argv[++i]);
     }
     if (format.isEmpty() || file.isEmpty())
-        finish(failure("usage: delta-engine-scan --format VST3|AudioUnit --file <path>"), 64);
+        finish(failure("usage: delta-engine-scan --format VST3|AudioUnit --file <path> [--priority background|normal]"), 64);
 
     juce::ScopedJuceInitialiser_GUI juceInit; // message manager: some plugin formats need one
 

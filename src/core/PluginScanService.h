@@ -4,6 +4,7 @@
 #pragma once
 #include "PluginLoader.h"
 #include <atomic>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -13,7 +14,8 @@
 namespace delta
 {
 
-inline constexpr int defaultScanTimeoutMs = 20000;
+inline constexpr int defaultScanTimeoutMs = 60000;
+inline constexpr int defaultScanPauseMs = 50;
 
 struct ScanOptions
 {
@@ -22,6 +24,8 @@ struct ScanOptions
     bool pathsGiven = false;
     int timeoutMs = defaultScanTimeoutMs; // per file
     bool rescanBlocked = false;
+    int pauseMs = defaultScanPauseMs;     // pause after each file that needed a scanner process
+    bool backgroundPriority = true;       // scanPriority "background" (default) | "normal"
 };
 
 struct ScannedPlugin
@@ -68,7 +72,11 @@ public:
     /** Examines one file or identifier (cache first, else a scanner process). Blocks the calling thread
         for at most ~timeoutMs; call it from a worker / socket thread, never the message thread. */
     FileScanResult scanFile(const juce::String& format, const juce::String& file, int timeoutMs,
-                            bool rescanBlocked, const std::atomic<bool>* cancel = nullptr);
+                            bool rescanBlocked, const std::atomic<bool>* cancel = nullptr,
+                            bool backgroundPriority = true);
+
+    /** Source of the audio-callback overrun count (engine counter); sampled at scan start / end. */
+    void setOverrunProbe(std::function<std::uint64_t()> probe);
 
     static bool toDescription(const juce::String& xml, juce::PluginDescription& out);
 
@@ -81,13 +89,17 @@ private:
     struct Scan;
 
     FileScanResult runScanner(const juce::String& format, const juce::String& file, int timeoutMs,
-                              const std::atomic<bool>* cancel);
+                              const std::atomic<bool>* cancel, bool backgroundPriority);
+    void refreshCacheIfChanged();
     void loadCache();
     void saveCacheLocked() const;
     void runScan(Scan& scan);
     juce::StringArray enumerate(const juce::String& format, const ScanOptions& options);
 
     juce::File cacheFile;
+    mutable juce::int64 cacheFileMtime = 0;   // modification time of the cache file as last read / written (0 = absent)
+    std::function<std::uint64_t()> overrunProbe;
+    std::mutex scannerMutex;          // one scanner child at a time
 
     mutable std::mutex cacheMutex;
     std::map<juce::String, CacheEntry> cache;

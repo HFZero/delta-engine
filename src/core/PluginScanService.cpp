@@ -62,6 +62,7 @@ struct PluginScanService::Scan
     String current;
     juce::Array<var> plugins, blocked, errors;
     juce::int64 startedMs = 0, finishedMs = 0;
+    std::uint64_t overrunsAtStart = 0, overrunsAtEnd = 0;
 };
 
 PluginScanService::PluginScanService(juce::File cache, juce::File scanner)
@@ -124,6 +125,8 @@ bool PluginScanService::toDescription(const String& xml, juce::PluginDescription
 void PluginScanService::loadCache()
 {
     std::lock_guard<std::mutex> lock(cacheMutex);
+    cache.clear();
+    cacheFileMtime = cacheFile.existsAsFile() ? cacheFile.getLastModificationTime().toMilliseconds() : 0;
     if (!cacheFile.existsAsFile())
         return;
     const var root = juce::JSON::parse(cacheFile.loadFileAsString());
@@ -171,12 +174,33 @@ void PluginScanService::saveCacheLocked() const
     juce::TemporaryFile tmp(cacheFile);
     if (tmp.getFile().replaceWithText(text, false, false, "\n"))
         tmp.overwriteTargetFileWithTemporary();
+    cacheFileMtime = cacheFile.existsAsFile() ? cacheFile.getLastModificationTime().toMilliseconds() : 0;
+}
+
+void PluginScanService::refreshCacheIfChanged()
+{
+    const auto now = cacheFile.existsAsFile() ? cacheFile.getLastModificationTime().toMilliseconds() : 0;
+    bool changed;
+    {
+        std::lock_guard<std::mutex> lock(cacheMutex);
+        changed = now != cacheFileMtime;
+    }
+    if (changed)
+        loadCache(); // missing file => empty cache
+}
+
+void PluginScanService::setOverrunProbe(std::function<std::uint64_t()> probe)
+{
+    std::lock_guard<std::mutex> lock(cacheMutex);
+    overrunProbe = std::move(probe);
 }
 
 // ---- one file ----------------------------------------------------------------------------
 FileScanResult PluginScanService::scanFile(const String& format, const String& file, int timeoutMs,
-                                           bool rescanBlocked, const std::atomic<bool>* cancel)
+                                           bool rescanBlocked, const std::atomic<bool>* cancel,
+                                           bool backgroundPriority)
 {
+    refreshCacheIfChanged();
     if (format == "VST3" && !juce::File(file).exists())
     {
         FileScanResult r;
@@ -199,7 +223,7 @@ FileScanResult PluginScanService::scanFile(const String& format, const String& f
         }
     }
 
-    auto r = runScanner(format, file, timeoutMs, cancel);
+    auto r = runScanner(format, file, timeoutMs, cancel, backgroundPriority);
     if (r.cacheable)
     {
         std::lock_guard<std::mutex> lock(cacheMutex);
@@ -210,8 +234,9 @@ FileScanResult PluginScanService::scanFile(const String& format, const String& f
 }
 
 FileScanResult PluginScanService::runScanner(const String& format, const String& file, int timeoutMs,
-                                             const std::atomic<bool>* cancel)
+                                             const std::atomic<bool>* cancel, bool backgroundPriority)
 {
+    std::lock_guard<std::mutex> serial(scannerMutex); // never more than one scanner child at a time
     FileScanResult r;
     r.cacheable = false; // only conclusive outcomes are cached
 
@@ -223,7 +248,8 @@ FileScanResult PluginScanService::runScanner(const String& format, const String&
     }
 
     auto proc = std::make_shared<juce::ChildProcess>();
-    const juce::StringArray args { exe.getFullPathName(), "--format", format, "--file", file };
+    const juce::StringArray args { exe.getFullPathName(), "--format", format, "--file", file,
+                                 "--priority", backgroundPriority ? "background" : "normal" };
     if (!proc->start(args, juce::ChildProcess::wantStdOut))
     {
         r.message = "cannot start scanner " + exe.getFullPathName();
@@ -387,6 +413,8 @@ void PluginScanService::runScan(Scan& scan)
         std::lock_guard<std::mutex> lock(scan.m);
         scan.total = static_cast<int>(jobs.size());
         scan.plugins.add(internalPluginVar());
+        if (overrunProbe)
+            scan.overrunsAtStart = scan.overrunsAtEnd = overrunProbe();
     }
 
     // 2. one scanner process per candidate
@@ -398,9 +426,10 @@ void PluginScanService::runScan(Scan& scan)
             std::lock_guard<std::mutex> lock(scan.m);
             scan.current = file;
         }
-        const auto r = scanFile(format, file, scan.options.timeoutMs, scan.options.rescanBlocked, &shuttingDown);
+        const auto r = scanFile(format, file, scan.options.timeoutMs, scan.options.rescanBlocked, &shuttingDown,
+                                  scan.options.backgroundPriority);
 
-        std::lock_guard<std::mutex> lock(scan.m);
+        std::unique_lock<std::mutex> lock(scan.m);
         if (r.status == FileScanResult::Status::ok)
             for (auto& p : r.plugins)
                 scan.plugins.add(p.ref);
@@ -409,11 +438,19 @@ void PluginScanService::runScan(Scan& scan)
         else
             scan.errors.add(toVar(r, format, file));
         ++scan.done;
+        if (overrunProbe)
+            scan.overrunsAtEnd = overrunProbe();
+        const bool ranScanner = !r.fromCache;
+        lock.unlock();
+        for (int waited = 0; ranScanner && waited < scan.options.pauseMs && !shuttingDown.load(); waited += 10)
+            juce::Thread::sleep(std::min(10, scan.options.pauseMs - waited));
     }
 
     std::lock_guard<std::mutex> lock(scan.m);
     scan.current = {};
     scan.finishedMs = juce::Time::currentTimeMillis();
+    if (overrunProbe)
+        scan.overrunsAtEnd = overrunProbe();
     scan.state = "done";
 }
 
@@ -463,7 +500,8 @@ bool PluginScanService::status(const String& scanId, var& out) const
         { "progress", protocol::makeObject({ { "done", s.done }, { "total", s.total }, { "current", s.current } }) },
         { "foundCount", s.plugins.size() }, { "blockedCount", s.blocked.size() },
         { "plugins", var(s.plugins) }, { "blocked", var(s.blocked) }, { "errors", var(s.errors) },
-        { "elapsedMs", static_cast<juce::int64>(end - s.startedMs) } });
+        { "elapsedMs", static_cast<juce::int64>(end - s.startedMs) },
+        { "callbackOverruns", static_cast<juce::int64>(s.overrunsAtEnd - s.overrunsAtStart) } });
     return true;
 }
 

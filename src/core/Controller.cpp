@@ -14,6 +14,7 @@ Controller::Controller(Engine& e, StateStore& s, PluginLoader& l, PluginScanServ
                        MainThreadRunner r, IWindowHost* w)
     : engine(e), store(s), loader(l), scanner(sc), runner(std::move(r)), windows(w)
 {
+    scanner.setOverrunProbe([this] { return engine.callbackOverrunCount(); });
 }
 
 void Controller::setDeviceInfo(const DeviceInfo& info)
@@ -86,7 +87,8 @@ var Controller::status()
               { "fifoOverflow", static_cast<juce::int64>(engine.fifoOverflowCount()) },
               { "pendingOverflow", static_cast<juce::int64>(engine.pendingOverflowCount()) },
               { "staleEvents", static_cast<juce::int64>(engine.staleEventCount()) },
-              { "lateEvents", static_cast<juce::int64>(engine.lateEventCount()) } }) } });
+              { "lateEvents", static_cast<juce::int64>(engine.lateEventCount()) },
+              { "callbackOverruns", static_cast<juce::int64>(engine.callbackOverrunCount()) } }) } });
 }
 
 var Controller::scan(const ScanOptions& options, bool wait, int waitTimeoutMs)

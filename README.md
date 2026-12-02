@@ -111,7 +111,7 @@ Terminal 2 (`ctl=build/delta-engine-ctl_artefacts/Release/delta-engine-ctl`):
 ```sh
 # 1. look at one plugin (no scan; instrument.load below also works without it).
 #    A full scan is VST3-only by default; AudioUnit only if you list it in "formats".
-#    Scans run out of process (delta-engine-scan, 20 s per file) in the background:
+#    Scans run out of process (delta-engine-scan, 60 s per file, background priority) in the background:
 #    $ctl '{"id":1,"cmd":"plugins.scan","wait":true,"paths":["/Library/Audio/Plug-Ins/VST3"]}'  (or poll plugins.scan.status)
 $ctl '{"id":1,"cmd":"plugins.describe","format":"VST3","fileOrIdentifier":"/Library/Audio/Plug-Ins/VST3/SM Cello.vst3"}'
 
@@ -156,7 +156,7 @@ measure and how is in [`docs/M0_TRIAL.md`](docs/M0_TRIAL.md).
 
 ## Known M0 limitations
 
-- Plugin **scanning** is out of process (`delta-engine-scan`, one process per file, timeout 20 s, results and blocked
+- Plugin **scanning** is out of process (`delta-engine-scan`, one process per file, serial, background priority, timeout 60 s, results and blocked
   files cached in `<stateDir>/plugin-cache.json`). Plugin **instantiation** (`instrument.load`) is still in the engine
   process until M7 isolation: a plugin that hangs or crashes there hangs or crashes the engine. SIGTERM/SIGINT still
   end the process (watchdog: clean shutdown, `_exit` after 5 s). The engine finds `delta-engine-scan` next to its own

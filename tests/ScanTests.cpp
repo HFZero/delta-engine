@@ -122,19 +122,30 @@ TEST_CASE("scan: timeout and crash are blocked, cached and skipped; good plugin 
     CHECK(static_cast<bool>(again["blocked"][0]["cached"]));
     CHECK(again["plugins"].size() == 2);
 
+    // overrun counter is reported in scan status and engine.status
+    CHECK(again.hasProperty("callbackOverruns"));
+    CHECK(rig.send(R"({"id":2,"cmd":"engine.status"})")["counters"].hasProperty("callbackOverruns"));
+
+    // deleting the cache file while running forces a rescan (Good + Slow + Crash run again)
+    rig.tmp.dir.getChildFile("state/plugin-cache.json").deleteFile();
+    auto afterDelete = rig.send(scanCmd(dir, R"("wait":true,"timeoutMs":600,"pauseMs":0,"scanPriority":"normal")"));
+    REQUIRE(isOk(afterDelete));
+    CHECK(invocations(log) == 6);
+    CHECK(rig.tmp.dir.getChildFile("state/plugin-cache.json").existsAsFile());
+
     // a fresh service on the same cache file still skips them (the cache is on disk)
     {
         delta::PluginScanService other(rig.tmp.dir.getChildFile("state/plugin-cache.json"), rig.scanService.scanner());
         const auto res = other.scanFile("VST3", dir.getChildFile("Slow.vst3").getFullPathName(), 600, false);
         CHECK(res.status == delta::FileScanResult::Status::blocked);
         CHECK(res.fromCache);
-        CHECK(invocations(log) == 3);
+        CHECK(invocations(log) == 6);
     }
 
     // rescanBlocked retries only the blocked files
     auto retry = rig.send(scanCmd(dir, R"("wait":true,"timeoutMs":600,"rescanBlocked":true)"));
     REQUIRE(isOk(retry));
-    CHECK(invocations(log) == 5);
+    CHECK(invocations(log) == 8);
     CHECK(retry["blocked"].size() == 2);
 }
 
