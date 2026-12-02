@@ -68,6 +68,7 @@ struct PendingGreater
 
 Engine::Engine()
     : fifoBuffer(new ScheduledEvent[EngineConfig::fifoCapacity]),
+      playedBuffer(new PlayedRecord[EngineConfig::playedFifoCapacity]),
       heap(new Pending[EngineConfig::pendingCapacity])
 {
     for (auto& l : live)
@@ -172,6 +173,21 @@ void Engine::drainFifo() noexcept
     fifo.finishedRead(n1 + n2);
 }
 
+int Engine::popPlayed(PlayedRecord* out, int max) noexcept
+{
+    const int n = std::min(max, playedFifo.getNumReady());
+    if (n <= 0)
+        return 0;
+    int s1 = 0, n1 = 0, s2 = 0, n2 = 0;
+    playedFifo.prepareToRead(n, s1, n1, s2, n2);
+    for (int i = 0; i < n1; ++i)
+        out[i] = playedBuffer[static_cast<size_t>(s1 + i)];
+    for (int i = 0; i < n2; ++i)
+        out[n1 + i] = playedBuffer[static_cast<size_t>(s2 + i)];
+    playedFifo.finishedRead(n1 + n2);
+    return n1 + n2;
+}
+
 void Engine::process(float* const* out, int numChannels, int numSamples) noexcept
 {
     juce::ScopedNoDenormals noDenormals;
@@ -260,8 +276,22 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
                                      bytes[1] = static_cast<juce::uint8>(ev.data2 & 0x7f);
                                      bytes[2] = static_cast<juce::uint8>((ev.data2 >> 7) & 0x7f); break;
         }
-        target->midi.addEvent(bytes, 3, std::min(sampleOffset, n - 1));
+        const int offsetInBlock = std::min(sampleOffset, n - 1);
+        target->midi.addEvent(bytes, 3, offsetInBlock);
         ++target->midiCount;
+
+        if (playedCapture.load(std::memory_order_relaxed))
+        {
+            int s1 = 0, n1 = 0, s2 = 0, n2 = 0;
+            playedFifo.prepareToWrite(1, s1, n1, s2, n2);
+            if (n1 + n2 < 1)
+                playedDropped.fetch_add(1, std::memory_order_relaxed);
+            else
+            {
+                playedBuffer[static_cast<size_t>(s1)] = { blockStart + offsetInBlock, ev.gen, ev.slot, ev.type, ev.channel, ev.data1, ev.data2 };
+                playedFifo.finishedWrite(1);
+            }
+        }
     }
 
     // Render and sum to the stereo bus.

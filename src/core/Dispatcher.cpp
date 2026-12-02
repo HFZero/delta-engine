@@ -7,7 +7,8 @@ using juce::String;
 using juce::var;
 namespace pr = protocol;
 
-var Dispatcher::dispatch(const pr::Request& req, bool& shutdown)
+var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shared_ptr<EventSink>& connection,
+                         std::function<void()>& afterReply)
 {
     const auto& p = req.params;
     const auto& cmd = req.cmd;
@@ -19,6 +20,35 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown)
     {
         shutdown = true;
         return pr::makeObject({ { "shuttingDown", true } });
+    }
+
+    if (cmd == "engine.subscribe" || cmd == "engine.unsubscribe")
+    {
+        if (hub == nullptr || connection == nullptr)
+            pr::fail(pr::err::invalidRequest, cmd + " needs a socket connection");
+        const var v = p["topics"];
+        if (!pr::has(p, "topics"))
+            pr::fail(pr::err::missingField, "missing field 'topics'");
+        if (!v.isArray())
+            pr::fail(pr::err::invalidField, "'topics' must be an array of \"played\" / \"instruments\"");
+        unsigned mask = 0;
+        for (auto& item : *v.getArray())
+        {
+            if (item == var("played")) mask |= topic::played;
+            else if (item == var("instruments")) mask |= topic::instruments;
+            else pr::fail(pr::err::invalidField, "unknown topic (known: \"played\", \"instruments\")");
+        }
+        unsigned result = 0;
+        if (cmd == "engine.subscribe")
+        {
+            const bool newInstruments = (mask & topic::instruments) != 0;
+            result = hub->subscribe(connection, mask);
+            if (newInstruments)
+                afterReply = [h = hub, connection] { h->sendInstrumentsTo(connection); };
+        }
+        else
+            result = hub->unsubscribe(connection, mask);
+        return pr::makeObject({ { "topics", EventHub::topicNames(result) } });
     }
 
     auto parseOverrides = [&]() {
@@ -163,25 +193,26 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown)
     pr::fail(pr::err::unknownCommand, "unknown command '" + cmd + "'");
 }
 
-HandlerResult Dispatcher::handleLine(const String& line)
+HandlerResult Dispatcher::handleLine(const String& line, const std::shared_ptr<EventSink>& connection)
 {
     pr::Request req;
     if (auto err = pr::parseRequest(line, req))
-        return { pr::toLine(pr::errorReply(req.id, *err)), false };
+        return { pr::toLine(pr::errorReply(req.id, *err)), false, {} };
 
     bool shutdown = false;
     try
     {
-        const var body = dispatch(req, shutdown);
-        return { pr::toLine(pr::okReply(req.id, body)), shutdown };
+        std::function<void()> afterReply;
+        const var body = dispatch(req, shutdown, connection, afterReply);
+        return { pr::toLine(pr::okReply(req.id, body)), shutdown, std::move(afterReply) };
     }
     catch (const pr::ProtocolError& e)
     {
-        return { pr::toLine(pr::errorReply(req.id, e.error)), false };
+        return { pr::toLine(pr::errorReply(req.id, e.error)), false, {} };
     }
     catch (const std::exception& e)
     {
-        return { pr::toLine(pr::errorReply(req.id, { pr::err::internal, e.what() })), false };
+        return { pr::toLine(pr::errorReply(req.id, { pr::err::internal, e.what() })), false, {} };
     }
 }
 

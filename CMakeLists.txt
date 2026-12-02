@@ -51,6 +51,7 @@ add_library(delta_engine_core STATIC
   src/core/SpawnedProcess.cpp
   src/core/StateStore.cpp
   src/core/Controller.cpp
+  src/core/EventHub.cpp
   src/core/Dispatcher.cpp
   src/core/SocketServer.cpp
   src/core/RenderClock.cpp)

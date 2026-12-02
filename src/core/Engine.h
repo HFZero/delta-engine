@@ -21,6 +21,7 @@ struct EngineConfig
 {
     static constexpr int maxInstruments = 64;
     static constexpr int fifoCapacity = 8192;          // events in flight socket -> audio
+    static constexpr int playedFifoCapacity = 16384;   // "played" records audio thread -> event hub
     static constexpr int pendingCapacity = 8192;       // scheduled, not yet due (audio thread heap)
     static constexpr int maxEventsPerBlockPerInstrument = 1024;
     static constexpr int midiReserveBytes = 16 * 1024; // >= 1024 events * 9 bytes
@@ -38,6 +39,18 @@ struct ScheduledEvent
     std::uint8_t channel = 0;   // 0..15
     std::uint8_t data1 = 0;     // note or controller
     std::uint16_t data2 = 0;    // velocity / cc value (0..127) or pitch bend (0..16383)
+};
+
+/** What the audio thread actually delivered to an instrument. Compact POD, travels in a lock-free FIFO. */
+struct PlayedRecord
+{
+    std::int64_t at = 0;        // engine sample where it was rendered
+    std::uint32_t gen = 0;
+    std::uint8_t slot = 0;
+    EventType type = EventType::noteOn;
+    std::uint8_t channel = 0;
+    std::uint8_t data1 = 0;
+    std::uint16_t data2 = 0;
 };
 
 /** A hosted processor plus its preallocated render scratch. Created on the message thread. */
@@ -105,6 +118,14 @@ public:
     /** Audio callbacks whose processing took longer than the buffer duration (cumulative). */
     std::uint64_t callbackOverrunCount() const { return callbackOverruns.load(std::memory_order_relaxed); }
 
+    // ---- played stream (single consumer: the event hub thread) ----------------------
+    /** While off the audio thread records nothing. */
+    void setPlayedCapture(bool on) { playedCapture.store(on, std::memory_order_relaxed); }
+    /** Pops up to `max` records in render order; returns how many. */
+    int popPlayed(PlayedRecord* out, int max) noexcept;
+    /** Records lost because the played FIFO was full, since the previous call. */
+    std::uint64_t takePlayedDropped() { return playedDropped.exchange(0); }
+
     // ---- message thread -----------------------------------------------------
     struct Attached
     {
@@ -154,6 +175,12 @@ private:
     juce::AbstractFifo fifo { EngineConfig::fifoCapacity };
     std::unique_ptr<ScheduledEvent[]> fifoBuffer;
     std::mutex producerMutex;
+
+    // audio -> hub played FIFO (SPSC)
+    juce::AbstractFifo playedFifo { EngineConfig::playedFifoCapacity };
+    std::unique_ptr<PlayedRecord[]> playedBuffer;
+    std::atomic<bool> playedCapture { false };
+    std::atomic<std::uint64_t> playedDropped { 0 };
 
     // audio-thread-only pending min-heap (preallocated)
     std::unique_ptr<Pending[]> heap;

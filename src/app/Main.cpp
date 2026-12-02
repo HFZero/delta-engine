@@ -111,8 +111,10 @@ public:
             std::cerr << "delta-engine: warning: plugin scanner not found at " << scannerFile.getFullPathName()
                       << " (plugins.scan / plugins.describe / instrument.load of real plugins will fail; use --scanner)\n";
         windows = std::make_unique<delta::PluginWindowHost>();
+        hub = std::make_unique<delta::EventHub>(*engine);
         controller = std::make_unique<delta::Controller>(*engine, *store, *loader, *scanService, runOnMessageThread, windows.get());
-        dispatcher = std::make_unique<delta::Dispatcher>(*controller);
+        controller->setEventHub(hub.get());
+        dispatcher = std::make_unique<delta::Dispatcher>(*controller, hub.get());
 
         if (noAudio)
         {
@@ -138,7 +140,7 @@ public:
 
         server = std::make_unique<delta::SocketServer>(
             socketPath.toStdString(),
-            [this](const juce::String& line) { return dispatcher->handleLine(line); },
+            [this](const juce::String& line, const std::shared_ptr<delta::EventSink>& conn) { return dispatcher->handleLine(line, conn); },
             [] { juce::MessageManager::callAsync([] { juce::JUCEApplicationBase::quit(); }); });
 
         if (auto err = server->start(); err.isNotEmpty())
@@ -175,6 +177,7 @@ public:
         clock.reset(); // stops the render thread before the engine goes away
         dispatcher.reset();
         controller.reset();
+        hub.reset();
         windows.reset();
         loader.reset();
         scanService.reset();
@@ -252,6 +255,7 @@ private:
     std::thread watchdog;
     std::atomic<bool> quitIssued { false };
     std::unique_ptr<delta::PluginWindowHost> windows;
+    std::unique_ptr<delta::EventHub> hub;
     std::unique_ptr<delta::Controller> controller;
     std::unique_ptr<delta::Dispatcher> dispatcher;
     std::unique_ptr<delta::SocketServer> server;

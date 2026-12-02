@@ -4,6 +4,7 @@
 #include <cstring>
 #include <filesystem>
 #include <poll.h>
+#include <mutex>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -20,21 +21,112 @@ namespace
 {
 constexpr size_t maxLineBytes = 1024 * 1024;
 
-bool sendAll(int fd, const std::string& data)
+/**
+ * One client connection's outgoing side. Replies and events both go through `out` under `m`, always as
+ * whole lines, so they cannot interleave mid-line. The fd is only written with MSG_DONTWAIT: the hub thread
+ * never blocks on a slow client; only the connection's own thread waits (for its replies).
+ */
+class Connection final : public EventSink
 {
-    size_t off = 0;
-    while (off < data.size())
+public:
+    Connection(int fdIn, size_t cap, const std::atomic<bool>& stopFlag) : fd(fdIn), eventCap(cap), stopping(stopFlag) {}
+
+    bool offerEvent(const std::string& line) override
     {
-        const auto n = ::send(fd, data.data() + off, data.size() - off, MSG_NOSIGNAL);
-        if (n < 0)
-        {
-            if (errno == EINTR) continue;
+        std::lock_guard<std::mutex> lock(m);
+        if (closed || broken || out.size() - outPos + line.size() + 1 > eventCap)
             return false;
-        }
-        off += static_cast<size_t>(n);
+        out += line;
+        out += '\n';
+        flushLocked();
+        return true;
     }
-    return true;
-}
+
+    void pump() override
+    {
+        std::lock_guard<std::mutex> lock(m);
+        if (!closed && !broken)
+            flushLocked();
+    }
+
+    bool alive() const override
+    {
+        std::lock_guard<std::mutex> lock(m);
+        return !closed && !broken;
+    }
+
+    /** Connection thread only. Waits until the reply has been handed to the kernel. */
+    bool sendReply(const std::string& line)
+    {
+        {
+            std::lock_guard<std::mutex> lock(m);
+            if (closed || broken)
+                return false;
+            out += line;
+            out += '\n';
+        }
+        for (;;)
+        {
+            {
+                std::lock_guard<std::mutex> lock(m);
+                if (closed || broken)
+                    return false;
+                flushLocked();
+                if (broken)
+                    return false;
+                if (outPos == out.size())
+                    return true;
+            }
+            if (stopping.load())
+                return false;
+            pollfd p { fd, POLLOUT, 0 }; // only this thread closes fd, so it stays valid here
+            ::poll(&p, 1, 100);
+        }
+    }
+
+    void close()
+    {
+        std::lock_guard<std::mutex> lock(m);
+        if (!closed)
+        {
+            closed = true;
+            ::close(fd);
+        }
+        out.clear();
+        outPos = 0;
+    }
+
+private:
+    void flushLocked()
+    {
+        while (outPos < out.size())
+        {
+            const auto n = ::send(fd, out.data() + outPos, out.size() - outPos, MSG_NOSIGNAL | MSG_DONTWAIT);
+            if (n < 0)
+            {
+                if (errno == EINTR) continue;
+                if (errno == EAGAIN || errno == EWOULDBLOCK) return;
+                broken = true; // broken peer: the connection thread notices on its next read
+                ::shutdown(fd, SHUT_RDWR);
+                out.clear();
+                outPos = 0;
+                return;
+            }
+            outPos += static_cast<size_t>(n);
+        }
+        out.clear();
+        outPos = 0;
+    }
+
+    int fd;
+    const size_t eventCap;
+    const std::atomic<bool>& stopping;
+    mutable std::mutex m;
+    std::string out;
+    size_t outPos = 0;
+    bool closed = false;
+    bool broken = false;
+};
 
 void setNoSigPipe([[maybe_unused]] int fd)
 {
@@ -186,6 +278,7 @@ void SocketServer::clientLoop(int fd, Client* self)
     std::string buffer;
     char chunk[4096];
     bool open = true;
+    auto conn = std::make_shared<Connection>(fd, eventBufferLimit, stopping);
 
     while (open && !stopping)
     {
@@ -217,24 +310,26 @@ void SocketServer::clientLoop(int fd, Client* self)
             if (line.find_first_not_of(" \t") == std::string::npos)
                 continue;
 
-            const auto result = handler(juce::String::fromUTF8(line.c_str(), static_cast<int>(line.size())));
-            if (!sendAll(fd, result.replyLine.toStdString() + "\n"))
+            const auto result = handler(juce::String::fromUTF8(line.c_str(), static_cast<int>(line.size())), conn);
+            if (!conn->sendReply(result.replyLine.toStdString()))
             {
                 open = false;
                 break;
             }
+            if (result.afterReply)
+                result.afterReply();
             if (result.shutdownRequested && onShutdown)
                 onShutdown();
         }
 
         if (buffer.size() > maxLineBytes)
         {
-            sendAll(fd, "{\"id\":null,\"ok\":false,\"error\":{\"code\":\"parse_error\",\"message\":\"line too long\"}}\n");
+            conn->sendReply(R"({"id":null,"ok":false,"error":{"code":"parse_error","message":"line too long"}})");
             break;
         }
     }
 
-    ::close(fd);
+    conn->close();
     self->done = true;
 }
 

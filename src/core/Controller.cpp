@@ -23,6 +23,22 @@ void Controller::setDeviceInfo(const DeviceInfo& info)
     device = info;
 }
 
+void Controller::setEventHub(EventHub* h)
+{
+    hub = h;
+    if (hub != nullptr)
+        hub->setInstrumentSource([this] { return instrumentTokens(); });
+}
+
+var Controller::instrumentTokens() const
+{
+    juce::Array<var> items;
+    std::lock_guard<std::mutex> lock(mutex);
+    for (auto& [token, e] : entries)
+        items.add(pr::makeObject({ { "token", token }, { "name", e.plugin.name }, { "format", e.plugin.format } }));
+    return var(items);
+}
+
 void Controller::runOnMain(const std::function<void()>& fn)
 {
     std::exception_ptr ex;
@@ -235,6 +251,8 @@ var Controller::doLoad(const String& token, PluginRef plugin, const juce::Plugin
     const auto attached = engine.attach(std::move(instrument));
     if (attached.slot < 0)
         pr::fail(pr::err::tooManyInstruments, "all instrument slots are in use");
+    if (hub != nullptr)
+        hub->registerInstrument(attached.slot, attached.gen, token); // before the token can receive events
 
     {
         std::lock_guard<std::mutex> lock(mutex);
@@ -243,9 +261,14 @@ var Controller::doLoad(const String& token, PluginRef plugin, const juce::Plugin
         e.gen = attached.gen;
         e.instrument = attached.instrument;
         e.plugin = plugin;
+        if (e.plugin.name.isEmpty())
+            e.plugin.name = e.instrument->processor().getName();
         e.loadedAt = StateStore::nowIso(false);
         entries[token] = e;
     }
+
+    if (hub != nullptr)
+        hub->instrumentsChanged();
 
     const double loadMs = juce::Time::getMillisecondCounterHiRes() - t0;
     auto reply = pr::makeObject({ { "token", token }, { "loadMs", loadMs }, { "plugin", plugin.toVar() } });
@@ -284,6 +307,8 @@ var Controller::unload(const String& token)
             windows->hide(token); // editor must die before the processor
         auto instrument = engine.detach(e.slot); // waits (here, not in the callback) for the audio thread
         instrument.reset();                      // released on the message thread
+        if (hub != nullptr)
+            hub->instrumentsChanged();
         return pr::makeObject({ { "token", token } });
     });
 }

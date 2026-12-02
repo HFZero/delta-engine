@@ -1,14 +1,57 @@
 // delta-engine-ctl: send one command line to the engine socket, print the reply line.
 //   delta-engine-ctl [--socket PATH] '<json command>'
 //   delta-engine-ctl [--socket PATH] play <token> <note> <velocity> <durationMs>
+//   delta-engine-ctl [--socket PATH] watch    (subscribe to "played" + "instruments", print lines until Ctrl-C)
 #include "common/SocketPath.h"
+#include <cerrno>
 #include <cmath>
+#include <csignal>
 #include <iostream>
 #include <juce_core/juce_core.h>
 #include <string>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
+
+static volatile std::sig_atomic_t g_interrupted = 0;
+
+static int watch(int fd)
+{
+    struct sigaction sa {};
+    sa.sa_handler = [](int) { g_interrupted = 1; };
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGINT, &sa, nullptr); // no SA_RESTART: read() returns EINTR
+    sigaction(SIGTERM, &sa, nullptr);
+
+    const std::string sub = R"({"id":"watch","cmd":"engine.subscribe","topics":["played","instruments"]})" "\n";
+    if (::write(fd, sub.data(), sub.size()) != static_cast<ssize_t>(sub.size()))
+        return 1;
+    std::string line;
+    char chunk[4096];
+    while (!g_interrupted)
+    {
+        const auto n = ::read(fd, chunk, sizeof(chunk));
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0)
+        {
+            if (!g_interrupted)
+                std::cerr << "delta-engine-ctl: connection closed\n";
+            return g_interrupted ? 0 : 1;
+        }
+        for (ssize_t i = 0; i < n; ++i)
+        {
+            if (chunk[i] == '\n')
+            {
+                std::cout << line << std::endl; // flushed per line
+                line.clear();
+            }
+            else
+                line.push_back(chunk[i]);
+        }
+    }
+    return 0;
+}
 
 static int connectTo(const std::string& path)
 {
@@ -56,7 +99,7 @@ int main(int argc, char** argv)
     }
     if (i >= argc)
     {
-        std::cerr << "usage: delta-engine-ctl [--socket PATH] '<json>' | play <token> <note> <velocity> <durationMs>\n";
+        std::cerr << "usage: delta-engine-ctl [--socket PATH] '<json>' | play <token> <note> <velocity> <durationMs> | watch\n";
         return 64;
     }
 
@@ -66,6 +109,13 @@ int main(int argc, char** argv)
 
     std::string reply;
     const std::string first = argv[i];
+
+    if (first == "watch")
+    {
+        const int rc = watch(fd);
+        ::close(fd);
+        return rc;
+    }
 
     if (first == "play")
     {

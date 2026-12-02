@@ -61,15 +61,18 @@ struct Rig
     delta::StateStore store;
     delta::PluginLoader loader;
     delta::PluginScanService scanService;
+    delta::EventHub hub;
     delta::Controller controller;
     delta::Dispatcher dispatcher;
 
     explicit Rig(double sampleRate = 48000.0, int blockSize = 128, delta::IWindowHost* windows = nullptr)
         : store(tmp.dir.getChildFile("state")),
           scanService(tmp.dir.getChildFile("state").getChildFile("plugin-cache.json"), juce::File(DELTA_TEST_SCANNER)),
+          hub(engine),
           controller(engine, store, loader, scanService, [](const std::function<void()>& f) { f(); }, windows),
-          dispatcher(controller)
+          dispatcher(controller, &hub)
     {
+        controller.setEventHub(&hub);
         engine.prepare(sampleRate, blockSize);
     }
 

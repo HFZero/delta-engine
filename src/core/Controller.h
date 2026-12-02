@@ -1,6 +1,7 @@
 // Non-real-time instrument management: tokens, loading, windows, state, event scheduling.
 #pragma once
 #include "Engine.h"
+#include "EventHub.h"
 #include "PluginLoader.h"
 #include "PluginScanService.h"
 #include "Protocol.h"
@@ -44,6 +45,8 @@ public:
                IWindowHost* windows = nullptr);
 
     void setDeviceInfo(const DeviceInfo& info);
+    /** Optional: load/unload notifications and the played-stream token table. Call before serving requests. */
+    void setEventHub(EventHub* h);
 
     // Each returns the reply body; failures throw protocol::ProtocolError.
     juce::var status();
@@ -83,6 +86,7 @@ private:
         juce::String loadedAt;
     };
 
+    juce::var instrumentTokens() const; // [{token,name,format}] for the "instruments" event
     void runOnMain(const std::function<void()>& fn);
     template <class F> auto onMain(F&& f);
 
@@ -102,6 +106,7 @@ private:
     PluginScanService& scanner;
     MainThreadRunner runner;
     IWindowHost* windows;
+    EventHub* hub = nullptr;
 
     mutable std::mutex mutex; // guards entries + device (never held while loading plugins)
     std::map<juce::String, Entry> entries;

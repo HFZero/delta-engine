@@ -254,6 +254,36 @@ placement in the file is applied to the token. `allowInProcessDescribe` (default
   audio thread's pending (not-yet-due) buffer has a fixed capacity of 8192; when it overflows, new events are dropped
   and counted in `counters.pendingOverflow` (visible in `engine.status`, not in the reply, since the drop happens later on the audio thread).
 
+### `engine.subscribe`, `engine.unsubscribe`
+
+```json
+{"id":1,"cmd":"engine.subscribe","topics":["played","instruments"]}
+→ {"id":1,"ok":true,"topics":["played","instruments"]}
+```
+
+Topics: `played`, `instruments`. Replies carry the connection's resulting topic list (`engine.unsubscribe` takes the
+same `topics` array and removes them). Subscriptions belong to the socket connection; closing it ends them.
+An unknown topic is `invalid_field`.
+
+After subscribing, the connection also receives **unsolicited event lines**: objects with an `event` member and no
+`id`/`ok`. Whole lines only; a reply and an event never interleave mid-line.
+
+- `{"event":"played","token":"SM_Vc_Solo","at":123456,"type":"noteOn","channel":1,"note":48,"velocity":60}`
+  One line per MIDI event actually delivered to an instrument by the audio thread, whoever scheduled it.
+  `at` is the engine sample where it was rendered (int64; equals the scheduled `at` unless the event was late, then
+  the start of the block it was played in). `type` is `noteOn`/`noteOff` (`note`, `velocity`), `cc` (`controller`,
+  `value`) or `pitchBend` (`value` 0-16383); `channel` is 1-16. Events whose instrument was unloaded before they
+  played are not reported.
+- `{"event":"instruments","tokens":[{"token":"SM_Vc_Solo","name":"Delta Test Sine","format":"internal"}]}`
+  Sent once right after the subscribe reply and whenever an instrument is loaded, unloaded or restored (the list is
+  always the full current set).
+- `{"event":"dropped","count":N}`: `N` `played` lines were lost for this connection (the audio-to-hub FIFO of 16384
+  records overflowed, or this client's bounded outgoing buffer, 1 MiB, was full because it reads too slowly). Sent when
+  the connection can take it, before later events. A slow client never delays the audio thread, the engine or other clients.
+
+Implementation note: the audio thread writes compact records into a preallocated lock-free SPSC FIFO (only while at
+least one connection subscribes to `played`) and never allocates or blocks; a separate hub thread formats and writes the lines.
+
 ### `engine.shutdown`
 
 Replies `{"shuttingDown":true}`, then closes windows, unloads instruments, removes the socket file and exits.

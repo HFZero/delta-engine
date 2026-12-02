@@ -1,4 +1,5 @@
 // End-to-end: real Unix socket, real server threads, no audio device.
+#include "AllocCounter.h"
 #include "Rig.h"
 #include "core/RenderClock.h"
 #include "core/SocketServer.h"
@@ -74,10 +75,11 @@ struct ServerRig
     std::atomic<bool> shutdownSeen { false };
     delta::SocketServer server;
 
-    ServerRig()
-        : server(path, [this](const juce::String& l) { return rig.dispatcher.handleLine(l); },
+    explicit ServerRig(size_t eventBufferLimit = 1024 * 1024)
+        : server(path, [this](const juce::String& l, const std::shared_ptr<delta::EventSink>& c) { return rig.dispatcher.handleLine(l, c); },
                  [this] { shutdownSeen = true; })
     {
+        server.setEventBufferLimit(eventBufferLimit);
         const auto err = server.start();
         REQUIRE(err.isEmpty());
     }
@@ -165,7 +167,7 @@ TEST_CASE("server: socket file lifecycle", "[server]")
 {
     const auto path = shortSocketPath();
     Rig rig;
-    auto handler = [&](const juce::String& l) { return rig.dispatcher.handleLine(l); };
+    auto handler = [&](const juce::String& l, const std::shared_ptr<delta::EventSink>& c) { return rig.dispatcher.handleLine(l, c); };
 
     {
         delta::SocketServer a(path, handler);
@@ -224,4 +226,183 @@ TEST_CASE("server + render clock: end-to-end without an audio device", "[server]
     CHECK(static_cast<juce::int64>(st2["anchor"]["position"]) > p0);
     CHECK(static_cast<juce::int64>(st2["counters"]["lateEvents"]) >= 1);
     clock.stop();
+}
+
+// ---- event stream (engine.subscribe) ---------------------------------------------------------------
+namespace
+{
+juce::var readEvent(Client& c, int timeoutMs = 5000) { return juce::JSON::parse(juce::String(c.readLine(timeoutMs))); }
+
+juce::String noteOnAtJson(const char* token, int at, int note)
+{
+    return R"({"id":9,"cmd":"events.schedule","token":")" + juce::String(token) + R"(","events":[{"at":)" + juce::String(at)
+           + R"(,"type":"noteOn","channel":1,"note":)" + juce::String(note) + R"(,"velocity":60}]})";
+}
+} // namespace
+
+TEST_CASE("events: subscribe, played with exact sample, instruments, unsubscribe", "[server][events]")
+{
+    ServerRig s;
+    Client watcher(s.path), driver(s.path);
+
+    auto sub = watcher.call(R"({"id":"a","cmd":"engine.subscribe","topics":["played","instruments"]})");
+    REQUIRE(isOk(sub));
+    CHECK(sub["id"].toString() == "a");
+    REQUIRE(sub["topics"].size() == 2);
+    auto first = readEvent(watcher);
+    CHECK(first["event"].toString() == "instruments");
+    CHECK(first["tokens"].size() == 0);
+    CHECK_FALSE(first.hasProperty("id"));
+
+    // load -> instruments event
+    REQUIRE(isOk(driver.call(R"({"id":1,"cmd":"instrument.load","token":"SM_Vc_Solo","plugin":{"format":"internal","fileOrIdentifier":"delta.test.sine"}})")));
+    auto inst = readEvent(watcher);
+    CHECK(inst["event"].toString() == "instruments");
+    REQUIRE(inst["tokens"].size() == 1);
+    CHECK(inst["tokens"][0]["token"].toString() == "SM_Vc_Solo");
+    CHECK(inst["tokens"][0]["name"].toString() == "Delta Test Sine");
+    CHECK(inst["tokens"][0]["format"].toString() == "internal");
+
+    // events scheduled by ANOTHER client are reported to the subscriber, at the exact sample
+    REQUIRE(isOk(driver.call(R"({"id":2,"cmd":"events.schedule","token":"SM_Vc_Solo","events":[{"at":1000,"type":"noteOn","channel":1,"note":48,"velocity":60},{"at":1200,"type":"cc","channel":2,"controller":7,"value":64},{"at":1300,"type":"pitchBend","channel":1,"value":9000},{"at":1537,"type":"noteOff","channel":1,"note":48}]})")));
+    std::vector<float> L, R;
+    s.rig.render(4096, L, R);
+
+    auto e = readEvent(watcher);
+    CHECK(e["event"].toString() == "played");
+    CHECK(e["token"].toString() == "SM_Vc_Solo");
+    CHECK(static_cast<juce::int64>(e["at"]) == 1000);
+    CHECK(e["type"].toString() == "noteOn");
+    CHECK(static_cast<int>(e["channel"]) == 1);
+    CHECK(static_cast<int>(e["note"]) == 48);
+    CHECK(static_cast<int>(e["velocity"]) == 60);
+    e = readEvent(watcher);
+    CHECK(static_cast<juce::int64>(e["at"]) == 1200);
+    CHECK(e["type"].toString() == "cc");
+    CHECK(static_cast<int>(e["channel"]) == 2);
+    CHECK(static_cast<int>(e["controller"]) == 7);
+    CHECK(static_cast<int>(e["value"]) == 64);
+    e = readEvent(watcher);
+    CHECK(static_cast<juce::int64>(e["at"]) == 1300);
+    CHECK(e["type"].toString() == "pitchBend");
+    CHECK(static_cast<int>(e["value"]) == 9000);
+    e = readEvent(watcher);
+    CHECK(static_cast<juce::int64>(e["at"]) == 1537);
+    CHECK(e["type"].toString() == "noteOff");
+
+    // a reply to a request is never mixed into the stream and stays on its own connection
+    CHECK(isOk(driver.call(R"({"id":3,"cmd":"engine.status"})")));
+
+    // unload -> instruments event with an empty list
+    REQUIRE(isOk(driver.call(R"({"id":4,"cmd":"instrument.unload","token":"SM_Vc_Solo"})")));
+    inst = readEvent(watcher);
+    CHECK(inst["event"].toString() == "instruments");
+    CHECK(inst["tokens"].size() == 0);
+
+    // unsubscribe from played: no more played lines, instruments continue
+    REQUIRE(isOk(driver.call(R"({"id":5,"cmd":"instrument.load","token":"T2","plugin":{"format":"internal","fileOrIdentifier":"delta.test.sine"}})")));
+    CHECK(readEvent(watcher)["event"].toString() == "instruments");
+    auto un = watcher.call(R"({"id":"u","cmd":"engine.unsubscribe","topics":["played"]})");
+    REQUIRE(isOk(un));
+    REQUIRE(un["topics"].size() == 1);
+    CHECK(un["topics"][0].toString() == "instruments");
+    REQUIRE(isOk(driver.call(noteOnAtJson("T2", 9000, 50))));
+    s.rig.render(2048, L, R);
+    CHECK(watcher.readLine(300) == "<timeout>");
+}
+
+TEST_CASE("events: bad subscribe requests", "[server][events]")
+{
+    ServerRig s;
+    Client c(s.path);
+    CHECK(errCode(c.call(R"({"id":1,"cmd":"engine.subscribe"})")) == "missing_field");
+    CHECK(errCode(c.call(R"({"id":1,"cmd":"engine.subscribe","topics":"played"})")) == "invalid_field");
+    CHECK(errCode(c.call(R"({"id":1,"cmd":"engine.subscribe","topics":["nope"]})")) == "invalid_field");
+    // without a socket (unit-test rig) there is nothing to subscribe
+    CHECK(errCode(s.rig.send(R"({"id":1,"cmd":"engine.subscribe","topics":["played"]})")) == "invalid_request");
+}
+
+TEST_CASE("events: a client that never reads does not block others and gets a dropped count", "[server][events]")
+{
+    ServerRig s(256 * 1024);
+    REQUIRE(isOk(s.rig.load("T")));
+    Client slow(s.path), fast(s.path), driver(s.path);
+    REQUIRE(isOk(slow.call(R"({"id":1,"cmd":"engine.subscribe","topics":["played"]})")));
+    REQUIRE(isOk(fast.call(R"({"id":1,"cmd":"engine.subscribe","topics":["played"]})")));
+
+    constexpr int total = 10000, chunk = 1000;
+    std::atomic<int> fastPlayed { 0 }, fastDropped { 0 };
+    std::thread reader([&] {
+        while (fastPlayed + fastDropped < total)
+        {
+            const auto line = fast.readLine(5000);
+            if (line.rfind("<", 0) == 0)
+                break;
+            const auto v = juce::JSON::parse(juce::String(line));
+            if (v["event"].toString() == "played") ++fastPlayed;
+            else if (v["event"].toString() == "dropped") fastDropped += static_cast<int>(v["count"]);
+        }
+    });
+
+    std::vector<float> L, R;
+    for (int c = 0; c < total / chunk; ++c)
+    {
+        juce::String events = "[";
+        for (int i = 0; i < chunk; ++i)
+            events << (i ? "," : "") << R"({"at":)" << juce::String(c * 1024 + i) << R"(,"type":"cc","channel":1,"controller":1,"value":5})";
+        events << "]";
+        REQUIRE(isOk(driver.call(R"({"id":1,"cmd":"events.schedule","token":"T","events":)" + events + "}")));
+        s.rig.render(1024, L, R);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    reader.join();
+    CHECK(fastPlayed == total); // the unread client did not hold anybody up
+    CHECK(fastDropped == 0);
+
+    // the slow client now reads: it must see a dropped count, and played + dropped accounts for every event
+    int played = 0, dropped = 0;
+    while (played + dropped < total)
+    {
+        const auto line = slow.readLine(5000);
+        if (line.rfind("<", 0) == 0)
+            break;
+        const auto v = juce::JSON::parse(juce::String(line));
+        if (v["event"].toString() == "played") ++played;
+        else if (v["event"].toString() == "dropped") dropped += static_cast<int>(v["count"]);
+    }
+    CHECK(dropped > 0);
+    CHECK(played > 0);
+    CHECK(played + dropped == total);
+    CHECK(isOk(slow.call(R"({"id":"after","cmd":"engine.status"})")) );
+}
+
+TEST_CASE("events: the render path still does not allocate with subscribers", "[server][events][realtime]")
+{
+    ServerRig s;
+    REQUIRE(isOk(s.rig.load("A")));
+    Client watcher(s.path);
+    REQUIRE(isOk(watcher.call(R"({"id":1,"cmd":"engine.subscribe","topics":["played"]})")));
+
+    std::vector<float> l(128), r(128);
+    float* ch[2] = { l.data(), r.data() };
+    for (int i = 0; i < 4; ++i) s.rig.engine.process(ch, 2, 128);
+
+    juce::String events = "[";
+    for (int i = 0; i < 100; ++i)
+        events << (i ? "," : "") << R"({"at":)" << juce::String(512 + i * 3) << R"(,"type":"noteOn","channel":1,"note":)"
+               << juce::String(40 + (i % 40)) << R"(,"velocity":90})";
+    events << "]";
+    REQUIRE(isOk(s.rig.send(R"({"id":1,"cmd":"events.schedule","token":"A","events":)" + events + "}")));
+    {
+        ScopedAllocTracking guard;
+        for (int i = 0; i < 16; ++i)
+            s.rig.engine.process(ch, 2, 128);
+        CHECK(guard.count() == 0);
+    }
+    for (int i = 0; i < 100; ++i)
+    {
+        auto e = readEvent(watcher);
+        REQUIRE(e["event"].toString() == "played");
+        CHECK(static_cast<juce::int64>(e["at"]) == 512 + i * 3);
+    }
 }

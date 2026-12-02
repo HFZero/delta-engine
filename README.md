@@ -96,6 +96,7 @@ delta-engine [--socket PATH] [--state-dir DIR] [--sample-rate 48000] [--buffer-s
 delta-engine-ctl '{"id":1,"cmd":"engine.status"}'      # one request line in, reply line out (exit 0 iff "ok":true)
 delta-engine-ctl play V_Vc1 48 100 1500                 # note 48, velocity 100, 1500 ms (noteOn "now", noteOff scheduled)
 delta-engine-ctl --socket /tmp/other.sock '{...}'
+delta-engine-ctl watch                                       # subscribe to "played" + "instruments", print event lines until Ctrl-C
 ```
 
 ### Example M0 session on a Mac (Samplemodeling cello)
