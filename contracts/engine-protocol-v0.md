@@ -85,7 +85,7 @@ Result:
 
 ### `plugins.scan`
 
-Request: `{"cmd":"plugins.scan","formats":["VST3"],"paths":["/Library/Audio/Plug-Ins/VST3", "/path/to/X.vst3"],"timeoutMs":60000,"rescanBlocked":false,"pauseMs":50,"scanPriority":"background","wait":false}`
+Request: `{"cmd":"plugins.scan","formats":["VST3"],"paths":["/Library/Audio/Plug-Ins/VST3", "/path/to/X.vst3"],"timeoutMs":60000,"rescanBlocked":false,"pauseMs":50,"scanPriority":"background","timeoutOverrides":[{"pathContains":"Vienna","timeoutMs":120000}],"wait":false}`
 
 - `formats` (optional, default `["VST3"]`): which plugin formats to scan, from `VST3`, `AudioUnit` (alias `AU`).
   **AudioUnit is scanned only when it is listed explicitly.** A format that is not listed is never touched.
@@ -95,25 +95,38 @@ Request: `{"cmd":"plugins.scan","formats":["VST3"],"paths":["/Library/Audio/Plug
   folder searched for `.component` bundles; JUCE's own AU search is never used in that case because it enumerates
   every system AU regardless of the folder.
 - `timeoutMs` (optional, 100..3600000, default 60000): per-file limit for the scanner process (Vienna Instruments
-  plugins need ~20 s).
+  plugins need ~20 s; the default stays 60 s).
+- `timeoutOverrides` (optional): array of `{"format"?, "pathContains"?, "timeoutMs"}` (timeoutMs 100..3600000). For each
+  file the first entry whose `format` (if given) equals the file's format and whose `pathContains` (if given) is a
+  substring of the path replaces `timeoutMs`. The engine has no built-in per-plugin exceptions; callers pass them.
+  Also accepted by `plugins.describe`.
 - `pauseMs` (optional, 0..60000, default 50): pause after each file that needed a scanner process, so the machine
   (and the audio callback) can breathe.
 - `scanPriority` (optional, `"background"` (default) | `"normal"`): the scanner child lowers its own priority
   first thing (macOS `setpriority(PRIO_DARWIN_PROCESS, 0, PRIO_DARWIN_BG)`: CPU, I/O and network; Linux nice 19 and
-  idle I/O class). Only one scanner process runs at a time, across all scans and `plugins.describe` calls.
+  idle I/O class). Only one scanner process runs at a time, across all scans and `plugins.describe` calls. A change
+  of priority between calls restarts the scanner.
 - `rescanBlocked` (optional, default false): re-examine files recorded as blocked (see below).
 - `wait` (optional, default false) and `waitTimeoutMs` (optional, default 300000): with `wait: true` the reply is held
   until the scan is done or `waitTimeoutMs` passes, and has the shape of `plugins.scan.status`
   (`state: "running"` if the wait timed out; the scan continues). For ctl / scripts.
 
-**Scanning never runs inside the engine process.** Each candidate file is examined by a separate
-`delta-engine-scan` process (`delta-engine-scan --format VST3 --file <path>`: one JSON line on stdout,
-`{"ok":true,"plugins":[...]}` or `{"ok":false,"error":"..."}`). The scan runs on a background thread; the message
+**Scanning never runs inside the engine process.** Files are examined by a separate, long-lived
+`delta-engine-scan --serve --priority background --idle-timeout-ms 30000` process. The engine writes one JSON request
+per line to its stdin, `{"format":"VST3","file":"<path>"}`, and reads one JSON result line per request from its
+stdout, `{"ok":true,"plugins":[...]}` or `{"ok":false,"error":"..."}` (plugin noise on stdout is discarded by the
+scanner). One scanner process serves a whole scan and later `plugins.describe` / `instrument.load` lookups; it exits
+by itself after 30 s without a request (or at EOF on stdin), and the engine then starts a new one on demand (a
+request that races with such an exit is repeated once on a fresh process, it does not block the file).
+The one-shot form `delta-engine-scan --format VST3 --file <path>` (one JSON line, then exit) remains for scripts.
+The engine starts the scanner with `posix_spawn` (never `fork()`: forking the large multi-threaded engine stalls
+the audio thread on macOS) and learns how it ended from `waitpid`. The scan runs on a background thread; the message
 thread and the other socket clients are not affected. Without `wait`, the reply is immediate: `{"scanId":"scan-1"}`.
 
-A file whose scanner process exceeds the timeout (it is killed), crashes, or exits without a result is **blocked**:
-it is recorded with `reason` `timeout`, `crash` (died by signal / exit code 0 or >= 128 without a result) or `exit`
-(`exitCode` set), and is skipped by later scans unless `rescanBlocked` is true or the file's modification time changed.
+A file whose scanner exceeds the timeout (the scanner is killed with SIGKILL), crashes, or exits without a result is
+**blocked**, and the engine starts a fresh scanner for the following files. It is recorded with `reason` `timeout`,
+`crash` (the scanner was killed by a signal; `signal` holds the signal number) or `exit` (exited without a result;
+`exitCode` set), and is skipped by later scans unless `rescanBlocked` is true or the file's modification time changed.
 A file that is simply not a plugin is an `errors` entry (not blocked).
 
 Results are cached in `<stateDir>/plugin-cache.json`, keyed by format + path and the file's modification time;
@@ -131,7 +144,7 @@ Request: `{"cmd":"plugins.scan.status","scanId":"scan-1"}` (unknown id: `invalid
 | `progress` | `{done, total, current}` | files examined / to examine (`total` is 0 until enumeration finished); `current` is the file in progress |
 | `foundCount`, `blockedCount` | int | counts so far |
 | `plugins` | `[{format,name,manufacturer,fileOrIdentifier,uid}]` | found so far; the built-in `delta.test.sine` (format `internal`) is always listed |
-| `blocked` | `[{format,file,reason,exitCode,message,cached}]` | `cached: true` = skipped because it was blocked earlier |
+| `blocked` | `[{format,file,reason,exitCode,signal,message,cached}]` | `cached: true` = skipped because it was blocked earlier |
 | `errors` | `[{format,file,message,...}]` | files that are not plugins / could not be examined |
 | `elapsedMs` | int | |
 | `callbackOverruns` | int | audio callback overruns the engine counted while this scan ran (`counters.callbackOverruns` delta) |

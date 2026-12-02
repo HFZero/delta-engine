@@ -48,6 +48,7 @@ add_library(delta_engine_core STATIC
   src/core/TestSineProcessor.cpp
   src/core/PluginLoader.cpp
   src/core/PluginScanService.cpp
+  src/core/SpawnedProcess.cpp
   src/core/StateStore.cpp
   src/core/Controller.cpp
   src/core/Dispatcher.cpp
@@ -118,7 +119,8 @@ add_executable(delta-engine-tests
   tests/ServerTests.cpp
   tests/ScanTests.cpp)
 add_dependencies(delta-engine-tests delta-engine-scan)
-target_compile_definitions(delta-engine-tests PRIVATE DELTA_TEST_SCANNER="$<TARGET_FILE:delta-engine-scan>")
+target_compile_definitions(delta-engine-tests PRIVATE DELTA_TEST_SCANNER="$<TARGET_FILE:delta-engine-scan>"
+  DELTA_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(delta-engine-tests
   PRIVATE delta_engine_core Catch2::Catch2 juce::juce_recommended_config_flags)
 target_compile_options(delta-engine-tests PRIVATE -Wall -Wextra)

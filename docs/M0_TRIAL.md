@@ -25,7 +25,7 @@ you to load the `.nki` and press Enter, and saves the state. It then restarts th
 plays a short phrase at velocity 60 and reports engine CPU and process RSS (`ps`). Record those numbers in Results.
 
 You do not need `plugins.scan` for this: `plugins.describe` / `instrument.load` take the file path. Scanning is out of
-process (`delta-engine-scan`, killed after 60 s per file, background priority, one at a time; hangs/crashes are listed under `blocked` and skipped next time);
+process (`delta-engine-scan --serve`, one long-lived process for the whole scan, started with posix_spawn, killed and restarted after 60 s on one file, background priority, exits after 30 s idle; hangs/crashes are listed under `blocked` and skipped next time);
 `plugins.scan` is VST3-only by default, AudioUnit only if you list `AudioUnit` in `formats`. `instrument.load` itself still
 instantiates the plugin inside the engine (known limitation until M7); SIGTERM always ends the engine within ~5 s.
 
@@ -47,7 +47,7 @@ Expect `delta-engine: listening on ...`. First launch may show a microphone / au
 `fileOrIdentifier`. `instrument.load` also works directly from that path. Optionally `plugins.scan` with `paths` pointing at
 a folder or the system VST3 folder (`"wait":true`, or poll `plugins.scan.status`); note the duration, the `blocked` list
 (for example Vienna Instruments should now appear there with `timeout` instead of hanging the engine) and that a second
-scan is answered from `<stateDir>/plugin-cache.json`. Check that `engine.status` and audio keep working during the scan.
+scan is answered from `<stateDir>/plugin-cache.json`. Check that `engine.status` and audio keep working during the scan, and that `callbackOverruns` in the scan reply stays at (or near) 0 now that the engine no longer forks (previously ~1 overrun per scanned file on macOS). Vienna Instruments Pro needs more than 60 s: pass `"timeoutOverrides":[{"pathContains":"Vienna","timeoutMs":180000}]`.
 Scan AudioUnits only if you need to (`"formats":["AudioUnit"]`). The scanner is `delta-engine-scan`, copied into
 `delta-engine.app/Contents/MacOS` by the build (override: `--scanner`). Also check `kill -TERM <pid>` ends the engine.
 

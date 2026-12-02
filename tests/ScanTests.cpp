@@ -1,5 +1,8 @@
 // Out-of-process scanning: real child processes (the real scanner and fake scanner scripts), no system plugins.
 #include "Rig.h"
+#include "core/SpawnedProcess.h"
+#include <csignal>
+#include <regex>
 #include <chrono>
 #include <fstream>
 #include <sys/stat.h>
@@ -17,10 +20,14 @@ juce::File writeScript(const juce::File& dir, const juce::String& body)
     return f;
 }
 
-int invocations(const juce::File& log)
+int lineCount(const juce::File& f)
 {
-    return log.existsAsFile() ? log.loadFileAsString().trim().isEmpty() ? 0 : juce::StringArray::fromLines(log.loadFileAsString().trim()).size() : 0;
+    const auto text = f.existsAsFile() ? f.loadFileAsString().trim() : juce::String();
+    return text.isEmpty() ? 0 : juce::StringArray::fromLines(text).size();
 }
+
+int invocations(const juce::File& log) { return lineCount(log); }                              // files examined
+int spawns(const juce::File& log) { return lineCount(log.getSiblingFile(log.getFileName() + ".spawns")); } // processes started
 
 juce::File touch(const juce::File& dir, const juce::String& name)
 {
@@ -34,37 +41,134 @@ juce::String scanCmd(const juce::File& dir, const juce::String& extra)
     return R"({"id":1,"cmd":"plugins.scan","paths":[")" + dir.getFullPathName() + R"("],)" + extra + "}";
 }
 
-// A fake scanner keyed on the file name ($4 is the --file argument). `exec` so that the kill reaches sleep.
+// A fake long-lived scanner (`--serve`): one JSON request per stdin line, one result line per request, keyed on
+// the file name. `exec` so that the kill reaches sleep. Every process start is counted in <log>.spawns.
 juce::String fakeBody(const juce::File& log)
 {
-    return "echo \"$4\" >> '" + log.getFullPathName() + "'\n"
-           R"(case "$4" in
-  *Slow*) exec sleep 30;;
-  *Crash*) exit 139;;
-  *Good*) echo "plugin noise on stdout"
-          echo '{"ok":true,"plugins":[{"format":"VST3","fileOrIdentifier":"'"$4"'","name":"Good","manufacturer":"Acme","uid":"u1","xml":"<PLUGIN name=\"Good\"/>"}]}';;
-  *) echo '{"ok":false,"error":"nothing here"}';;
-esac)";
+    return "echo start >> '" + log.getFullPathName() + ".spawns'\n"
+           "emit_good() { echo \"plugin noise\"; printf '%s\\n' '{\"ok\":true,\"plugins\":[{\"format\":\"VST3\",\"fileOrIdentifier\":\"'\"$1\"'\",\"name\":\"Good\",\"manufacturer\":\"Acme\",\"uid\":\"u1\",\"xml\":\"<PLUGIN name=\\\"Good\\\"/>\"}]}'; }\n"
+           "while IFS= read -r line; do\n"
+           "  f=$(printf '%s' \"$line\" | sed 's/.*\"file\": *\"\\([^\"]*\\)\".*/\\1/')\n"
+           "  echo \"$f\" >> '" + log.getFullPathName() + "'\n"
+           R"(  case "$f" in
+    *Slow*) exec sleep 30;;
+    *Crash*) kill -SEGV $$;;
+    *Exit3*) exit 3;;
+    *Bye*) emit_good "$f"; exit 0;; # like an idle-timeout exit right after answering
+    *Medium*) sleep 1; emit_good "$f";;
+    *Good*) emit_good "$f";;
+    *) echo '{"ok":false,"error":"nothing here"}';;
+  esac
+done)";
 }
 } // namespace
 
-TEST_CASE("scanner: a non-plugin file yields error JSON and exits", "[scan]")
+namespace
+{
+std::string readUntilEof(delta::SpawnedProcess& p, int timeoutMs)
+{
+    std::string out;
+    const auto t0 = juce::Time::getMillisecondCounter();
+    while (static_cast<int>(juce::Time::getMillisecondCounter() - t0) < timeoutMs)
+        if (p.read(out, 100) == delta::SpawnedProcess::ReadResult::eof)
+            break;
+    return out;
+}
+} // namespace
+
+TEST_CASE("scanner: one-shot mode: a non-plugin file yields error JSON and exits", "[scan]")
 {
     Rig rig;
     const auto f = touch(rig.tmp.dir, "notes.vst3");
-    juce::ChildProcess p;
-    REQUIRE(p.start(juce::StringArray { DELTA_TEST_SCANNER, "--format", "VST3", "--file", f.getFullPathName() },
-                    juce::ChildProcess::wantStdOut));
-    const auto out = p.readAllProcessOutput();
-    CHECK(p.waitForProcessToFinish(5000));
-    const auto json = juce::JSON::parse(out.trim());
+    std::string err;
+    auto p = delta::SpawnedProcess::start({ DELTA_TEST_SCANNER, "--format", "VST3", "--file", f.getFullPathName().toStdString() }, err);
+    REQUIRE(p != nullptr);
+    const auto out = readUntilEof(*p, 10000);
+    const auto st = p->wait(5000);
+    REQUIRE(st.has_value());
+    CHECK_FALSE(st->signaled);
+    const auto json = juce::JSON::parse(juce::String(out).trim());
     REQUIRE(json.isObject());
     CHECK_FALSE(static_cast<bool>(json["ok"]));
     CHECK(json["error"].toString().isNotEmpty());
 
-    juce::ChildProcess bad;
-    REQUIRE(bad.start(juce::StringArray { DELTA_TEST_SCANNER, "--format", "VST9", "--file", "x" }, juce::ChildProcess::wantStdOut));
-    CHECK_FALSE(static_cast<bool>(juce::JSON::parse(bad.readAllProcessOutput().trim())["ok"]));
+    auto bad = delta::SpawnedProcess::start({ DELTA_TEST_SCANNER, "--format", "VST9", "--file", "x" }, err);
+    REQUIRE(bad != nullptr);
+    CHECK_FALSE(static_cast<bool>(juce::JSON::parse(juce::String(readUntilEof(*bad, 10000)).trim())["ok"]));
+}
+
+TEST_CASE("scanner: --serve answers several requests in one process and exits at EOF and when idle", "[scan]")
+{
+    Rig rig;
+    const auto f = touch(rig.tmp.dir, "notes.vst3");
+    const auto req = "{\"format\":\"VST3\",\"file\":\"" + f.getFullPathName().toStdString() + "\"}\n";
+    std::string err;
+    auto p = delta::SpawnedProcess::start({ DELTA_TEST_SCANNER, "--serve", "--priority", "normal" }, err);
+    REQUIRE(p != nullptr);
+    REQUIRE(p->write(req + req + "not json\n"));
+    std::string out;
+    for (int i = 0; i < 200 && std::count(out.begin(), out.end(), '\n') < 3; ++i)
+        p->read(out, 50);
+    const auto lines = juce::StringArray::fromLines(juce::String(out).trim());
+    REQUIRE(lines.size() == 3);
+    for (auto& l : lines)
+        CHECK_FALSE(static_cast<bool>(juce::JSON::parse(l)["ok"]));
+    CHECK(lines[2].contains("bad request"));
+    CHECK(p->isRunning());
+    p.reset(); // closing stdin / killing is fine; EOF exit is covered below
+
+    auto idle = delta::SpawnedProcess::start({ DELTA_TEST_SCANNER, "--serve", "--idle-timeout-ms", "300" }, err);
+    REQUIRE(idle != nullptr);
+    const auto st = idle->wait(10000);
+    REQUIRE(st.has_value());
+    CHECK((!st->signaled && st->code == 0));
+}
+
+TEST_CASE("spawn: exit code and signal are reported apart; read times out; kill ends a child", "[scan]")
+{
+    std::string err;
+    auto ex = delta::SpawnedProcess::start({ "/bin/sh", "-c", "exit 7" }, err);
+    REQUIRE(ex != nullptr);
+    auto st = ex->wait(5000);
+    REQUIRE(st.has_value());
+    CHECK((!st->signaled && st->code == 7));
+
+    auto sg = delta::SpawnedProcess::start({ "/bin/sh", "-c", "kill -SEGV $$" }, err);
+    REQUIRE(sg != nullptr);
+    st = sg->wait(5000);
+    REQUIRE(st.has_value());
+    CHECK((st->signaled && st->signal == SIGSEGV));
+
+    auto sl = delta::SpawnedProcess::start({ "/bin/sh", "-c", "exec sleep 30" }, err);
+    REQUIRE(sl != nullptr);
+    std::string out;
+    CHECK(sl->read(out, 50) == delta::SpawnedProcess::ReadResult::timeout);
+    sl->kill();
+    st = sl->wait(5000);
+    REQUIRE(st.has_value());
+    CHECK((st->signaled && st->signal == SIGKILL));
+
+    CHECK(delta::SpawnedProcess::start({ "/nonexistent/program" }, err) == nullptr);
+    CHECK_FALSE(err.empty());
+}
+
+TEST_CASE("engine sources never call fork(); children start with posix_spawn", "[scan][policy]")
+{
+    const std::regex forbidden(R"((^|[^A-Za-z0-9_])(fork|vfork|popen|system|ChildProcess)\s*[(]|juce::ChildProcess)");
+    int files = 0;
+    for (const auto& f : juce::File(DELTA_SOURCE_DIR).getChildFile("src").findChildFiles(juce::File::findFiles, true, "*.cpp;*.h;*.mm"))
+    {
+        ++files;
+        const auto lines = juce::StringArray::fromLines(f.loadFileAsString());
+        for (const auto& line : lines)
+        {
+            if (line.trimStart().startsWith("//"))
+                continue;
+            INFO(f.getFullPathName() << ": " << line);
+            CHECK_FALSE(std::regex_search(line.toStdString(), forbidden));
+        }
+    }
+    CHECK(files > 10);
 }
 
 TEST_CASE("scan: real scanner on a non-plugin file reports an error, not a hang", "[scan]")
@@ -106,7 +210,10 @@ TEST_CASE("scan: timeout and crash are blocked, cached and skipped; good plugin 
         reasons.add(r["blocked"][i]["file"].toString().fromLastOccurrenceOf("/", false, false) + ":" + r["blocked"][i]["reason"].toString());
     CHECK(reasons.contains("Slow.vst3:timeout"));
     CHECK(reasons.contains("Crash.vst3:crash"));
-    CHECK(static_cast<int>(r["blocked"][0]["exitCode"]) >= 0);
+    for (int i = 0; i < 2; ++i)
+        if (r["blocked"][i]["reason"].toString() == "crash")
+            CHECK(static_cast<int>(r["blocked"][i]["signal"]) == SIGSEGV);
+    CHECK(spawns(log) <= 3); // one scanner serves consecutive files; a restart only follows a kill
     REQUIRE(r["plugins"].size() == 2); // internal + Good
     CHECK(r["plugins"][1]["name"].toString() == "Good");
     CHECK(r["plugins"][1]["manufacturer"].toString() == "Acme");
@@ -205,4 +312,125 @@ TEST_CASE("describe and instrument.load use the scanner and report blocked files
     auto m = rig.send(R"({"id":3,"cmd":"plugins.describe","format":"VST3","fileOrIdentifier":")" + touch(rig.tmp.dir, "Other.vst3").getFullPathName() + R"("})");
     CHECK(errCode(m) == "load_failed");
     CHECK(m["error"]["message"].toString().contains("scanner"));
+}
+
+TEST_CASE("scan service: N files go through ONE scanner process", "[scan]")
+{
+    Rig rig;
+    const auto dir = rig.tmp.dir.getChildFile("p");
+    dir.createDirectory();
+    const auto log = rig.tmp.dir.getChildFile("calls.log");
+    for (int i = 0; i < 6; ++i)
+        touch(dir, "Good" + juce::String(i) + ".vst3");
+    rig.scanService.setScanner(writeScript(rig.tmp.dir, fakeBody(log)));
+    CHECK_FALSE(rig.scanService.scannerAlive());
+
+    auto r = rig.send(scanCmd(dir, R"("wait":true,"pauseMs":0)"));
+    REQUIRE(isOk(r));
+    CHECK(r["plugins"].size() == 7);
+    CHECK(invocations(log) == 6);
+    CHECK(spawns(log) == 1);
+    CHECK(rig.scanService.scannerAlive());
+}
+
+TEST_CASE("scan service: a hanging file is blocked, the scanner restarted, the next files still scanned", "[scan]")
+{
+    Rig rig;
+    const auto log = rig.tmp.dir.getChildFile("calls.log");
+    rig.scanService.setScanner(writeScript(rig.tmp.dir, fakeBody(log)));
+    auto scan = [&](const char* name, int timeoutMs) {
+        return rig.scanService.scanFile("VST3", touch(rig.tmp.dir, name).getFullPathName(), timeoutMs, false);
+    };
+
+    CHECK(scan("Good1.vst3", 5000).status == delta::FileScanResult::Status::ok);
+    CHECK(spawns(log) == 1);
+    const auto slow = scan("Slow.vst3", 400);
+    CHECK(slow.status == delta::FileScanResult::Status::blocked);
+    CHECK(slow.reason == "timeout");
+    CHECK_FALSE(rig.scanService.scannerAlive()); // killed
+    CHECK(scan("Good2.vst3", 5000).status == delta::FileScanResult::Status::ok);
+    CHECK(scan("Good3.vst3", 5000).status == delta::FileScanResult::Status::ok);
+    CHECK(spawns(log) == 2); // exactly one restart
+    CHECK(invocations(log) == 4);
+}
+
+TEST_CASE("scan service: a crash by signal reports the signal number; a plain exit is not a crash", "[scan]")
+{
+    Rig rig;
+    const auto log = rig.tmp.dir.getChildFile("calls.log");
+    rig.scanService.setScanner(writeScript(rig.tmp.dir, fakeBody(log)));
+    auto scan = [&](const char* name) {
+        return rig.scanService.scanFile("VST3", touch(rig.tmp.dir, name).getFullPathName(), 5000, false);
+    };
+    const auto crash = scan("Crash.vst3");
+    CHECK(crash.status == delta::FileScanResult::Status::blocked);
+    CHECK(crash.reason == "crash");
+    CHECK(crash.signal == SIGSEGV);
+    CHECK(crash.message.contains(juce::String(SIGSEGV)));
+
+    const auto exit3 = scan("Exit3.vst3");
+    CHECK(exit3.status == delta::FileScanResult::Status::blocked);
+    CHECK(exit3.reason == "exit");
+    CHECK(exit3.exitCode == 3);
+    CHECK(exit3.signal == 0);
+
+    CHECK(scan("Good.vst3").status == delta::FileScanResult::Status::ok);
+    CHECK(spawns(log) == 3);
+
+    // the signal survives the on-disk cache
+    delta::PluginScanService other(rig.tmp.dir.getChildFile("state/plugin-cache.json"), rig.scanService.scanner());
+    const auto cached = other.scanFile("VST3", rig.tmp.dir.getChildFile("Crash.vst3").getFullPathName(), 5000, false);
+    CHECK(cached.fromCache);
+    CHECK(cached.signal == SIGSEGV);
+}
+
+TEST_CASE("describe reuses the scanner left running by an earlier call", "[scan]")
+{
+    Rig rig;
+    const auto log = rig.tmp.dir.getChildFile("calls.log");
+    rig.scanService.setScanner(writeScript(rig.tmp.dir, fakeBody(log)));
+    auto describe = [&](const char* name) {
+        return rig.send(R"({"id":1,"cmd":"plugins.describe","format":"VST3","fileOrIdentifier":")"
+                        + touch(rig.tmp.dir, name).getFullPathName() + R"("})");
+    };
+    CHECK(isOk(describe("GoodA.vst3")));
+    CHECK(rig.scanService.scannerAlive());
+    CHECK(isOk(describe("GoodB.vst3")));
+    CHECK(spawns(log) == 1);
+    CHECK(invocations(log) == 2);
+
+    // a scanner that exited by itself (idle timeout) is replaced without blocking the file
+    CHECK(isOk(describe("GoodBye.vst3")));
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    CHECK(isOk(describe("GoodC.vst3")));
+    CHECK(spawns(log) == 2);
+    CHECK(invocations(log) == 4);
+}
+
+TEST_CASE("scan: timeoutOverrides raise the limit for matching paths only, with no special-casing", "[scan]")
+{
+    CHECK(delta::resolveScanTimeout(60000, {}, "VST3", "/a/Vienna Instruments.vst3") == 60000);
+    const std::vector<delta::TimeoutOverride> o { { "", "Vienna", 120000 }, { "AudioUnit", "", 9000 } };
+    CHECK(delta::resolveScanTimeout(60000, o, "VST3", "/a/Vienna Instruments.vst3") == 120000);
+    CHECK(delta::resolveScanTimeout(60000, o, "VST3", "/a/Other.vst3") == 60000);
+    CHECK(delta::resolveScanTimeout(60000, o, "AudioUnit", "x") == 9000);
+
+    Rig rig;
+    const auto dir = rig.tmp.dir.getChildFile("p");
+    dir.createDirectory();
+    const auto log = rig.tmp.dir.getChildFile("calls.log");
+    touch(dir, "Medium.vst3"); // answers after 1 s
+    rig.scanService.setScanner(writeScript(rig.tmp.dir, fakeBody(log)));
+    auto without = rig.send(scanCmd(dir, R"("wait":true,"timeoutMs":300)"));
+    REQUIRE(isOk(without));
+    CHECK(without["blocked"].size() == 1);
+
+    rig.tmp.dir.getChildFile("state/plugin-cache.json").deleteFile();
+    auto with = rig.send(scanCmd(dir, R"("wait":true,"timeoutMs":300,"timeoutOverrides":[{"pathContains":"Medium","timeoutMs":5000}])"));
+    REQUIRE(isOk(with));
+    CHECK(with["blocked"].size() == 0);
+    CHECK(with["plugins"].size() == 2);
+
+    CHECK(errCode(rig.send(scanCmd(dir, R"("timeoutOverrides":[{"pathContains":"x"}])"))) == "invalid_field");
+    CHECK(errCode(rig.send(scanCmd(dir, R"("timeoutOverrides":"x")"))) == "invalid_field");
 }

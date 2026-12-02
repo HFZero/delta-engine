@@ -21,6 +21,32 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown)
         return pr::makeObject({ { "shuttingDown", true } });
     }
 
+    auto parseOverrides = [&]() {
+        std::vector<TimeoutOverride> out;
+        if (!pr::has(p, "timeoutOverrides"))
+            return out;
+        const var v = p["timeoutOverrides"];
+        const char* bad = "'timeoutOverrides' must be an array of {format?, pathContains?, timeoutMs} objects";
+        if (!v.isArray())
+            pr::fail(pr::err::invalidField, bad);
+        for (auto& item : *v.getArray())
+        {
+            if (!item.isObject() || !item.hasProperty("timeoutMs"))
+                pr::fail(pr::err::invalidField, bad);
+            TimeoutOverride o;
+            if (item.hasProperty("format"))
+                o.format = normaliseFormat(item["format"].toString());
+            if (item.hasProperty("pathContains"))
+                o.pathContains = item["pathContains"].toString();
+            const auto t = pr::optInt(item, "timeoutMs", 100, 3600000);
+            if (!t)
+                pr::fail(pr::err::invalidField, bad);
+            o.timeoutMs = static_cast<int>(*t);
+            out.push_back(o);
+        }
+        return out;
+    };
+
     if (cmd == "plugins.scan")
     {
         auto stringArray = [&](const char* field, juce::StringArray& out) {
@@ -58,6 +84,7 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown)
         options.paths = paths;
         options.pathsGiven = pathsGiven;
         options.timeoutMs = static_cast<int>(pr::optInt(p, "timeoutMs", 100, 3600000).value_or(defaultScanTimeoutMs));
+        options.timeoutOverrides = parseOverrides();
         options.rescanBlocked = pr::optBool(p, "rescanBlocked").value_or(false);
         options.pauseMs = static_cast<int>(pr::optInt(p, "pauseMs", 0, 60000).value_or(defaultScanPauseMs));
         if (pr::has(p, "scanPriority"))
@@ -83,7 +110,8 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown)
         if (ref.fileOrIdentifier.isEmpty())
             pr::fail(pr::err::invalidField, "'fileOrIdentifier' must not be empty");
         return controller.describe(ref,
-            static_cast<int>(pr::optInt(p, "timeoutMs", 100, 3600000).value_or(defaultScanTimeoutMs)),
+            resolveScanTimeout(static_cast<int>(pr::optInt(p, "timeoutMs", 100, 3600000).value_or(defaultScanTimeoutMs)),
+                               parseOverrides(), ref.format, ref.fileOrIdentifier),
             pr::optBool(p, "rescanBlocked").value_or(false));
     }
 

@@ -23,32 +23,21 @@ juce::int64 modTimeOf(const String& path)
 var toVar(const FileScanResult& r, const String& format, const String& file)
 {
     return protocol::makeObject({ { "format", format }, { "file", file }, { "reason", r.reason },
-                                  { "exitCode", r.exitCode }, { "message", r.message },
+                                  { "exitCode", r.exitCode }, { "signal", r.signal }, { "message", r.message },
                                   { "cached", r.fromCache } });
 }
 
-/** Last line of the scanner's output that is a JSON object with an "ok" field (plugins may print noise). */
-var parseScannerOutput(const std::string& out)
+/** A JSON object line with an "ok" field (nothing else a plugin may print is one). */
+var parseResultLine(const std::string& line)
 {
-    const auto lines = juce::StringArray::fromLines(String::fromUTF8(out.c_str(), static_cast<int>(out.size())));
-    for (int i = lines.size(); --i >= 0;)
-    {
-        const auto line = lines[i].trim();
-        if (!line.startsWithChar('{'))
-            continue;
-        const var parsed = juce::JSON::parse(line);
-        if (parsed.isObject() && parsed.hasProperty("ok"))
-            return parsed;
-    }
-    return {};
+    const auto text = String::fromUTF8(line.c_str(), static_cast<int>(line.size())).trim();
+    if (!text.startsWithChar('{'))
+        return {};
+    const var parsed = juce::JSON::parse(text);
+    return parsed.isObject() && parsed.hasProperty("ok") ? parsed : var();
 }
 
-struct ReaderState
-{
-    std::mutex m;
-    std::string out;
-    std::atomic<bool> eof { false };
-};
+constexpr int scannerIdleTimeoutMs = 30000;
 } // namespace
 
 struct PluginScanService::Scan
@@ -145,6 +134,7 @@ void PluginScanService::loadCache()
                  : status == "blocked" ? FileScanResult::Status::blocked : FileScanResult::Status::error;
         r.reason = e["reason"].toString();
         r.exitCode = static_cast<int>(e["exitCode"]);
+        r.signal = static_cast<int>(e["signal"]);
         r.message = e["message"].toString();
         if (auto* arr = e["plugins"].getArray())
             for (auto& p : *arr)
@@ -166,7 +156,7 @@ void PluginScanService::saveCacheLocked() const
             protocol::makeObject({ { "mtime", ce.mtime },
                                    { "status", r.status == FileScanResult::Status::ok ? "ok"
                                              : r.status == FileScanResult::Status::blocked ? "blocked" : "error" },
-                                   { "reason", r.reason }, { "exitCode", r.exitCode }, { "message", r.message },
+                                   { "reason", r.reason }, { "exitCode", r.exitCode }, { "signal", r.signal }, { "message", r.message },
                                    { "plugins", var(plugins) } }));
     }
     const auto text = juce::JSON::toString(protocol::makeObject({ { "version", 1 }, { "entries", var(entries) } }));
@@ -233,6 +223,40 @@ FileScanResult PluginScanService::scanFile(const String& format, const String& f
     return r;
 }
 
+bool PluginScanService::scannerAlive()
+{
+    std::lock_guard<std::mutex> serial(scannerMutex);
+    return session.proc != nullptr && session.proc->isRunning();
+}
+
+bool PluginScanService::ensureSession(bool background, String& error)
+{
+    if (session.proc != nullptr && (session.background != background || !session.proc->isRunning()))
+        session = {}; // the destructor kills and reaps what is left
+    if (session.proc != nullptr)
+        return true;
+    const auto exe = scanner();
+    std::string err;
+    session.proc = SpawnedProcess::start({ exe.getFullPathName().toStdString(), "--serve", "--priority",
+                                           background ? "background" : "normal", "--idle-timeout-ms",
+                                           std::to_string(scannerIdleTimeoutMs) }, err);
+    session.background = background;
+    session.buffer.clear();
+    if (session.proc == nullptr)
+        error = "cannot start scanner " + exe.getFullPathName() + ": " + String(err);
+    return session.proc != nullptr;
+}
+
+int resolveScanTimeout(int defaultMs, const std::vector<TimeoutOverride>& overrides, const String& format,
+                       const String& file)
+{
+    for (auto& o : overrides)
+        if ((o.format.isEmpty() || o.format.equalsIgnoreCase(format))
+            && (o.pathContains.isEmpty() || file.contains(o.pathContains)))
+            return o.timeoutMs;
+    return defaultMs;
+}
+
 FileScanResult PluginScanService::runScanner(const String& format, const String& file, int timeoutMs,
                                              const std::atomic<bool>* cancel, bool backgroundPriority)
 {
@@ -247,115 +271,109 @@ FileScanResult PluginScanService::runScanner(const String& format, const String&
         return r;
     }
 
-    auto proc = std::make_shared<juce::ChildProcess>();
-    const juce::StringArray args { exe.getFullPathName(), "--format", format, "--file", file,
-                                 "--priority", backgroundPriority ? "background" : "normal" };
-    if (!proc->start(args, juce::ChildProcess::wantStdOut))
-    {
-        r.message = "cannot start scanner " + exe.getFullPathName();
-        return r;
-    }
+    const auto request = juce::JSON::toString(protocol::makeObject({ { "format", format }, { "file", file } }), true)
+                             .toStdString() + "\n";
 
-    // Reader thread: a blocking read cannot be given a timeout. After a kill it ends when the pipe closes
-    // (it is detached and owns the process object, so it may outlive this call if a grandchild holds the pipe).
-    auto state = std::make_shared<ReaderState>();
-    std::thread([proc, state] {
-        char buf[4096];
-        for (;;)
-        {
-            const int n = proc->readProcessOutput(buf, sizeof(buf));
-            if (n <= 0)
-                break;
-            std::lock_guard<std::mutex> lock(state->m);
-            if (state->out.size() < maxScannerOutput)
-                state->out.append(buf, static_cast<size_t>(n));
-        }
-        state->eof = true;
-    }).detach();
+    for (int attempt = 0; attempt < 2; ++attempt)
+    {
+        // A scanner that was already running may have exited by itself (idle timeout) just before this request;
+        // that single case is retried once on a fresh process and is not a crash of this file.
+        const bool reused = session.proc != nullptr && session.proc->isRunning() && session.background == backgroundPriority;
+        if (!ensureSession(backgroundPriority, r.message))
+            return r;
+        session.buffer.clear();
 
-    const auto t0 = juce::Time::getMillisecondCounter();
-    bool timedOut = false, cancelled = false;
-    while (proc->isRunning())
-    {
-        if ((cancel != nullptr && cancel->load()) || shuttingDown.load())
+        if (!session.proc->write(request))
         {
-            cancelled = true;
-            proc->kill();
-            break;
+            session = {};
+            if (reused && attempt == 0)
+                continue;
+            r.message = "cannot send a request to the scanner";
+            return r;
         }
-        if (static_cast<int>(juce::Time::getMillisecondCounter() - t0) >= timeoutMs)
-        {
-            timedOut = true;
-            proc->kill();
-            break;
-        }
-        juce::Thread::sleep(5);
-    }
-    proc->waitForProcessToFinish(2000); // reaps the child
-    const int exitCode = static_cast<int>(proc->getExitCode());
 
-    if (cancelled)
-    {
-        r.message = "scan cancelled";
-        return r;
-    }
-    if (timedOut)
-    {
+        const auto t0 = juce::Time::getMillisecondCounter();
+        var parsed;
+        bool eof = false;
+        std::string chunk;
+        while (!parsed.isObject() && !eof)
+        {
+            if ((cancel != nullptr && cancel->load()) || shuttingDown.load())
+            {
+                session = {};
+                r.message = "scan cancelled";
+                return r;
+            }
+            const int elapsed = static_cast<int>(juce::Time::getMillisecondCounter() - t0);
+            if (elapsed >= timeoutMs)
+            {
+                session = {}; // SIGKILL + reap; the next file gets a fresh scanner
+                r.cacheable = true;
+                r.status = FileScanResult::Status::blocked;
+                r.reason = "timeout";
+                r.message = "scanner did not finish within " + String(timeoutMs) + " ms and was killed";
+                return r;
+            }
+            chunk.clear();
+            const auto rr = session.proc->read(chunk, std::min(50, timeoutMs - elapsed));
+            if (rr == SpawnedProcess::ReadResult::eof)
+                eof = true;
+            if (rr == SpawnedProcess::ReadResult::data && session.buffer.size() < maxScannerOutput)
+                session.buffer += chunk;
+            for (auto nl = session.buffer.find('\n'); nl != std::string::npos && !parsed.isObject();
+                 nl = session.buffer.find('\n'))
+            {
+                parsed = parseResultLine(session.buffer.substr(0, nl));
+                session.buffer.erase(0, nl + 1);
+            }
+        }
+
+        if (parsed.isObject())
+        {
+            r.cacheable = true;
+            if (static_cast<bool>(parsed["ok"]))
+            {
+                r.status = FileScanResult::Status::ok;
+                if (auto* arr = parsed["plugins"].getArray())
+                    for (auto& p : *arr)
+                    {
+                        ScannedPlugin sp;
+                        sp.xml = p["xml"].toString();
+                        auto* o = new juce::DynamicObject();
+                        for (const char* k : { "format", "fileOrIdentifier", "name", "manufacturer", "uid" })
+                            o->setProperty(k, p[k]);
+                        sp.ref = var(o);
+                        r.plugins.push_back(std::move(sp));
+                    }
+            }
+            else
+            {
+                r.status = FileScanResult::Status::error;
+                r.message = parsed["error"].toString();
+            }
+            return r;
+        }
+
+        // EOF without a result line: the scanner died. waitpid tells how.
+        const auto status = session.proc->wait(2000);
+        session = {};
+        if (status && !status->signaled && status->code == 0 && reused && attempt == 0)
+            continue; // clean exit of an idle scanner, see above
         r.cacheable = true;
         r.status = FileScanResult::Status::blocked;
-        r.reason = "timeout";
-        r.message = "scanner did not finish within " + String(timeoutMs) + " ms and was killed";
-        return r;
-    }
-
-    for (int i = 0; i < 400 && !state->eof.load(); ++i) // child gone: drain what is left in the pipe
-        juce::Thread::sleep(5);
-    std::string out;
-    {
-        std::lock_guard<std::mutex> lock(state->m);
-        out = state->out;
-    }
-
-    const var parsed = parseScannerOutput(out);
-    if (parsed.isObject())
-    {
-        r.cacheable = true;
-        if (static_cast<bool>(parsed["ok"]))
+        if (status && status->signaled)
         {
-            r.status = FileScanResult::Status::ok;
-            if (auto* arr = parsed["plugins"].getArray())
-                for (auto& p : *arr)
-                {
-                    ScannedPlugin sp;
-                    sp.xml = p["xml"].toString();
-                    auto* o = new juce::DynamicObject();
-                    for (const char* k : { "format", "fileOrIdentifier", "name", "manufacturer", "uid" })
-                        o->setProperty(k, p[k]);
-                    sp.ref = var(o);
-                    r.plugins.push_back(std::move(sp));
-                }
+            r.reason = "crash";
+            r.signal = status->signal;
+            r.message = "scanner was killed by signal " + String(status->signal) + " without a result";
         }
         else
         {
-            r.status = FileScanResult::Status::error;
-            r.message = parsed["error"].toString();
+            r.reason = "exit";
+            r.exitCode = status ? status->code : -1;
+            r.message = "scanner exited with code " + String(r.exitCode) + " without a result";
         }
         return r;
-    }
-
-    // No result line: the scanner died. Exit code 0 here means it was killed by a signal (JUCE reports 0).
-    r.cacheable = true;
-    r.status = FileScanResult::Status::blocked;
-    r.exitCode = exitCode;
-    if (exitCode == 0 || exitCode >= 128)
-    {
-        r.reason = "crash";
-        r.message = "scanner crashed or died without a result (exit code " + String(exitCode) + ")";
-    }
-    else
-    {
-        r.reason = "exit";
-        r.message = "scanner exited with code " + String(exitCode) + " without a result";
     }
     return r;
 }
@@ -417,7 +435,7 @@ void PluginScanService::runScan(Scan& scan)
             scan.overrunsAtStart = scan.overrunsAtEnd = overrunProbe();
     }
 
-    // 2. one scanner process per candidate
+    // 2. candidates go one by one to the long-lived scanner process (restarted after a timeout or crash)
     for (auto& [format, file] : jobs)
     {
         if (shuttingDown.load())
@@ -426,7 +444,9 @@ void PluginScanService::runScan(Scan& scan)
             std::lock_guard<std::mutex> lock(scan.m);
             scan.current = file;
         }
-        const auto r = scanFile(format, file, scan.options.timeoutMs, scan.options.rescanBlocked, &shuttingDown,
+        const auto r = scanFile(format, file,
+                                  resolveScanTimeout(scan.options.timeoutMs, scan.options.timeoutOverrides, format, file),
+                                  scan.options.rescanBlocked, &shuttingDown,
                                   scan.options.backgroundPriority);
 
         std::unique_lock<std::mutex> lock(scan.m);

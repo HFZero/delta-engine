@@ -10,6 +10,15 @@
   "$defs": {
     "token": { "type": "string", "pattern": "^[A-Za-z0-9_]{1,64}$" },
     "id": { "description": "Any JSON value, echoed verbatim." },
+    "timeoutOverrides": {
+      "description": "Per-file scan timeout overrides; the first entry matching format (if given) and pathContains (if given) wins.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": { "format": { "enum": ["VST3", "AudioUnit", "AU"] }, "pathContains": { "type": "string" }, "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 3600000 } },
+        "required": ["timeoutMs"]
+      }
+    },
     "pluginRef": {
       "type": "object",
       "required": ["fileOrIdentifier", "format"],
@@ -43,9 +52,9 @@
         { "properties": { "cmd": { "const": "engine.status" } } },
         { "properties": { "cmd": { "const": "engine.shutdown" } } },
         { "properties": { "cmd": { "const": "instrument.list" } } },
-        { "properties": { "cmd": { "const": "plugins.scan" }, "formats": { "type": "array", "items": { "enum": ["VST3", "AudioUnit", "AU"] } }, "paths": { "type": "array", "items": { "type": "string" } }, "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 3600000 }, "rescanBlocked": { "type": "boolean" }, "pauseMs": { "type": "integer", "minimum": 0, "maximum": 60000 }, "scanPriority": { "enum": ["background", "normal"] }, "wait": { "type": "boolean" }, "waitTimeoutMs": { "type": "integer", "minimum": 100, "maximum": 86400000 } } },
+        { "properties": { "cmd": { "const": "plugins.scan" }, "formats": { "type": "array", "items": { "enum": ["VST3", "AudioUnit", "AU"] } }, "paths": { "type": "array", "items": { "type": "string" } }, "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 3600000 }, "rescanBlocked": { "type": "boolean" }, "pauseMs": { "type": "integer", "minimum": 0, "maximum": 60000 }, "scanPriority": { "enum": ["background", "normal"] }, "timeoutOverrides": { "$ref": "#/$defs/timeoutOverrides" }, "wait": { "type": "boolean" }, "waitTimeoutMs": { "type": "integer", "minimum": 100, "maximum": 86400000 } } },
         { "properties": { "cmd": { "const": "plugins.scan.status" }, "scanId": { "type": "string" } }, "required": ["scanId"] },
-        { "properties": { "cmd": { "const": "plugins.describe" }, "format": { "enum": ["VST3", "AudioUnit", "AU", "internal"] }, "fileOrIdentifier": { "type": "string", "minLength": 1 }, "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 3600000 }, "rescanBlocked": { "type": "boolean" } }, "required": ["format", "fileOrIdentifier"] },
+        { "properties": { "cmd": { "const": "plugins.describe" }, "format": { "enum": ["VST3", "AudioUnit", "AU", "internal"] }, "fileOrIdentifier": { "type": "string", "minLength": 1 }, "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 3600000 }, "timeoutOverrides": { "$ref": "#/$defs/timeoutOverrides" }, "rescanBlocked": { "type": "boolean" } }, "required": ["format", "fileOrIdentifier"] },
         { "properties": { "cmd": { "const": "instrument.load" }, "token": { "$ref": "#/$defs/token" }, "plugin": { "$ref": "#/$defs/pluginRef" }, "scanTimeoutMs": { "type": "integer", "minimum": 100, "maximum": 3600000 } }, "required": ["token", "plugin"] },
         { "properties": { "cmd": { "enum": ["instrument.unload", "instrument.hide", "instrument.state.save", "instrument.state.restore"] }, "token": { "$ref": "#/$defs/token" } }, "required": ["token"] },
         { "properties": { "cmd": { "const": "instrument.show" }, "token": { "$ref": "#/$defs/token" }, "onTop": { "type": "boolean" }, "x": { "type": "integer" }, "y": { "type": "integer" } }, "required": ["token"], "dependentRequired": { "x": ["y"], "y": ["x"] } },

@@ -1,8 +1,11 @@
-// Out-of-process plugin scanning. The engine never calls findAllTypesForFile: every candidate file is
-// examined by a separate `delta-engine-scan` process with a timeout. A plugin that hangs or crashes the
-// scanner is killed, recorded as "blocked" and skipped on later scans. Results are cached on disk.
+// Out-of-process plugin scanning. The engine never calls findAllTypesForFile: candidate files are
+// examined by a separate, long-lived `delta-engine-scan --serve` process (one request line per file) with a
+// per-file timeout. A plugin that hangs or crashes the scanner: the scanner is killed, the file is recorded as
+// "blocked" and skipped on later scans, and a fresh scanner continues. The scanner exits by itself when idle.
+// Children are started with posix_spawn (SpawnedProcess), never fork(). Results are cached on disk.
 #pragma once
 #include "PluginLoader.h"
+#include "SpawnedProcess.h"
 #include <atomic>
 #include <functional>
 #include <map>
@@ -17,12 +20,24 @@ namespace delta
 inline constexpr int defaultScanTimeoutMs = 60000;
 inline constexpr int defaultScanPauseMs = 50;
 
+/** Per-request timeout override: the first entry whose format (if set) and pathContains (if set) match wins. */
+struct TimeoutOverride
+{
+    juce::String format;        // empty = any format
+    juce::String pathContains;  // empty = any path
+    int timeoutMs = defaultScanTimeoutMs;
+};
+
+int resolveScanTimeout(int defaultMs, const std::vector<TimeoutOverride>& overrides,
+                       const juce::String& format, const juce::String& file);
+
 struct ScanOptions
 {
     juce::StringArray formats;   // canonical names: "VST3", "AudioUnit"
     juce::StringArray paths;
     bool pathsGiven = false;
     int timeoutMs = defaultScanTimeoutMs; // per file
+    std::vector<TimeoutOverride> timeoutOverrides;
     bool rescanBlocked = false;
     int pauseMs = defaultScanPauseMs;     // pause after each file that needed a scanner process
     bool backgroundPriority = true;       // scanPriority "background" (default) | "normal"
@@ -39,8 +54,9 @@ struct FileScanResult
     enum class Status { ok, error, blocked };
     Status status = Status::error;
     std::vector<ScannedPlugin> plugins;
-    juce::String reason;   // blocked: "timeout" | "crash" | "exit"
+    juce::String reason;   // blocked: "timeout" | "crash" (killed by a signal) | "exit"
     int exitCode = 0;
+    int signal = 0;        // crash: the signal number
     juce::String message;
     bool fromCache = false;
     bool cacheable = true;
@@ -51,6 +67,9 @@ class PluginScanService
 public:
     PluginScanService(juce::File cacheFile, juce::File scannerExecutable);
     ~PluginScanService();
+
+    /** True while a scanner process is alive (started, not yet exited or killed). */
+    bool scannerAlive();
 
     /** `overridePath` if non-empty, else `delta-engine-scan` next to this executable (inside the .app
         bundle on macOS: Contents/MacOS), else the build artefacts directory. May return a missing file. */
@@ -99,7 +118,15 @@ private:
     juce::File cacheFile;
     mutable juce::int64 cacheFileMtime = 0;   // modification time of the cache file as last read / written (0 = absent)
     std::function<std::uint64_t()> overrunProbe;
-    std::mutex scannerMutex;          // one scanner child at a time
+    struct Session
+    {
+        std::unique_ptr<SpawnedProcess> proc;
+        bool background = true;
+        std::string buffer;  // output not yet split into lines
+    };
+    std::mutex scannerMutex;          // one scanner child at a time; guards session
+    Session session;
+    bool ensureSession(bool background, juce::String& error); // true if a live process is ready
 
     mutable std::mutex cacheMutex;
     std::map<juce::String, CacheEntry> cache;
