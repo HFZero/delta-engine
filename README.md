@@ -109,8 +109,9 @@ build/delta-engine_artefacts/Release/delta-engine.app/Contents/MacOS/delta-engin
 Terminal 2 (`ctl=build/delta-engine-ctl_artefacts/Release/delta-engine-ctl`):
 
 ```sh
-# 1. scan (VST3 and AU default locations; or pass "paths")
-$ctl '{"id":1,"cmd":"plugins.scan","paths":["/Library/Audio/Plug-Ins/VST3"]}'
+# 1. look at one plugin (no scan; instrument.load below also works without it).
+#    A full scan is VST3-only by default; AudioUnit only if you list it in "formats".
+$ctl '{"id":1,"cmd":"plugins.describe","format":"VST3","fileOrIdentifier":"/Library/Audio/Plug-Ins/VST3/SM Cello.vst3"}'
 
 # 2. load (use a fileOrIdentifier from the scan reply; loadMs is in the reply)
 $ctl '{"id":2,"cmd":"instrument.load","token":"SM_Vc_Solo","plugin":{"format":"VST3","fileOrIdentifier":"/Library/Audio/Plug-Ins/VST3/SM Cello.vst3"}}'
@@ -128,7 +129,7 @@ $ctl '{"id":4,"cmd":"events.schedule","token":"SM_Vc_Solo","events":[
 # 5. save / restore state (a second save keeps the first as <token>.state.<timestamp>.json)
 $ctl '{"id":5,"cmd":"instrument.state.save","token":"SM_Vc_Solo"}'
 $ctl '{"id":6,"cmd":"instrument.unload","token":"SM_Vc_Solo"}'
-$ctl '{"id":7,"cmd":"instrument.state.restore","token":"SM_Vc_Solo"}'   # reloads the plugin + applies state; compare "sha256" with "savedSha256"
+$ctl '{"id":7,"cmd":"instrument.state.restore","token":"SM_Vc_Solo"}'   # reloads the plugin + applies state; "identicalBytes" is informational only (see protocol)
 
 # 6. read status (device, cpuLoad, anchor, tokens, counters)
 $ctl '{"id":8,"cmd":"engine.status"}'
@@ -153,7 +154,10 @@ measure and how is in [`docs/M0_TRIAL.md`](docs/M0_TRIAL.md).
 
 ## Known M0 limitations
 
-- Plugin scanning and loading run in the engine process: a crashing plugin crashes the engine.
+- Plugin scanning and loading run in the engine process: a crashing plugin crashes the engine. Out-of-process
+  scanning is planned for M7; until then scan only VST3 (the default) or explicit paths, and use `plugins.describe`.
+- The engine is a background agent app (no Dock icon, bundle id `com.delta.engine`); see `docs/M0_TRIAL.md` section 4
+  for what to verify about plugin windows on macOS.
 - Message-thread commands (`plugins.scan`, `instrument.load`, ...) are serialised and block each other.
 - Multi-output / sidechain plugins: only the main output bus is mixed (to stereo).
 - AudioUnit v3 instantiation (async only) is untested; v2 AUs and VST3 use JUCE's synchronous path.

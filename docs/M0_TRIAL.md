@@ -3,13 +3,33 @@
 Goal: confirm on the owner's Mac, with a real audio device and a real plugin (Samplemodeling cello, VST3 and/or AU),
 what the Linux-headless tests cannot show. Nothing in M0 has been run on macOS or with a real plugin before this trial.
 
-Quick path: start the engine (step 1), then run `scripts/m0-trial.sh "<plugin path>"`. It performs steps 2-8 and
-prints the numbers. The sections below say what each number means and what to look for.
+Quick path for the cello (Kontakt): `scripts/m0-cello.sh <token>`, see "Kontakt workflow" below. For any other plugin:
+start the engine (step 1), then run `scripts/m0-trial.sh "<plugin path>"`, which performs steps 2-8 and prints the numbers. The sections below say what each number means and what to look for.
 
 ## 0. Prerequisites
 
 - Build as in the README (Release). Close other audio-heavy apps. Use the interface you actually compose with.
 - Note the Mac model, macOS version, interface, buffer size, plugin name/version/format.
+
+## Kontakt workflow (the cello)
+
+Kontakt libraries (`.nki`) are **not** loaded by the engine. The model is:
+
+1. **Once**: the engine loads the Kontakt VST3 under a token, you open its window and load the cello `.nki` inside Kontakt
+   yourself, then `instrument.state.save` stores Kontakt's state (which includes the loaded library) under the token.
+2. **From then on**: `instrument.state.restore` brings the instrument back, library included, without any clicks.
+
+`scripts/m0-cello.sh <token> [--vst3 "/Library/Audio/Plug-Ins/VST3/Kontakt 8.vst3"]` does exactly this: it restores the state
+if a state file exists; otherwise it loads Kontakt from the given VST3 path (no scan needed), shows the window, waits for
+you to load the `.nki` and press Enter, and saves the state. It then restarts the engine, times the restore from state,
+plays a short phrase at velocity 60 and reports engine CPU and process RSS (`ps`). Record those numbers in Results.
+
+Do not use `plugins.scan` for this. Scanning loads plugins in the engine process; `plugins.scan` is VST3-only by default,
+and AudioUnit scans (which cost minutes and gigabytes in the first trial) happen only if you list `AudioUnit` in `formats`.
+Use `plugins.describe` for one file. Out-of-process scanning is planned for M7.
+
+`identicalBytes` in the restore reply is informational: Kontakt's state blob is not byte-stable. The meaningful check is that
+the instrument reloads (library present, patch sounds right), not that the hash matches.
 
 ## 1. Start the engine
 
@@ -22,8 +42,10 @@ Expect `delta-engine: listening on ...`. First launch may show a microphone / au
 
 ## 2. Scan
 
-`plugins.scan` with the VST3 folder / the plugin bundle path (and the AU default scan). Check: the cello is listed with
-sensible `name`, `manufacturer`, `fileOrIdentifier`. Note scan duration. (A crashing plugin takes the engine down in M0.)
+`plugins.describe` with the plugin bundle path (`format` VST3). Check: it returns sensible `name`, `manufacturer`,
+`fileOrIdentifier`. `instrument.load` also works directly from that path. Optionally `plugins.scan` with `paths` pointing at
+a folder (VST3 only unless `formats` says otherwise); note the duration. Do not scan AudioUnits unless you need to
+(`"formats":["AudioUnit"]`): it runs in the engine process. (A crashing plugin takes the engine down in M0.)
 
 ## 3. Load time
 
@@ -39,8 +61,14 @@ Pass criteria for M0: no crash, token visible in `instrument.list` and `engine.s
 2. `instrument.hide`, then `instrument.show` with `onTop:false`: the window should now go behind other apps when they are
    activated. Then `instrument.show` **without** `onTop`: the previous value (false) must be remembered per token.
 3. Close with the red button: equivalent to hide; a later `show` must reopen it.
-4. Note: does the engine get a Dock icon / menu bar? Does the window appear on the current Space? Full-screen apps?
-   (Record observations; they decide whether the app bundle needs `LSUIElement` / activation-policy tweaks.)
+4. Position memory: move the window, `instrument.hide`, `instrument.show` without `x`/`y`: it must reopen where you left it
+   (not centred). Save state, restart the engine, `instrument.state.restore`, `instrument.show`: same position.
+5. Background-agent app (`LSUIElement`, bundle id `com.delta.engine`): the engine must have **no Dock icon and no menu bar**.
+   Not verified on macOS yet. Verify: (a) the plugin window comes to the front when shown, even when another app is active;
+   (b) clicking into it gives it keyboard focus (type in a Kontakt text field / use the computer keyboard to play, whichever
+   Kontakt supports); (c) it appears on the current Space and next to full-screen apps; (d) `Cmd-Tab` does not list the engine
+   (expected for agent apps). If (a) or (b) fail, the app needs an explicit `NSApp activateIgnoringOtherApps` on show; do not
+   switch to `Process::makeForegroundProcess()`, it makes the Dock icon appear.
 
 ## 5. Latency note-to-sound
 
@@ -80,10 +108,11 @@ are not in `cpuLoad`). Try 64 and 256 buffers (`--buffer-size`). Pass: `cpuLoad`
 1. Change something audible in the plugin editor (e.g. a patch / articulation / mic mix).
 2. `instrument.state.save` → note `sha256`, `path`. Save again → the first file must exist as `<token>.state.<timestamp>.json`.
 3. `instrument.unload`, then `instrument.state.restore` → plugin reloads; compare `sha256` (read back from the plugin)
-   with `savedSha256`; `match` should be true and the sound identical.
+   with `savedSha256` (`identicalBytes`); the sound must be identical (the hash may differ for Kontakt, see above).
 4. Restart the engine and restore again (state survives a process restart).
-5. If `match` is false: record it. Some plugins do not return byte-identical state after set/get; that is a finding, not
-   necessarily a bug (the compared bytes are the plugin's own `getStateInformation` output).
+5. If `identicalBytes` is false: record it, but do not treat it as a failure. Some plugins (Kontakt) do not return
+   byte-identical state after set/get or between saves; the compared bytes are the plugin's own `getStateInformation`
+   output. The pass criterion is that the plugin reloads correctly and sounds the same.
 
 ## 8. Stability checks
 
@@ -103,5 +132,7 @@ are not in `cpuLoad`). Try 64 and 256 buffers (`--buffer-size`). Pass: `cpuLoad`
 | `now` command-to-sound (ms) | |
 | scheduled-ahead onset spread (samples) | |
 | cpuLoad median / max @128 | |
-| state round trip `match` | |
+| state restore: reloads correctly / sounds same (`identicalBytes` for info) | |
+| restore from state: load time (ms), RSS (MB) | |
+| Dock icon / window focus (section 4) | |
 | issues / surprises | |

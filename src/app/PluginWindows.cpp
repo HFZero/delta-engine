@@ -68,7 +68,20 @@ juce::Result PluginWindowHost::show(const juce::String& token, juce::AudioProces
 void PluginWindowHost::hide(const juce::String& token)
 {
     JUCE_ASSERT_MESSAGE_THREAD
-    windows.erase(token); // destroys window and editor
+    auto it = windows.find(token);
+    if (it == windows.end())
+        return;
+    lastPositions[token] = { it->second->getX(), it->second->getY() };
+    windows.erase(it); // destroys window and editor
+}
+
+std::optional<std::pair<int, int>> PluginWindowHost::lastTopLeft(const juce::String& token) const
+{
+    if (auto it = windows.find(token); it != windows.end())
+        return std::make_pair(it->second->getX(), it->second->getY());
+    if (auto it = lastPositions.find(token); it != lastPositions.end())
+        return it->second;
+    return std::nullopt;
 }
 
 bool PluginWindowHost::isShown(const juce::String& token) const
@@ -78,6 +91,8 @@ bool PluginWindowHost::isShown(const juce::String& token) const
 
 void PluginWindowHost::closeAll()
 {
+    for (auto& [token, w] : windows)
+        lastPositions[token] = { w->getX(), w->getY() };
     windows.clear();
 }
 

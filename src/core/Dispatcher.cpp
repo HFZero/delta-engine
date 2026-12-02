@@ -23,20 +23,46 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown)
 
     if (cmd == "plugins.scan")
     {
-        juce::StringArray paths;
-        if (pr::has(p, "paths"))
-        {
-            const var v = p["paths"];
+        auto stringArray = [&](const char* field, juce::StringArray& out) {
+            const var v = p[field];
             if (!v.isArray())
-                pr::fail(pr::err::invalidField, "'paths' must be an array of strings");
+                pr::fail(pr::err::invalidField, String("'") + field + "' must be an array of strings");
             for (auto& item : *v.getArray())
             {
                 if (!item.isString())
-                    pr::fail(pr::err::invalidField, "'paths' must be an array of strings");
-                paths.add(item.toString());
+                    pr::fail(pr::err::invalidField, String("'") + field + "' must be an array of strings");
+                out.add(item.toString());
+            }
+        };
+
+        juce::StringArray formats, paths;
+        if (pr::has(p, "formats"))
+        {
+            stringArray("formats", formats);
+            for (auto& f : formats)
+            {
+                f = normaliseFormat(f);
+                if (f != "VST3" && f != "AudioUnit" && f != "internal")
+                    pr::fail(pr::err::invalidField, "'formats' entries must be VST3, AudioUnit (or AU)");
             }
         }
-        return controller.scan(paths);
+        else
+            formats.add("VST3"); // AudioUnit is scanned only when asked for explicitly
+
+        const bool pathsGiven = pr::has(p, "paths");
+        if (pathsGiven)
+            stringArray("paths", paths);
+        return controller.scan(formats, paths, pathsGiven);
+    }
+
+    if (cmd == "plugins.describe")
+    {
+        PluginRef ref;
+        ref.format = normaliseFormat(pr::requireString(p, "format"));
+        ref.fileOrIdentifier = pr::requireString(p, "fileOrIdentifier");
+        if (ref.fileOrIdentifier.isEmpty())
+            pr::fail(pr::err::invalidField, "'fileOrIdentifier' must not be empty");
+        return controller.describe(ref);
     }
 
     if (cmd == "instrument.list")

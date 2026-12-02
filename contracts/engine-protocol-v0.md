@@ -85,22 +85,41 @@ Result:
 
 ### `plugins.scan`
 
-Request: `{"cmd":"plugins.scan","paths":["/Library/Audio/Plug-Ins/VST3", "/path/to/X.vst3"]}`
-`paths` is optional (each entry may be a folder or a plugin file/bundle); default is each format's
-standard locations.
+Request: `{"cmd":"plugins.scan","formats":["VST3"],"paths":["/Library/Audio/Plug-Ins/VST3", "/path/to/X.vst3"]}`
+
+- `formats` (optional, default `["VST3"]`): which plugin formats to scan, from `VST3`, `AudioUnit` (alias `AU`).
+  **AudioUnit is scanned only when it is listed explicitly.** A format that is not listed is never touched.
+- `paths` (optional): plugin files/bundles or folders. When given, **only** those paths are scanned (an empty
+  array scans nothing). When omitted, each requested format's standard system locations are scanned. For
+  `AudioUnit` with `paths`, a path may be an identifier (`AudioUnit:Synths/aumu,...`), a `.component` bundle, or a
+  folder searched for `.component` bundles; JUCE's own AU search is never used in that case because it enumerates
+  every system AU regardless of the folder.
+- To learn about one known plugin file use `plugins.describe` (below); to use it use `instrument.load`
+  directly. A full scan is not a prerequisite for either.
 
 Result: `{"plugins":[{"format","name","manufacturer","fileOrIdentifier","uid"}, ...]}`. The built-in
 `delta.test.sine` (format `internal`) is always listed. Formats: `VST3`, `AudioUnit` (macOS), `internal`.
 
-Scanning loads each candidate in the engine process; a crashing plugin takes the engine down (M0
-limitation, a scanner subprocess is a later milestone). Runs on the engine's message thread and
-blocks other message-thread commands while it runs.
+Scanning loads each candidate **in the engine process**: a crashing plugin takes the engine down, and an
+AudioUnit scan can take minutes and gigabytes (measured on a Mac: 163 s, 61 MB to 3.1 GB). Out-of-process
+scanning (a scanner subprocess with a timeout and a crash blacklist) is planned for milestone M7. Until then,
+prefer `plugins.describe` / `instrument.load` with explicit paths. The scan runs on the engine's message thread
+and blocks other message-thread commands while it runs.
+
+### `plugins.describe`
+
+Request: `{"cmd":"plugins.describe","format":"VST3","fileOrIdentifier":"/Library/Audio/Plug-Ins/VST3/Kontakt 8.vst3"}`
+
+Returns `{"plugins":[{format,name,manufacturer,fileOrIdentifier,uid}, ...]}` for exactly that one file/bundle/identifier
+(more than one entry only if the file is a multi-plugin shell). Nothing else is scanned. Fails with `load_failed`
+if nothing is found there. `format` accepts `VST3`, `AudioUnit` (`AU`), `internal`.
 
 ### `instrument.load`
 
 Request: `{"cmd":"instrument.load","token":"V_Vc1","plugin":{"fileOrIdentifier":"...","format":"VST3","name":"optional"}}`
 
-`format` accepts `VST3`, `AudioUnit` (alias `AU`), `internal`. `name` selects one plugin when the
+`format` accepts `VST3`, `AudioUnit` (alias `AU`), `internal`. The plugin is located directly from
+`fileOrIdentifier` (e.g. a `.vst3` bundle path); no prior `plugins.scan` is needed. `name` selects one plugin when the
 file contains several. Result: `{"token","loadMs","plugin":{format,fileOrIdentifier,name,manufacturer,uid}}`.
 `loadMs` covers locate + instantiate + prepare + publish to the audio graph. The instrument is created and
 prepared on the message thread and only then published to the audio thread.
@@ -116,8 +135,9 @@ discarded (`counters.staleEvents`). `instrument.list` → `{"instruments":[{toke
 `{"cmd":"instrument.show","token":"...","onTop":true,"x":100,"y":80}`. Opens the plugin's editor (or JUCE's
 generic editor if it has none) in a window owned by the engine process. `onTop` sets always-on-top; if omitted the
 value remembered for this token is used (default `false`); the given value is remembered. `x`,`y` (screen
-coordinates of the top-left corner) must be given together; without them a new window is centred and an existing
-one stays where it is. Result `{"token","onTop","shown":true}`. `instrument.hide` closes the window
+coordinates of the top-left corner) must be given together. Without them: a window that is currently open stays where
+it is; a window that was hidden or closed reopens at the position it had (remembered per token in memory and in the
+state file); only a token whose window was never positioned opens centred. Result `{"token","onTop","shown":true}`. `instrument.hide` closes the window
 (`{"token","shown":false}`). The user closing the window with its close button is equivalent to `hide`.
 
 ### `instrument.state.save`
@@ -127,20 +147,26 @@ one stays where it is. Result `{"token","onTop","shown":true}`. `instrument.hide
 ```json
 { "token": "V_Vc1",
   "plugin": {"format":"VST3","fileOrIdentifier":"...","name":"...","manufacturer":"...","uid":"..."},
+  "window": {"x": 120, "y": 80, "onTop": true},
   "stateBase64": "...", "sha256": "<hex of the raw state bytes>", "savedAt": "2026-12-02T10:10:58.904Z" }
 ```
 
 The write is atomic (temp file in the same directory, fsync, rename). An existing state file is never
-overwritten silently: before the rename it is copied to `<token>.state.<UTC yyyymmddThhmmssmmmZ>.json`. Nothing
+overwritten silently: before the rename it is copied to `<token>.state.<UTC yyyymmddThhmmssmmmZ>.json`. `window`
+is the last editor window position (`x`,`y` omitted if it was never positioned) and `onTop` of the token;
+`instrument.state.restore` applies it, so the next `instrument.show` opens where the window was. Nothing
 in the state directory is ever deleted by the engine. Result: `{"token","sha256","bytes","path","previousBackup"|null,"savedAt"}`.
 
 ### `instrument.state.restore`
 
 `{"cmd":"instrument.state.restore","token":"..."}` reads `<token>.state.json` (checksum verified, else
 `state_error`), loads the described plugin if the token is not loaded, applies the state, then reads the
-state back from the plugin. Result: `{"token","sha256" (of the read-back state),"savedSha256","match","loaded" (true if
-this call loaded it),"loadMs","savedAt"}`. `match` is `sha256 == savedSha256`; plugins whose state is not
-byte-stable across set/get will legitimately report `false`.
+state back from the plugin. Result: `{"token","sha256" (of the read-back state),"savedSha256","identicalBytes","loaded" (true if
+this call loaded it),"loadMs","savedAt"}`. `identicalBytes` is `sha256 == savedSha256`. It is **informational, not a
+pass/fail check**: some plugins (Kontakt, for one) are not byte-stable, their state blob changes between saves and
+across set/get even when the sound is identical. The meaningful check is that the plugin reloads without error and
+sounds right. The file's own checksum (corruption check) is verified separately and is always strict. Any `window`
+placement in the file is applied to the token.
 
 ### `events.schedule`
 

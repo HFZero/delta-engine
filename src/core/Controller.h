@@ -24,6 +24,8 @@ public:
                               std::optional<std::pair<int, int>> topLeft) = 0;
     virtual void hide(const juce::String& token) = 0;
     virtual bool isShown(const juce::String& token) const = 0;
+    /** Top-left of the window if shown, else where it was when last hidden/closed (nullopt if never shown). */
+    virtual std::optional<std::pair<int, int>> lastTopLeft(const juce::String& token) const = 0;
 };
 
 struct DeviceInfo
@@ -43,7 +45,8 @@ public:
 
     // Each returns the reply body; failures throw protocol::ProtocolError.
     juce::var status();
-    juce::var scan(const juce::StringArray& paths);
+    juce::var scan(const juce::StringArray& formats, const juce::StringArray& paths, bool pathsGiven);
+    juce::var describe(const PluginRef& ref);
     juce::var load(const juce::String& token, PluginRef plugin);
     juce::var unload(const juce::String& token);
     juce::var list();
@@ -68,6 +71,7 @@ private:
         Instrument* instrument = nullptr;
         PluginRef plugin;
         bool onTop = false;
+        std::optional<std::pair<int, int>> topLeft; // last window position, remembered in memory + state file
         juce::String loadedAt;
     };
 
@@ -75,6 +79,7 @@ private:
     template <class F> auto onMain(F&& f);
 
     juce::var doLoad(const juce::String& token, PluginRef plugin); // message thread
+    void rememberWindowPosition(const juce::String& token); // message thread
     Entry requireEntry(const juce::String& token) const;
     Entry* findLocked(const juce::String& token);
 

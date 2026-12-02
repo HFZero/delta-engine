@@ -53,7 +53,8 @@ TEST_CASE("state save / restore round trip compares equal by sha256", "[state]")
     REQUIRE(isOk(restored));
     CHECK(restored["sha256"].toString() == sha);
     CHECK(restored["savedSha256"].toString() == sha);
-    CHECK(restored["match"] == juce::var(true));
+    CHECK(restored["identicalBytes"] == juce::var(true));
+    CHECK(!restored.hasProperty("match"));
     CHECK(restored["loaded"] == juce::var(false));
     CHECK(gainOf(rig, "V_Vc1") == 0.123f);
 
@@ -145,4 +146,41 @@ TEST_CASE("state files are per token and token cannot escape the state directory
     Rig rig;
     CHECK(errCode(restore(rig, "..")) == "invalid_token");
     CHECK(rig.store.fileFor("A").getParentDirectory() == rig.store.directory());
+}
+
+TEST_CASE("window position and onTop are remembered per token and persisted in the state file", "[state][window]")
+{
+    FakeWindows host;
+    Rig rig(48000.0, 128, &host);
+    REQUIRE(isOk(rig.load("W")));
+
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"instrument.show","token":"W","onTop":true,"x":120,"y":80})")));
+    // the user drags the window, then hides it
+    host.pos["W"] = { 300, 200 };
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"instrument.hide","token":"W"})")));
+
+    // show again without coordinates: reopens at the last position, onTop remembered
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"instrument.show","token":"W"})")));
+    REQUIRE(host.shows.size() == 2);
+    REQUIRE(host.shows[1].topLeft.has_value());
+    CHECK(*host.shows[1].topLeft == std::make_pair(300, 200));
+    CHECK(host.shows[1].onTop);
+
+    // still shown: no coordinates means "leave it where it is"
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"instrument.show","token":"W"})")));
+    CHECK(!host.shows[2].topLeft.has_value());
+
+    REQUIRE(isOk(save(rig, "W")));
+    const auto doc = juce::JSON::parse(rig.store.fileFor("W"));
+    CHECK(static_cast<int>(doc["window"]["x"]) == 300);
+    CHECK(static_cast<int>(doc["window"]["y"]) == 200);
+    CHECK(static_cast<bool>(doc["window"]["onTop"]));
+
+    // after unload (memory gone) restore brings the placement back from the file
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"instrument.unload","token":"W"})")));
+    REQUIRE(isOk(restore(rig, "W")));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"instrument.show","token":"W"})")));
+    REQUIRE(host.shows.back().topLeft.has_value());
+    CHECK(*host.shows.back().topLeft == std::make_pair(300, 200));
+    CHECK(host.shows.back().onTop);
 }

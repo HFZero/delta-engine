@@ -3,6 +3,7 @@
 #include "core/Controller.h"
 #include "core/Dispatcher.h"
 #include <catch2/catch_test_macros.hpp>
+#include <map>
 #include <vector>
 
 namespace dtest
@@ -20,6 +21,38 @@ struct TempDir
     ~TempDir() { dir.deleteRecursively(); }
 };
 
+/** Window host that only records what it was asked to do (no display). */
+struct FakeWindows final : delta::IWindowHost
+{
+    struct Call { std::optional<std::pair<int, int>> topLeft; bool onTop = false; };
+    std::vector<Call> shows;
+    std::map<juce::String, std::pair<int, int>> pos; // live or remembered
+    std::map<juce::String, bool> shown;
+
+    juce::Result show(const juce::String& token, juce::AudioProcessor&, bool onTop,
+                      std::optional<std::pair<int, int>> topLeft) override
+    {
+        shows.push_back({ topLeft, onTop });
+        if (topLeft)
+            pos[token] = *topLeft;
+        else if (!shown[token])
+            pos[token] = { 640, 360 }; // "centred"
+        shown[token] = true;
+        return juce::Result::ok();
+    }
+    void hide(const juce::String& token) override { shown[token] = false; }
+    bool isShown(const juce::String& token) const override
+    {
+        auto it = shown.find(token);
+        return it != shown.end() && it->second;
+    }
+    std::optional<std::pair<int, int>> lastTopLeft(const juce::String& token) const override
+    {
+        auto it = pos.find(token);
+        return it == pos.end() ? std::nullopt : std::make_optional(it->second);
+    }
+};
+
 struct Rig
 {
     TempDir tmp;
@@ -29,9 +62,9 @@ struct Rig
     delta::Controller controller;
     delta::Dispatcher dispatcher;
 
-    explicit Rig(double sampleRate = 48000.0, int blockSize = 128)
+    explicit Rig(double sampleRate = 48000.0, int blockSize = 128, delta::IWindowHost* windows = nullptr)
         : store(tmp.dir.getChildFile("state")),
-          controller(engine, store, loader, [](const std::function<void()>& f) { f(); }),
+          controller(engine, store, loader, [](const std::function<void()>& f) { f(); }, windows),
           dispatcher(controller)
     {
         engine.prepare(sampleRate, blockSize);

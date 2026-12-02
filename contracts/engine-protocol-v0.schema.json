@@ -43,7 +43,8 @@
         { "properties": { "cmd": { "const": "engine.status" } } },
         { "properties": { "cmd": { "const": "engine.shutdown" } } },
         { "properties": { "cmd": { "const": "instrument.list" } } },
-        { "properties": { "cmd": { "const": "plugins.scan" }, "paths": { "type": "array", "items": { "type": "string" } } } },
+        { "properties": { "cmd": { "const": "plugins.scan" }, "formats": { "type": "array", "items": { "enum": ["VST3", "AudioUnit", "AU"] } }, "paths": { "type": "array", "items": { "type": "string" } } } },
+        { "properties": { "cmd": { "const": "plugins.describe" }, "format": { "enum": ["VST3", "AudioUnit", "AU", "internal"] }, "fileOrIdentifier": { "type": "string", "minLength": 1 } }, "required": ["format", "fileOrIdentifier"] },
         { "properties": { "cmd": { "const": "instrument.load" }, "token": { "$ref": "#/$defs/token" }, "plugin": { "$ref": "#/$defs/pluginRef" } }, "required": ["token", "plugin"] },
         { "properties": { "cmd": { "enum": ["instrument.unload", "instrument.hide", "instrument.state.save", "instrument.state.restore"] }, "token": { "$ref": "#/$defs/token" } }, "required": ["token"] },
         { "properties": { "cmd": { "const": "instrument.show" }, "token": { "$ref": "#/$defs/token" }, "onTop": { "type": "boolean" }, "x": { "type": "integer" }, "y": { "type": "integer" } }, "required": ["token"], "dependentRequired": { "x": ["y"], "y": ["x"] } },
@@ -86,7 +87,7 @@
         "loadMs": { "type": "number" },
         "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "savedSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-        "match": { "type": "boolean" },
+        "identicalBytes": { "type": "boolean" },
         "loaded": { "type": "boolean" },
         "accepted": { "type": "integer", "minimum": 0 },
         "results": {

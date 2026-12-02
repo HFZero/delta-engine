@@ -8,7 +8,7 @@ namespace delta
 using juce::String;
 using juce::var;
 
-static String normaliseFormat(const String& f)
+String normaliseFormat(const String& f)
 {
     if (f.equalsIgnoreCase("internal")) return "internal";
     if (f.equalsIgnoreCase("VST3")) return "VST3";
@@ -37,6 +37,8 @@ PluginRef PluginRef::fromVar(const var& v)
     return r;
 }
 
+static juce::AudioPluginFormat* findFormat(juce::AudioPluginFormatManager& formats, const String& name);
+
 PluginLoader::PluginLoader()
 {
     juce::addDefaultFormatsToManager(formats);
@@ -60,11 +62,7 @@ std::unique_ptr<juce::AudioProcessor> PluginLoader::create(PluginRef& ref, doubl
         return std::make_unique<TestSineProcessor>();
     }
 
-    juce::AudioPluginFormat* format = nullptr;
-    for (int i = 0; i < formats.getNumFormats(); ++i)
-        if (formats.getFormat(i)->getName().equalsIgnoreCase(ref.format))
-            format = formats.getFormat(i);
-
+    auto* format = findFormat(formats, ref.format);
     if (format == nullptr)
     {
         error = "plugin format '" + ref.format + "' is not available in this build";
@@ -103,27 +101,92 @@ std::unique_ptr<juce::AudioProcessor> PluginLoader::create(PluginRef& ref, doubl
     return instance;
 }
 
-juce::Array<var> PluginLoader::scan(const juce::StringArray& paths)
+static juce::AudioPluginFormat* findFormat(juce::AudioPluginFormatManager& formats, const String& name)
+{
+    for (int i = 0; i < formats.getNumFormats(); ++i)
+        if (formats.getFormat(i)->getName().equalsIgnoreCase(name))
+            return formats.getFormat(i);
+    return nullptr;
+}
+
+static var describeVar(const juce::PluginDescription& d)
+{
+    return PluginRef { d.pluginFormatName, d.fileOrIdentifier, d.name, d.manufacturerName,
+                       d.createIdentifierString() }.toVar();
+}
+
+static var internalVar()
+{
+    return PluginRef { "internal", TestSineProcessor::identifier, "Delta Test Sine", "DELTA",
+                       TestSineProcessor::identifier }.toVar();
+}
+
+juce::Array<var> PluginLoader::describe(const PluginRef& refIn, String& error)
 {
     juce::Array<var> result;
+    const auto fmt = normaliseFormat(refIn.format);
 
-    result.add(PluginRef { "internal", TestSineProcessor::identifier, "Delta Test Sine", "DELTA",
-                           TestSineProcessor::identifier }.toVar());
-
-    for (int i = 0; i < formats.getNumFormats(); ++i)
+    if (fmt == "internal")
     {
-        auto* format = formats.getFormat(i);
-        if (!format->canScanForPlugins())
+        if (refIn.fileOrIdentifier == TestSineProcessor::identifier)
+            result.add(internalVar());
+        else
+            error = "unknown internal instrument '" + refIn.fileOrIdentifier + "'";
+        return result;
+    }
+
+    auto* format = findFormat(formats, fmt);
+    if (format == nullptr)
+    {
+        error = "plugin format '" + fmt + "' is not available in this build";
+        return result;
+    }
+
+    juce::OwnedArray<juce::PluginDescription> found;
+    format->findAllTypesForFile(found, refIn.fileOrIdentifier);
+    for (auto* d : found)
+        result.add(describeVar(*d));
+    if (result.isEmpty())
+        error = "no plugin found at '" + refIn.fileOrIdentifier + "' (" + fmt + ")";
+    return result;
+}
+
+juce::Array<var> PluginLoader::scan(const juce::StringArray& formatNames, const juce::StringArray& paths,
+                                    bool pathsGiven)
+{
+    juce::Array<var> result;
+    result.add(internalVar());
+
+    for (auto& rawName : formatNames)
+    {
+        const auto name = normaliseFormat(rawName);
+        auto* format = findFormat(formats, name);
+        if (format == nullptr || !format->canScanForPlugins())
             continue;
 
         juce::StringArray identifiers;
-        if (paths.isEmpty())
+        if (!pathsGiven)
             identifiers = format->searchPathsForPlugins(format->getDefaultLocationsToSearch(), true, false);
         else
             for (auto& p : paths)
             {
                 if (format->fileMightContainThisPluginType(p))
+                {
                     identifiers.add(p);
+                    continue;
+                }
+                const juce::File dir(p);
+                if (!dir.isDirectory())
+                    continue;
+                if (name == "AudioUnit")
+                {
+                    // AudioUnit's own folder search ignores the folder and enumerates every system AU;
+                    // look for bundles in the given folder ourselves.
+                    juce::Array<juce::File> bundles;
+                    dir.findChildFiles(bundles, juce::File::findFilesAndDirectories, true, "*.component");
+                    for (auto& b : bundles)
+                        identifiers.add(b.getFullPathName());
+                }
                 else
                     identifiers.addArray(format->searchPathsForPlugins(juce::FileSearchPath(p), true, false));
             }
@@ -134,8 +197,7 @@ juce::Array<var> PluginLoader::scan(const juce::StringArray& paths)
             juce::OwnedArray<juce::PluginDescription> found;
             format->findAllTypesForFile(found, id);
             for (auto* d : found)
-                result.add(PluginRef { d->pluginFormatName, d->fileOrIdentifier, d->name, d->manufacturerName,
-                                       d->createIdentifierString() }.toVar());
+                result.add(describeVar(*d));
         }
     }
     return result;

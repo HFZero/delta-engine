@@ -18,11 +18,13 @@ public:
                       std::optional<std::pair<int, int>> topLeft) override;
     void hide(const juce::String& token) override;
     bool isShown(const juce::String& token) const override;
+    std::optional<std::pair<int, int>> lastTopLeft(const juce::String& token) const override;
     void closeAll();
 
 private:
     class Window;
     std::map<juce::String, std::unique_ptr<Window>> windows;
+    std::map<juce::String, std::pair<int, int>> lastPositions; // where each window was when it was hidden
 };
 
 } // namespace delta

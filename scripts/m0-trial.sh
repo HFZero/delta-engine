@@ -8,6 +8,7 @@
 #     --socket PATH             default: $DELTA_ENGINE_SOCKET or the platform default
 #     --no-gui                  skip the show/hide steps
 #
+# For Kontakt (library loaded once inside the plugin window, then restored from state) use scripts/m0-cello.sh.
 # Start the engine first, e.g.  build/delta-engine_artefacts/Release/delta-engine --buffer-size 128
 # Requires python3 (ships with the Xcode command line tools).
 set -euo pipefail
@@ -54,8 +55,8 @@ section "1. engine status"
 send '{"id":1,"cmd":"engine.status"}' | python3 -m json.tool
 dev_sr=$(send '{"id":1,"cmd":"engine.status"}' | jget sampleRate)
 
-section "2. scan ($plugin)"
-send "{\"id\":2,\"cmd\":\"plugins.scan\",\"paths\":[\"$plugin\"]}" | python3 -c '
+section "2. describe ($plugin) - this one file only, no scan"
+send "{\"id\":2,\"cmd\":\"plugins.describe\",\"format\":\"$fmt\",\"fileOrIdentifier\":\"$plugin\"}" | python3 -c '
 import json,sys
 r=json.load(sys.stdin)
 for p in r.get("plugins",[]): print("  %-10s %-32s %s" % (p["format"],p["name"],p["manufacturer"]))'
@@ -103,7 +104,7 @@ send "{\"id\":8,\"cmd\":\"instrument.unload\",\"token\":\"$token\"}" >/dev/null
 r=$(send "{\"id\":8,\"cmd\":\"instrument.state.restore\",\"token\":\"$token\"}")
 echo "  restore (plugin was unloaded, so it is loaded again): loadMs=$(echo "$r" | jget loadMs)"
 echo "           read-back sha256 $(echo "$r" | jget sha256)"
-echo "           saved sha256     $(echo "$r" | jget savedSha256)   match=$(echo "$r" | jget match)"
+echo "           saved sha256     $(echo "$r" | jget savedSha256)   identicalBytes=$(echo "$r" | jget identicalBytes) (informational; not byte-stable for e.g. Kontakt)"
 "$ctl" play "$token" "$note" 100 800 >/dev/null; sleep 1.2
 echo "  (the restored instrument just played a note: check it sounds like the saved patch)"
 

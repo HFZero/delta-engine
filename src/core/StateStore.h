@@ -3,15 +3,24 @@
 #pragma once
 #include "PluginLoader.h"
 #include <juce_cryptography/juce_cryptography.h>
+#include <optional>
 
 namespace delta
 {
+
+/** Last editor window placement of a token; x/y absent if the window was never positioned. */
+struct WindowState
+{
+    std::optional<int> x, y;
+    bool onTop = false;
+};
 
 struct StateFile
 {
     juce::String token;
     PluginRef plugin;
     juce::MemoryBlock state;
+    std::optional<WindowState> window; // absent in files written before window placement was stored
     juce::String sha256;
     juce::String savedAt;
 };
@@ -34,7 +43,7 @@ public:
 
     /** Returns an error message, or an empty string on success. */
     juce::String save(const juce::String& token, const PluginRef& plugin, const juce::MemoryBlock& state,
-                      SaveResult& result) const;
+                      const WindowState& window, SaveResult& result) const;
     /** Returns an error message, or an empty string on success. Verifies the stored sha256. */
     juce::String load(const juce::String& token, StateFile& out) const;
 

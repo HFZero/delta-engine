@@ -134,14 +134,60 @@ TEST_CASE("engine.status fields", "[protocol]")
     CHECK(s["tokens"].isArray());
 }
 
+// None of these tests may touch system plugin folders or system AudioUnits (that took minutes on a Mac):
+// every scan below passes `paths` that point into a temp dir, or has no real format at all.
 TEST_CASE("plugins.scan always lists the internal test instrument", "[protocol]")
 {
     Rig rig;
     auto r = rig.send(R"({"id":1,"cmd":"plugins.scan","paths":["/nonexistent/dir"]})");
     REQUIRE(isOk(r));
-    REQUIRE(r["plugins"].size() >= 1);
+    REQUIRE(r["plugins"].size() == 1); // default format VST3, nothing at that path
     CHECK(r["plugins"][0]["fileOrIdentifier"].toString() == "delta.test.sine");
     CHECK(errCode(rig.send(R"({"id":1,"cmd":"plugins.scan","paths":"x"})")) == "invalid_field");
+    CHECK(errCode(rig.send(R"({"id":1,"cmd":"plugins.scan","formats":"VST3"})")) == "invalid_field");
+    CHECK(errCode(rig.send(R"({"id":1,"cmd":"plugins.scan","formats":["VST2"],"paths":[]})")) == "invalid_field");
+}
+
+TEST_CASE("plugins.scan scans only the given paths, and AudioUnit only when asked for", "[protocol]")
+{
+    Rig rig;
+    const auto dir = rig.tmp.dir.getChildFile("plugins");
+    dir.createDirectory();
+    dir.getChildFile("Fake.vst3").createDirectory(); // not a loadable plugin: must simply yield nothing
+
+    auto scan = [&](const juce::String& formats) {
+        return rig.send(R"({"id":1,"cmd":"plugins.scan",)" + formats + R"("paths":[")"
+                        + dir.getFullPathName().replace("\\", "/") + R"("]})");
+    };
+    CHECK(scan("").hasProperty("plugins"));
+    auto both = scan(R"("formats":["VST3","AU"],)"); // AU + paths: only bundles in the folder, never the system
+    REQUIRE(isOk(both));
+    CHECK(both["plugins"].size() == 1);
+    auto empty = rig.send(R"({"id":1,"cmd":"plugins.scan","formats":[],"paths":[]})");
+    REQUIRE(isOk(empty));
+    CHECK(empty["plugins"].size() == 1);
+}
+
+TEST_CASE("plugins.describe describes exactly one file", "[protocol]")
+{
+    Rig rig;
+    auto ok = rig.send(R"({"id":1,"cmd":"plugins.describe","format":"internal","fileOrIdentifier":"delta.test.sine"})");
+    REQUIRE(isOk(ok));
+    REQUIRE(ok["plugins"].size() == 1);
+    CHECK(ok["plugins"][0]["name"].toString() == "Delta Test Sine");
+
+    CHECK(errCode(rig.send(R"({"id":1,"cmd":"plugins.describe","format":"VST3","fileOrIdentifier":"/nonexistent/X.vst3"})")) == "load_failed");
+    CHECK(errCode(rig.send(R"({"id":1,"cmd":"plugins.describe","format":"internal","fileOrIdentifier":"nope"})")) == "load_failed");
+    CHECK(errCode(rig.send(R"({"id":1,"cmd":"plugins.describe","fileOrIdentifier":"x"})")) == "missing_field");
+}
+
+TEST_CASE("instrument.load works from a file path without a prior scan", "[protocol]")
+{
+    Rig rig;
+    // No scan happened; a missing bundle fails in the loader (not with "unknown plugin"), a present one would load.
+    auto r = rig.send(R"({"id":1,"cmd":"instrument.load","token":"A","plugin":{"format":"VST3","fileOrIdentifier":"/nonexistent/X.vst3"}})");
+    CHECK(errCode(r) == "load_failed");
+    CHECK(r["error"]["message"].toString().contains("/nonexistent/X.vst3"));
 }
 
 TEST_CASE("instrument.show without a window host reports no_gui", "[protocol]")

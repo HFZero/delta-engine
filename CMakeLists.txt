@@ -60,9 +60,21 @@ target_link_libraries(delta_engine_core
           juce::juce_audio_processors juce::juce_cryptography
   )
 target_compile_options(delta_engine_core PRIVATE -Wall -Wextra)
+if(APPLE)
+  # JUCE's AudioUnit hosting (juce_AudioUnitPluginFormat.mm, AUGenericView) needs CoreAudioKit, but the
+  # juce_audio_processors module does not link it (only plugin-client AU targets and juce_audio_utils do).
+  # Propagated PUBLIC so the app and the tests link it too.
+  target_link_libraries(delta_engine_core PUBLIC "-framework CoreAudioKit")
+endif()
 
 # ---- engine app ---------------------------------------------------------------
-juce_add_gui_app(delta-engine PRODUCT_NAME "delta-engine")
+# Background agent app: LSUIElement = no Dock icon, no menu bar. Plugin editor windows are still ordinary
+# windows and can become key (see docs/M0_TRIAL.md section 4 for what to verify on macOS).
+juce_add_gui_app(delta-engine
+  PRODUCT_NAME "delta-engine"
+  COMPANY_NAME "DELTA"
+  BUNDLE_ID "com.delta.engine"
+  PLIST_TO_MERGE "<key>LSUIElement</key><true/>")
 target_sources(delta-engine PRIVATE src/app/Main.cpp src/app/PluginWindows.cpp)
 target_compile_definitions(delta-engine PRIVATE JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0)
 target_link_libraries(delta-engine
@@ -71,7 +83,7 @@ target_link_libraries(delta-engine
 target_compile_options(delta-engine PRIVATE -Wall -Wextra)
 
 # ---- ctl client ---------------------------------------------------------------
-juce_add_console_app(delta-engine-ctl PRODUCT_NAME "delta-engine-ctl")
+juce_add_console_app(delta-engine-ctl PRODUCT_NAME "delta-engine-ctl" COMPANY_NAME "DELTA")
 target_sources(delta-engine-ctl PRIVATE src/ctl/Ctl.cpp)
 target_include_directories(delta-engine-ctl PRIVATE src)
 target_compile_definitions(delta-engine-ctl PRIVATE JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0)

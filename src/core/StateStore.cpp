@@ -65,7 +65,7 @@ static bool writeFileDurably(const std::filesystem::path& path, const std::strin
 }
 
 String StateStore::save(const String& token, const PluginRef& plugin, const juce::MemoryBlock& state,
-                        SaveResult& result) const
+                        const WindowState& window, SaveResult& result) const
 {
     if (!protocol::isValidToken(token))
         return "invalid token";
@@ -75,9 +75,18 @@ String StateStore::save(const String& token, const PluginRef& plugin, const juce
     result.sha256 = sha256Hex(state);
     result.savedAt = nowIso(false);
 
+    auto* windowObj = new juce::DynamicObject();
+    if (window.x && window.y)
+    {
+        windowObj->setProperty("x", *window.x);
+        windowObj->setProperty("y", *window.y);
+    }
+    windowObj->setProperty("onTop", window.onTop);
+
     const auto doc = protocol::makeObject({
         { "token", token },
         { "plugin", plugin.toVar() },
+        { "window", juce::var(windowObj) },
         { "stateBase64", juce::Base64::toBase64(state.getData(), state.getSize()) },
         { "sha256", result.sha256 },
         { "savedAt", result.savedAt } });
@@ -141,6 +150,19 @@ String StateStore::load(const String& token, StateFile& out) const
         out.plugin = PluginRef::fromVar(doc["plugin"]);
         out.sha256 = protocol::requireString(doc, "sha256");
         out.savedAt = protocol::optString(doc, "savedAt").value_or(String());
+        out.window.reset();
+        if (doc["window"].isObject())
+        {
+            const auto w = doc["window"];
+            WindowState ws;
+            ws.onTop = static_cast<bool>(w["onTop"]);
+            if (w["x"].isInt() && w["y"].isInt())
+            {
+                ws.x = static_cast<int>(w["x"]);
+                ws.y = static_cast<int>(w["y"]);
+            }
+            out.window = ws;
+        }
         const auto b64 = protocol::requireString(doc, "stateBase64");
         out.state.reset();
         juce::MemoryOutputStream mos(out.state, false);

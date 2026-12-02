@@ -87,11 +87,34 @@ var Controller::status()
               { "lateEvents", static_cast<juce::int64>(engine.lateEventCount()) } }) } });
 }
 
-var Controller::scan(const juce::StringArray& paths)
+var Controller::scan(const juce::StringArray& formats, const juce::StringArray& paths, bool pathsGiven)
 {
     return onMain([&] {
-        return pr::makeObject({ { "plugins", var(loader.scan(paths)) } });
+        return pr::makeObject({ { "plugins", var(loader.scan(formats, paths, pathsGiven)) } });
     });
+}
+
+var Controller::describe(const PluginRef& ref)
+{
+    return onMain([&] {
+        String error;
+        auto found = loader.describe(ref, error);
+        if (found.isEmpty())
+            pr::fail(pr::err::loadFailed, error);
+        return pr::makeObject({ { "plugins", var(found) } });
+    });
+}
+
+void Controller::rememberWindowPosition(const String& token)
+{
+    if (windows == nullptr)
+        return;
+    if (const auto pos = windows->lastTopLeft(token))
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (auto* e = findLocked(token))
+            e->topLeft = pos;
+    }
 }
 
 var Controller::list()
@@ -235,18 +258,24 @@ var Controller::show(const String& token, std::optional<bool> onTopArg, std::opt
     return onMain([&] {
         bool onTop = false;
         Entry e;
+        (void) requireEntry(token);
+        rememberWindowPosition(token); // picks up a window the user closed or moved
+        const bool alreadyShown = windows->isShown(token);
         {
             std::lock_guard<std::mutex> lock(mutex);
             auto* found = findLocked(token);
-            if (found == nullptr)
-                pr::fail(pr::err::notLoaded, "no instrument loaded for token '" + token + "'");
             if (onTopArg.has_value())
                 found->onTop = *onTopArg; // remembered per token
+            if (topLeft.has_value())
+                found->topLeft = topLeft;
             onTop = found->onTop;
             e = *found;
         }
-        if (auto r = windows->show(token, e.instrument->processor(), onTop, topLeft); r.failed())
+        // Without explicit coordinates a window that was hidden reopens where it was.
+        const auto where = topLeft.has_value() ? topLeft : (alreadyShown ? std::nullopt : e.topLeft);
+        if (auto r = windows->show(token, e.instrument->processor(), onTop, where); r.failed())
             pr::fail(pr::err::internal, r.getErrorMessage());
+        rememberWindowPosition(token);
         return pr::makeObject({ { "token", token }, { "onTop", onTop }, { "shown", true } });
     });
 }
@@ -257,6 +286,7 @@ var Controller::hide(const String& token)
         pr::fail(pr::err::noGui, "this engine instance has no GUI support");
     return onMain([&] {
         (void) requireEntry(token);
+        rememberWindowPosition(token);
         windows->hide(token);
         return pr::makeObject({ { "token", token }, { "shown", false } });
     });
@@ -266,12 +296,22 @@ var Controller::hide(const String& token)
 var Controller::saveState(const String& token)
 {
     return onMain([&] {
+        (void) requireEntry(token);
+        rememberWindowPosition(token);
         const auto e = requireEntry(token);
         juce::MemoryBlock block;
         e.instrument->processor().getStateInformation(block);
 
+        WindowState window;
+        window.onTop = e.onTop;
+        if (e.topLeft)
+        {
+            window.x = e.topLeft->first;
+            window.y = e.topLeft->second;
+        }
+
         SaveResult result;
-        if (auto err = store.save(token, e.plugin, block, result); err.isNotEmpty())
+        if (auto err = store.save(token, e.plugin, block, window, result); err.isNotEmpty())
             pr::fail(pr::err::stateError, err);
 
         return pr::makeObject({ { "token", token },
@@ -300,6 +340,15 @@ var Controller::restoreState(const String& token)
         if (newlyLoaded)
             loadMs = static_cast<double>(doLoad(token, file.plugin)["loadMs"]);
 
+        if (file.window)
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            auto* found = findLocked(token);
+            found->onTop = file.window->onTop;
+            if (file.window->x && file.window->y)
+                found->topLeft = std::make_pair(*file.window->x, *file.window->y);
+        }
+
         const auto e = requireEntry(token);
         auto& proc = e.instrument->processor();
         proc.setStateInformation(file.state.getData(), static_cast<int>(file.state.getSize()));
@@ -311,7 +360,7 @@ var Controller::restoreState(const String& token)
         return pr::makeObject({ { "token", token },
                                 { "sha256", sha },
                                 { "savedSha256", file.sha256 },
-                                { "match", sha == file.sha256 },
+                                { "identicalBytes", sha == file.sha256 }, // informational only: not byte-stable for every plugin
                                 { "loaded", newlyLoaded },
                                 { "loadMs", loadMs },
                                 { "savedAt", file.savedAt } });
