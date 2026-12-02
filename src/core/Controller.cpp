@@ -136,25 +136,43 @@ var Controller::describe(const PluginRef& ref, int timeoutMs, bool rescanBlocked
 }
 
 std::optional<juce::PluginDescription> Controller::resolveDescription(const PluginRef& ref, int timeoutMs,
-                                                                      bool rescanBlocked)
+                                                                      bool rescanBlocked, bool allowInProcessDescribe,
+                                                                      bool* describedInProcess)
 {
+    if (describedInProcess != nullptr)
+        *describedInProcess = false;
     if (normaliseFormat(ref.format) == "internal")
         return std::nullopt;
 
     const auto format = normaliseFormat(ref.format);
     const auto r = scanner.scanFile(format, ref.fileOrIdentifier, timeoutMs, rescanBlocked);
-    if (r.status == FileScanResult::Status::blocked)
-        pr::fail(pr::err::loadFailed, blockedMessage(ref.fileOrIdentifier, r));
-    if (r.status == FileScanResult::Status::error || r.plugins.empty())
-        pr::fail(pr::err::loadFailed, r.message.isNotEmpty() ? r.message
-                                      : "no plugin found at '" + ref.fileOrIdentifier + "' (" + format + ")");
 
     std::vector<juce::PluginDescription> descs;
-    for (auto& p : r.plugins)
+    if (r.status == FileScanResult::Status::blocked && allowInProcessDescribe)
     {
-        juce::PluginDescription d;
-        if (PluginScanService::toDescription(p.xml, d))
-            descs.push_back(d);
+        // The caller named the file explicitly and accepts the risk: describe it here, on the message thread
+        // (it has a running event loop, which some plugins need while they instantiate). A hang hangs the engine.
+        String error;
+        const bool ok = onMain([&] { return loader.describeInProcess(format, ref.fileOrIdentifier, descs, error); });
+        if (!ok)
+            pr::fail(pr::err::loadFailed, blockedMessage(ref.fileOrIdentifier, r)
+                                              + "; in-process describe failed too: " + error);
+        if (describedInProcess != nullptr)
+            *describedInProcess = true;
+    }
+    else
+    {
+        if (r.status == FileScanResult::Status::blocked)
+            pr::fail(pr::err::loadFailed, blockedMessage(ref.fileOrIdentifier, r));
+        if (r.status == FileScanResult::Status::error || r.plugins.empty())
+            pr::fail(pr::err::loadFailed, r.message.isNotEmpty() ? r.message
+                                          : "no plugin found at '" + ref.fileOrIdentifier + "' (" + format + ")");
+        for (auto& p : r.plugins)
+        {
+            juce::PluginDescription d;
+            if (PluginScanService::toDescription(p.xml, d))
+                descs.push_back(d);
+        }
     }
     if (descs.empty())
         pr::fail(pr::err::loadFailed, "scanner returned no usable plugin description for '" + ref.fileOrIdentifier + "'");
@@ -196,7 +214,8 @@ var Controller::list()
 }
 
 // ---- load / unload -------------------------------------------------------------------
-var Controller::doLoad(const String& token, PluginRef plugin, const juce::PluginDescription* desc)
+var Controller::doLoad(const String& token, PluginRef plugin, const juce::PluginDescription* desc,
+                       bool describedInProcess)
 {
     {
         std::lock_guard<std::mutex> lock(mutex);
@@ -229,10 +248,13 @@ var Controller::doLoad(const String& token, PluginRef plugin, const juce::Plugin
     }
 
     const double loadMs = juce::Time::getMillisecondCounterHiRes() - t0;
-    return pr::makeObject({ { "token", token }, { "loadMs", loadMs }, { "plugin", plugin.toVar() } });
+    auto reply = pr::makeObject({ { "token", token }, { "loadMs", loadMs }, { "plugin", plugin.toVar() } });
+    if (describedInProcess)
+        reply.getDynamicObject()->setProperty("describedInProcess", true);
+    return reply;
 }
 
-var Controller::load(const String& token, PluginRef plugin, int scanTimeoutMs)
+var Controller::load(const String& token, PluginRef plugin, int scanTimeoutMs, bool allowInProcessDescribe)
 {
     plugin.format = normaliseFormat(plugin.format);
     {
@@ -241,8 +263,9 @@ var Controller::load(const String& token, PluginRef plugin, int scanTimeoutMs)
             pr::fail(pr::err::alreadyLoaded, "token '" + token + "' is already loaded");
     }
     // An explicit load retries a previously blocked file (a failed attempt costs at most scanTimeoutMs).
-    const auto desc = resolveDescription(plugin, scanTimeoutMs, true);
-    return onMain([&] { return doLoad(token, std::move(plugin), desc ? &*desc : nullptr); });
+    bool inProcess = false;
+    const auto desc = resolveDescription(plugin, scanTimeoutMs, true, allowInProcessDescribe, &inProcess);
+    return onMain([&] { return doLoad(token, std::move(plugin), desc ? &*desc : nullptr, inProcess); });
 }
 
 var Controller::unload(const String& token)
@@ -398,7 +421,7 @@ var Controller::saveState(const String& token)
     });
 }
 
-var Controller::restoreState(const String& token)
+var Controller::restoreState(const String& token, bool allowInProcessDescribe)
 {
     StateFile file;
     if (auto err = store.load(token, file); err.isNotEmpty())
@@ -410,13 +433,14 @@ var Controller::restoreState(const String& token)
         newlyLoaded = findLocked(token) == nullptr;
     }
     std::optional<juce::PluginDescription> desc;
+    bool inProcess = false;
     if (newlyLoaded)
-        desc = resolveDescription(file.plugin, defaultScanTimeoutMs, true); // not on the message thread
+        desc = resolveDescription(file.plugin, defaultScanTimeoutMs, true, allowInProcessDescribe, &inProcess); // not on the message thread
 
     return onMain([&] {
         double loadMs = 0.0;
         if (newlyLoaded)
-            loadMs = static_cast<double>(doLoad(token, file.plugin, desc ? &*desc : nullptr)["loadMs"]);
+            loadMs = static_cast<double>(doLoad(token, file.plugin, desc ? &*desc : nullptr, inProcess)["loadMs"]);
 
         if (file.window)
         {
@@ -441,6 +465,7 @@ var Controller::restoreState(const String& token)
                                 { "identicalBytes", sha == file.sha256 }, // informational only: not byte-stable for every plugin
                                 { "loaded", newlyLoaded },
                                 { "loadMs", loadMs },
+                                { "describedInProcess", inProcess },
                                 { "savedAt", file.savedAt } });
     });
 }

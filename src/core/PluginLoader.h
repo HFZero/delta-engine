@@ -1,7 +1,9 @@
 // Creating processors from plugin references (internal test instrument, VST3, AU) and scanning.
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <functional>
 #include <memory>
+#include <vector>
 
 namespace delta
 {
@@ -38,8 +40,27 @@ public:
     std::unique_ptr<juce::AudioProcessor> create(PluginRef& ref, const juce::PluginDescription* desc,
                                                  double sampleRate, int blockSize, juce::String& error);
 
+    /**
+     * Message thread ONLY. Describes a plugin file IN THIS PROCESS (findAllTypesForFile). This is the opt-in
+     * fallback (`allowInProcessDescribe`) for plugins the out-of-process scanner cannot examine: a plugin that
+     * hangs here hangs the engine's message thread (known until M7 isolation). Returns false and sets `error`
+     * if nothing is found.
+     */
+    bool describeInProcess(const juce::String& format, const juce::String& file,
+                           std::vector<juce::PluginDescription>& out, juce::String& error);
+
+    /** Test seams (default: empty = real JUCE calls). */
+    struct TestHooks
+    {
+        std::function<bool(const juce::String& format, const juce::String& file,
+                           std::vector<juce::PluginDescription>& out, juce::String& error)> describe;
+        std::function<std::unique_ptr<juce::AudioProcessor>(const juce::PluginDescription&)> createInstance;
+    };
+    void setTestHooks(TestHooks hooks) { testHooks = std::move(hooks); }
+
 private:
     juce::AudioPluginFormatManager formats;
+    TestHooks testHooks;
 };
 
 } // namespace delta

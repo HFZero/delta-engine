@@ -162,6 +162,15 @@ measure and how is in [`docs/M0_TRIAL.md`](docs/M0_TRIAL.md).
   end the process (watchdog: clean shutdown, `_exit` after 5 s). The engine finds `delta-engine-scan` next to its own
   executable (the build copies it into `delta-engine.app/Contents/MacOS`) or in the build artefacts dir; override with
   `--scanner <path>`.
+- `delta-engine-scan` is a JUCE application with a running message loop (no windows, no Dock icon via
+  `Process::setDockIconVisible(false)`; it is a plain executable launched by posix_spawn, so no `LSUIElement`).
+  Requests are read on a background thread and executed on the message thread via `MessageManager::callAsync`.
+  Reason: some plugins (Vienna Instruments / Pro, Qt inside) hang in a bare console process that has no main event
+  loop. Headless on Linux (no display needed). Unverified on macOS until the Mac trial.
+- Opt-in in-process describe: `instrument.load` and `instrument.state.restore` accept `allowInProcessDescribe: true`
+  (default false). If the scanner times out / crashes / has blocked the file, the engine describes it in its own
+  process on its message thread (which has a running event loop) and loads it. **Risk: a hang there hangs the
+  engine** (message thread; audio keeps running; known until M7 isolation). Reply carries `describedInProcess: true`.
 - The engine is a background agent app (no Dock icon, bundle id `com.delta.engine`); see `docs/M0_TRIAL.md` section 4
   for what to verify about plugin windows on macOS.
 - Message-thread commands (`instrument.load`, `unload`, `show`, ...) are serialised and block each other; scans and

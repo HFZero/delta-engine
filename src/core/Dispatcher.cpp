@@ -124,7 +124,8 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown)
         if (!pr::has(p, "plugin"))
             pr::fail(pr::err::missingField, "missing field 'plugin'");
         return controller.load(token, PluginRef::fromVar(p["plugin"]),
-            static_cast<int>(pr::optInt(p, "scanTimeoutMs", 100, 3600000).value_or(defaultScanTimeoutMs)));
+            static_cast<int>(pr::optInt(p, "scanTimeoutMs", 100, 3600000).value_or(defaultScanTimeoutMs)),
+            pr::optBool(p, "allowInProcessDescribe").value_or(false));
     }
 
     if (cmd == "instrument.unload")
@@ -151,7 +152,7 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown)
         return controller.saveState(pr::requireToken(p));
 
     if (cmd == "instrument.state.restore")
-        return controller.restoreState(pr::requireToken(p));
+        return controller.restoreState(pr::requireToken(p), pr::optBool(p, "allowInProcessDescribe").value_or(false));
 
     if (cmd == "events.schedule")
     {

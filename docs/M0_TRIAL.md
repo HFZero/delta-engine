@@ -48,6 +48,12 @@ Expect `delta-engine: listening on ...`. First launch may show a microphone / au
 a folder or the system VST3 folder (`"wait":true`, or poll `plugins.scan.status`); note the duration, the `blocked` list
 (for example Vienna Instruments should now appear there with `timeout` instead of hanging the engine) and that a second
 scan is answered from `<stateDir>/plugin-cache.json`. Check that `engine.status` and audio keep working during the scan, and that `callbackOverruns` in the scan reply stays at (or near) 0 now that the engine no longer forks (previously ~1 overrun per scanned file on macOS). Vienna Instruments Pro needs more than 60 s: pass `"timeoutOverrides":[{"pathContains":"Vienna","timeoutMs":180000}]`.
+**Vienna Instruments Pro check** (`/Library/Audio/Plug-Ins/VST3/Vienna Instruments Pro.vst3`, also `Vienna Instruments.vst3`):
+the scanner now runs a message loop, so `plugins.describe` should return in seconds, repeatedly (run it 10+ times with
+`"rescanBlocked":true`; earlier builds hung ~20 of 21 runs). Record: success count, seconds, whether a Dock icon or
+window appeared for `delta-engine-scan` (it must not). If it still hangs, retry
+`instrument.load` with `"allowInProcessDescribe":true` (and a short `scanTimeoutMs`, e.g. 5000): the engine then describes
+the file in-process on its message thread. Note the result; a hang there hangs the engine (kill it).
 Scan AudioUnits only if you need to (`"formats":["AudioUnit"]`). The scanner is `delta-engine-scan`, copied into
 `delta-engine.app/Contents/MacOS` by the build (override: `--scanner`). Also check `kill -TERM <pid>` ends the engine.
 
@@ -139,4 +145,5 @@ are not in `cpuLoad`). Try 64 and 256 buffers (`--buffer-size`). Pass: `cpuLoad`
 | state restore: reloads correctly / sounds same (`identicalBytes` for info) | |
 | restore from state: load time (ms), RSS (MB) | |
 | Dock icon / window focus (section 4) | |
+| Vienna Instruments Pro: describe via scanner n/N ok, in-process fallback needed? | |
 | issues / surprises | |

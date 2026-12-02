@@ -1,6 +1,7 @@
 // Out-of-process scanning: real child processes (the real scanner and fake scanner scripts), no system plugins.
 #include "Rig.h"
 #include "core/SpawnedProcess.h"
+#include "core/TestSineProcessor.h"
 #include <csignal>
 #include <regex>
 #include <chrono>
@@ -433,4 +434,129 @@ TEST_CASE("scan: timeoutOverrides raise the limit for matching paths only, with 
 
     CHECK(errCode(rig.send(scanCmd(dir, R"("timeoutOverrides":[{"pathContains":"x"}])"))) == "invalid_field");
     CHECK(errCode(rig.send(scanCmd(dir, R"("timeoutOverrides":"x")"))) == "invalid_field");
+}
+
+TEST_CASE("scanner app: requests run on the message thread while its message loop is running", "[scan]")
+{
+    Rig rig;
+    std::string err;
+    auto p = delta::SpawnedProcess::start({ DELTA_TEST_SCANNER, "--serve", "--priority", "normal" }, err);
+    REQUIRE(p != nullptr);
+    // Each request is handed to MessageManager::callAsync; two pings and a bad request all complete.
+    REQUIRE(p->write(std::string("{\"ping\":true}\n{\"ping\":true}\nnot json\n")));
+    std::string out;
+    for (int i = 0; i < 200 && std::count(out.begin(), out.end(), '\n') < 3; ++i)
+        p->read(out, 50);
+    const auto lines = juce::StringArray::fromLines(juce::String(out).trim());
+    REQUIRE(lines.size() == 3);
+    for (int i = 0; i < 2; ++i)
+    {
+        const auto r = juce::JSON::parse(lines[i]);
+        CHECK(static_cast<bool>(r["pong"]));
+        CHECK(static_cast<bool>(r["messageThread"]));
+    }
+    CHECK(lines[2].contains("bad request"));
+}
+
+namespace
+{
+// Test seams for the in-process describe: no real plugin binary is involved.
+void installFakeInProcess(Rig& rig, int& describeCalls)
+{
+    delta::PluginLoader::TestHooks hooks;
+    hooks.describe = [&describeCalls](const juce::String& format, const juce::String& file,
+                                      std::vector<juce::PluginDescription>& out, juce::String&) {
+        ++describeCalls;
+        juce::PluginDescription d;
+        d.pluginFormatName = format;
+        d.fileOrIdentifier = file;
+        d.name = "InProcess";
+        d.manufacturerName = "Acme";
+        d.uniqueId = 7;
+        d.isInstrument = true;
+        out.push_back(d);
+        return true;
+    };
+    hooks.createInstance = [](const juce::PluginDescription&) -> std::unique_ptr<juce::AudioProcessor> {
+        return std::make_unique<delta::TestSineProcessor>();
+    };
+    rig.loader.setTestHooks(std::move(hooks));
+}
+
+juce::String loadJson(const juce::File& f, const juce::String& extra)
+{
+    return R"({"id":1,"cmd":"instrument.load","token":"V_X","scanTimeoutMs":300,)" + extra
+           + R"("plugin":{"format":"VST3","fileOrIdentifier":")" + f.getFullPathName() + R"("}})";
+}
+} // namespace
+
+TEST_CASE("instrument.load: allowInProcessDescribe loads a plugin the scanner times out on; without it: refused", "[scan]")
+{
+    Rig rig;
+    const auto log = rig.tmp.dir.getChildFile("calls.log");
+    rig.scanService.setScanner(writeScript(rig.tmp.dir, fakeBody(log))); // *Slow*: never answers
+    const auto slow = touch(rig.tmp.dir, "Slow.vst3");
+    int describeCalls = 0;
+    installFakeInProcess(rig, describeCalls);
+
+    auto refused = rig.send(loadJson(slow, ""));
+    CHECK(errCode(refused) == "load_failed");
+    CHECK(refused["error"]["message"].toString().contains("blocked"));
+    CHECK(describeCalls == 0);
+
+    auto refused2 = rig.send(loadJson(slow, R"("allowInProcessDescribe":false,)"));
+    CHECK(errCode(refused2) == "load_failed");
+    CHECK(describeCalls == 0);
+
+    auto ok = rig.send(loadJson(slow, R"("allowInProcessDescribe":true,)"));
+    REQUIRE(isOk(ok));
+    CHECK(describeCalls == 1);
+    CHECK(static_cast<bool>(ok["describedInProcess"]));
+    CHECK(ok["plugin"]["name"].toString() == "InProcess");
+    CHECK(rig.send(R"({"id":2,"cmd":"instrument.list"})")["instruments"].size() == 1);
+}
+
+TEST_CASE("instrument.load: a scanner that works is preferred even with allowInProcessDescribe", "[scan]")
+{
+    Rig rig;
+    rig.scanService.setScanner(writeScript(rig.tmp.dir, fakeBody(rig.tmp.dir.getChildFile("calls.log"))));
+    int describeCalls = 0;
+    installFakeInProcess(rig, describeCalls);
+    // The fake scanner answers with a description whose XML is not loadable by our fake create; only check
+    // that the in-process path was not taken.
+    auto r = rig.send(loadJson(touch(rig.tmp.dir, "Good.vst3"), R"("allowInProcessDescribe":true,)"));
+    CHECK(describeCalls == 0);
+    CHECK_FALSE(r["describedInProcess"].isBool());
+}
+
+TEST_CASE("instrument.state.restore: allowInProcessDescribe loads a blocked plugin from the state file", "[scan][state]")
+{
+    Rig rig;
+    rig.scanService.setScanner(writeScript(rig.tmp.dir, fakeBody(rig.tmp.dir.getChildFile("calls.log"))));
+    const auto slow = touch(rig.tmp.dir, "Slow.vst3");
+    int describeCalls = 0;
+    installFakeInProcess(rig, describeCalls);
+
+    // Save a state for the internal instrument, then rewrite its plugin reference to the blocked file.
+    REQUIRE(isOk(rig.load("V_X")));
+    REQUIRE(isOk(rig.send(R"({"id":2,"cmd":"instrument.state.save","token":"V_X"})")));
+    REQUIRE(isOk(rig.send(R"({"id":3,"cmd":"instrument.unload","token":"V_X"})")));
+    const auto stateFile = rig.tmp.dir.getChildFile("state").getChildFile("V_X.state.json");
+    auto doc = juce::JSON::parse(stateFile);
+    REQUIRE(doc.isObject());
+    auto* plugin = doc["plugin"].getDynamicObject();
+    REQUIRE(plugin != nullptr);
+    plugin->setProperty("format", "VST3");
+    plugin->setProperty("fileOrIdentifier", slow.getFullPathName());
+    stateFile.replaceWithText(juce::JSON::toString(doc));
+
+    auto refused = rig.send(R"({"id":4,"cmd":"instrument.state.restore","token":"V_X"})");
+    CHECK(errCode(refused) == "load_failed");
+    CHECK(describeCalls == 0);
+
+    auto ok = rig.send(R"({"id":5,"cmd":"instrument.state.restore","token":"V_X","allowInProcessDescribe":true})");
+    REQUIRE(isOk(ok));
+    CHECK(describeCalls == 1);
+    CHECK(static_cast<bool>(ok["loaded"]));
+    CHECK(static_cast<bool>(ok["describedInProcess"]));
 }

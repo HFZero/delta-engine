@@ -162,13 +162,19 @@ says why). `format` accepts `VST3`, `AudioUnit` (`AU`), `internal`.
 
 ### `instrument.load`
 
-Request: `{"cmd":"instrument.load","token":"V_Vc1","plugin":{"fileOrIdentifier":"...","format":"VST3","name":"optional"},"scanTimeoutMs":60000}`
+Request: `{"cmd":"instrument.load","token":"V_Vc1","plugin":{"fileOrIdentifier":"...","format":"VST3","name":"optional"},"scanTimeoutMs":60000,"allowInProcessDescribe":false}`
 
 `format` accepts `VST3`, `AudioUnit` (alias `AU`), `internal`. The plugin is located directly from
 `fileOrIdentifier` (e.g. a `.vst3` bundle path); no prior `plugins.scan` is needed. Its description comes from the
 scan cache or, on a miss, from a scanner process (on the calling socket thread, with `scanTimeoutMs`; a previously
 blocked file is retried). A hanging or crashing plugin therefore fails with `load_failed` instead of hanging the
-engine. `name` selects one plugin when the file contains several. Result:
+engine. `name` selects one plugin when the file contains several.
+`allowInProcessDescribe` (optional, default false): when the caller names the file explicitly and the scanner
+timed out / crashed / has the file blocked, the engine describes the file **in its own process on its message thread**
+(which has a running event loop, needed by some plugins such as Vienna Instruments Pro) and loads it. Without the
+flag a blocked file is refused as above. **Risk:** a hang there hangs the engine's message thread (audio and
+non-message-thread commands keep working) until M7 isolation. The reply then has `"describedInProcess":true`.
+A file that cannot be described in-process either fails with `load_failed`. Result:
 `{"token","loadMs","plugin":{format,fileOrIdentifier,name,manufacturer,uid}}`.
 `loadMs` covers locate + instantiate + prepare + publish to the audio graph. The instrument is created and
 prepared on the message thread and only then published to the audio thread.
@@ -213,14 +219,15 @@ in the state directory is ever deleted by the engine. Result: `{"token","sha256"
 
 ### `instrument.state.restore`
 
-`{"cmd":"instrument.state.restore","token":"..."}` reads `<token>.state.json` (checksum verified, else
+`{"cmd":"instrument.state.restore","token":"...","allowInProcessDescribe":false}` reads `<token>.state.json` (checksum verified, else
 `state_error`), loads the described plugin if the token is not loaded, applies the state, then reads the
 state back from the plugin. Result: `{"token","sha256" (of the read-back state),"savedSha256","identicalBytes","loaded" (true if
 this call loaded it),"loadMs","savedAt"}`. `identicalBytes` is `sha256 == savedSha256`. It is **informational, not a
 pass/fail check**: some plugins (Kontakt, for one) are not byte-stable, their state blob changes between saves and
 across set/get even when the sound is identical. The meaningful check is that the plugin reloads without error and
 sounds right. The file's own checksum (corruption check) is verified separately and is always strict. Any `window`
-placement in the file is applied to the token.
+placement in the file is applied to the token. `allowInProcessDescribe` (default false) has the same meaning and risk as in
+`instrument.load` (used only when the token is not loaded yet); the reply carries `describedInProcess` (bool).
 
 ### `events.schedule`
 

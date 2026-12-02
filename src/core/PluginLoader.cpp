@@ -74,7 +74,8 @@ std::unique_ptr<juce::AudioProcessor> PluginLoader::create(PluginRef& ref, const
     }
 
     String createError;
-    auto instance = formats.createPluginInstance(*desc, sampleRate, blockSize, createError);
+    auto instance = testHooks.createInstance ? testHooks.createInstance(*desc)
+                                             : formats.createPluginInstance(*desc, sampleRate, blockSize, createError);
     if (instance == nullptr)
     {
         error = createError.isNotEmpty() ? createError : String("plugin instantiation failed");
@@ -85,6 +86,29 @@ std::unique_ptr<juce::AudioProcessor> PluginLoader::create(PluginRef& ref, const
     ref.manufacturer = desc->manufacturerName;
     ref.uid = desc->createIdentifierString();
     return instance;
+}
+
+bool PluginLoader::describeInProcess(const String& format, const String& file,
+                                     std::vector<juce::PluginDescription>& out, String& error)
+{
+    if (testHooks.describe)
+        return testHooks.describe(format, file, out, error);
+    auto* fmt = findFormat(formats, format);
+    if (fmt == nullptr)
+    {
+        error = "plugin format '" + format + "' is not available in this build";
+        return false;
+    }
+    juce::OwnedArray<juce::PluginDescription> found;
+    fmt->findAllTypesForFile(found, file);
+    for (auto* d : found)
+        out.push_back(*d);
+    if (out.empty())
+    {
+        error = "no plugin found at '" + file + "' (" + format + ")";
+        return false;
+    }
+    return true;
 }
 
 static juce::AudioPluginFormat* findFormat(juce::AudioPluginFormatManager& formats, const String& name)

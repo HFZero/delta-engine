@@ -54,13 +54,14 @@ public:
     juce::var describe(const PluginRef& ref, int timeoutMs, bool rescanBlocked);
     /** The plugin description is resolved on the calling thread (cache or scanner process); only the
         instantiation runs on the message thread. */
-    juce::var load(const juce::String& token, PluginRef plugin, int scanTimeoutMs = defaultScanTimeoutMs);
+    juce::var load(const juce::String& token, PluginRef plugin, int scanTimeoutMs = defaultScanTimeoutMs,
+                   bool allowInProcessDescribe = false);
     juce::var unload(const juce::String& token);
     juce::var list();
     juce::var show(const juce::String& token, std::optional<bool> onTop, std::optional<std::pair<int, int>> topLeft);
     juce::var hide(const juce::String& token);
     juce::var saveState(const juce::String& token);
-    juce::var restoreState(const juce::String& token);
+    juce::var restoreState(const juce::String& token, bool allowInProcessDescribe = false);
     juce::var scheduleEvents(const juce::String& token, const juce::var& events);
 
     void unloadAll();
@@ -87,8 +88,10 @@ private:
 
     /** Calling thread. nullopt for "internal"; throws load_failed (with the reason) otherwise on failure. */
     std::optional<juce::PluginDescription> resolveDescription(const PluginRef& ref, int timeoutMs,
-                                                              bool rescanBlocked);
-    juce::var doLoad(const juce::String& token, PluginRef plugin, const juce::PluginDescription* desc); // message thread
+                                                              bool rescanBlocked, bool allowInProcessDescribe = false,
+                                                              bool* describedInProcess = nullptr);
+    juce::var doLoad(const juce::String& token, PluginRef plugin, const juce::PluginDescription* desc,
+                     bool describedInProcess = false); // message thread
     void rememberWindowPosition(const juce::String& token); // message thread
     Entry requireEntry(const juce::String& token) const;
     Entry* findLocked(const juce::String& token);
