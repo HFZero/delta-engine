@@ -26,6 +26,9 @@ inline constexpr const char* stateError = "state_error";
 inline constexpr const char* noGui = "no_gui";
 inline constexpr const char* templateError = "template_error";
 inline constexpr const char* templateExists = "template_exists";
+inline constexpr const char* fileExists = "file_exists";
+inline constexpr const char* captureActive = "capture_active";
+inline constexpr const char* captureError = "capture_error";
 inline constexpr const char* internal = "internal_error";
 } // namespace err
 

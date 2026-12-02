@@ -1,4 +1,5 @@
 #include "Engine.h"
+#include "Capture.h"
 #include "Params.h"
 #include <algorithm>
 #include <chrono>
@@ -366,7 +367,44 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
         }
     }
 
+    // Capture: loaded once per chunk (seq_cst, see unpublishCapture()). Master is taken after the sum above.
+    if (auto* cap = capture.load())
+    {
+        const int from = cap->begin(blockStart, n);
+        if (from < n)
+        {
+            const int count = n - from;
+            for (size_t k = 0; k < cap->numSources(); ++k)
+            {
+                const auto& src = cap->source(k);
+                if (src.master)
+                {
+                    const float* l = out[0] + offset + from;
+                    cap->push(k, l, numChannels >= 2 ? out[1] + offset + from : l, count);
+                    continue;
+                }
+                Instrument* p = inst[static_cast<size_t>(src.slot)];
+                if (p != nullptr && gens[static_cast<size_t>(src.slot)].load(std::memory_order_relaxed) == src.gen)
+                {
+                    const auto& buf = p->output();
+                    const float* l = buf.getReadPointer(0) + from;
+                    const float* r = buf.getReadPointer(p->mainOutputChannels() > 1 ? 1 : 0) + from;
+                    cap->push(k, l, r, count);
+                }
+                else
+                    cap->push(k, nullptr, nullptr, count); // unloaded: silence keeps the alignment
+            }
+            cap->end(blockEnd);
+        }
+    }
+
     pos.store(blockEnd, std::memory_order_release);
+}
+
+bool Engine::unpublishCapture()
+{
+    capture.store(nullptr);
+    return waitForBlockBoundary();
 }
 
 Engine::Attached Engine::attach(std::unique_ptr<Instrument> instrument)

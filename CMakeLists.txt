@@ -53,6 +53,7 @@ target_compile_definitions(delta_juce_config INTERFACE
 add_library(delta_engine_core STATIC
   src/core/Protocol.cpp
   src/core/Engine.cpp
+  src/core/Capture.cpp
   src/core/Params.cpp
   src/core/TestSineProcessor.cpp
   src/core/PluginLoader.cpp
@@ -70,7 +71,7 @@ target_include_directories(delta_engine_core PUBLIC src)
 target_link_libraries(delta_engine_core
   PUBLIC  delta_juce_config
           juce::juce_core juce::juce_events juce::juce_audio_basics
-          juce::juce_audio_processors juce::juce_cryptography
+          juce::juce_audio_formats juce::juce_audio_processors juce::juce_cryptography
   )
 target_compile_options(delta_engine_core PRIVATE -Wall -Wextra)
 if(APPLE)
@@ -127,6 +128,7 @@ add_executable(delta-engine-tests
   tests/TestMain.cpp
   tests/ProtocolTests.cpp
   tests/EngineTests.cpp
+  tests/CaptureTests.cpp
   tests/StateTests.cpp
   tests/ServerTests.cpp
   tests/ScanTests.cpp

@@ -46,6 +46,9 @@ uses `id` itself; it is only for the client's correlation.
 | `state_error` | state file missing, unreadable, or failing its checksum |
 | `template_error` | template file missing, malformed, or of an unsupported version |
 | `template_exists` | `template.save` would overwrite an existing template (pass `overwrite:true`) |
+| `file_exists` | `capture.start` target file already exists (captures never overwrite) |
+| `capture_active` | `capture.start` while a capture is already running |
+| `capture_error` | a file could not be created, the engine is not rendering, or `capture.stop` with no capture running |
 | `no_gui` | the engine runs without GUI support |
 | `internal_error` | anything unexpected |
 
@@ -79,6 +82,7 @@ Result:
 | `deviceName` | string | `"none (--no-audio)"` without a device |
 | `outputLatencySamples` | int | as reported by the device driver (0 without a device) |
 | `running` | bool | device or render clock is running |
+| `capturing` | bool | a `capture.start` capture is running |
 | `cpuLoad` | number | audio callback time / available time, smoothed (0..1+) |
 | `anchor` | `{host_ns, position, sample_rate, speed}` | see Time model |
 | `hostNowNs` | int | now, on the anchor clock |
@@ -328,6 +332,48 @@ the next block, in order with notes scheduled before them. Setting from the engi
 `{"cmd":"instrument.params.fromText","token":"T","items":[{"id":"detune","text":"25 cents"}]}` →
 `{"token","values":[{"id","value":0.625,"text":"25.0 cents"}]}`. Conversion only, nothing is changed. `text` in the reply is the
 plugin's own rendering of the converted value.
+
+### Capture (`capture.start`, `capture.stop`, `capture.status`)
+
+Records what the engine renders to WAV files, sample-aligned with the engine position, so `played` events can be
+overlaid on the audio exactly. Format: **32-bit float, stereo, at the engine sample rate**. **File frame `k` is engine
+position `startPosition + k`** in every file, so a `played` event with `at` sits at frame `at - startPosition`.
+Only one capture runs at a time. Files are **never overwritten** (and never deleted, except the empty files of a start
+that failed because the engine was not rendering). Writers are flushed about once per second, so a crash leaves
+playable files. The audio thread only copies frames into preallocated rings; a writer thread does the I/O.
+
+#### `capture.start`
+
+`{"cmd":"capture.start","path":"/abs/path","master":true,"tokens":["A","B"],"at":480000}`
+
+- `path` (required, absolute): with exactly one source it is the WAV file. With several sources it is a directory
+  (created if missing) that receives `master.wav` and `<token>.wav` per token.
+- `master` (optional bool): the stereo master sum (taken after all instruments are summed). Default `true` when `tokens`
+  is absent, `false` when it is present.
+- `tokens` (optional): instruments to capture separately (each its own stereo file, the instrument's output as it is
+  summed into the master); each must be loaded (`not_loaded`). If an instrument is unloaded during the capture, its file
+  continues as silence. Nothing to capture (`master:false`, no tokens) is `invalid_field`.
+- `at` (optional, int64 >= 0): engine position where the capture starts (mid-block is exact). Default: the start of the
+  next block. An `at` already in the past starts at the next block.
+- Errors: `file_exists` (any target exists; nothing is created), `capture_active`, `capture_error` (path not writable;
+  or, when the engine is not rendering and the start was not at a future `at`, after 2 s: `"engine is not rendering"`).
+- Reply: `{"capturing":true,"startPosition":S,"sampleRate":48000,"channels":2,"format":"wav-float32","files":[{"source":"master"|"<token>","path":"..."}]}`.
+  If `at` is at least one block (the engine's maximum block size) ahead of the current position the reply is immediate
+  with `startPosition = at`; otherwise the reply waits (up to 2 s) for the audio thread to start and returns the actual
+  start. Always use the returned `startPosition`.
+- If the writer ever falls behind (rings hold 4 s), the audio thread never blocks: the frames that did not fit are
+  replaced by silence so the timeline stays aligned, and counted in `droppedFrames`.
+
+#### `capture.stop`
+
+Reply: `{"capturing":false,"startPosition":S,"endPosition":E,"frames":E-S,"seconds":(E-S)/sampleRate,"droppedFrames":N,"sampleRate","channels","format","files":[{"source","path","frames"}],"error"?:"..."}`.
+`error` is present only if a write failed. `droppedFrames` (sum over files) should be 0. With no capture running:
+`capture_error` `"no capture is running"`. Files are finalised (WAV header complete) before the reply.
+
+#### `capture.status`
+
+Idle: `{"capturing":false}`. Running: the `capture.stop` fields with `capturing:true`, `endPosition` = the end of what
+has been captured so far, and per-file `frames` omitted. The engine also stops a running capture on shutdown.
 
 ### `engine.subscribe`, `engine.unsubscribe`
 
