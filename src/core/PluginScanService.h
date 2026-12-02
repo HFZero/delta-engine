@@ -7,6 +7,7 @@
 #include "PluginLoader.h"
 #include "SpawnedProcess.h"
 #include <atomic>
+#include <condition_variable>
 #include <functional>
 #include <map>
 #include <memory>
@@ -19,6 +20,7 @@ namespace delta
 
 inline constexpr int defaultScanTimeoutMs = 60000;
 inline constexpr int defaultScanPauseMs = 50;
+inline constexpr int defaultScannerIdleTimeoutMs = 30000;
 
 /** Per-request timeout override: the first entry whose format (if set) and pathContains (if set) match wins. */
 struct TimeoutOverride
@@ -75,6 +77,14 @@ public:
         bundle on macOS: Contents/MacOS), else the build artefacts directory. May return a missing file. */
     static juce::File locateScanner(const juce::String& overridePath);
 
+    /** Idle timeout the scanner process is started with (default 30 s). Takes effect at the next start. */
+    void setScannerIdleTimeoutMs(int ms) { scannerIdleTimeoutMs = ms; }
+
+    /** Reaps (waitpid) a scanner that exited by itself after its idle timeout, so it does not stay a zombie.
+        Never waits for a running scan: if a request holds the scanner, it does nothing. Runs periodically on
+        the service's own reaper thread; also called from the destructor's shutdown path. */
+    void reapExitedScanner();
+
     /** Aborts running scans / scanner processes (shutdown). */
     void cancelAll() { shuttingDown = true; }
 
@@ -127,6 +137,12 @@ private:
     std::mutex scannerMutex;          // one scanner child at a time; guards session
     Session session;
     bool ensureSession(bool background, juce::String& error); // true if a live process is ready
+    std::atomic<int> scannerIdleTimeoutMs { defaultScannerIdleTimeoutMs };
+    void reaperLoop();
+    std::thread reaper;                 // periodic reapExitedScanner(); joined in the destructor
+    std::mutex reaperMutex;
+    std::condition_variable reaperCv;
+    bool reaperStop = false;            // guarded by reaperMutex
 
     mutable std::mutex cacheMutex;
     std::map<juce::String, CacheEntry> cache;

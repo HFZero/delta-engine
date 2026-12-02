@@ -4,10 +4,12 @@
 #include "core/TestSineProcessor.h"
 #include <csignal>
 #include <regex>
+#include <sstream>
 #include <chrono>
 #include <fstream>
 #include <sys/stat.h>
 #include <thread>
+#include <unistd.h>
 
 using namespace dtest;
 
@@ -383,6 +385,85 @@ TEST_CASE("scan service: a crash by signal reports the signal number; a plain ex
     const auto cached = other.scanFile("VST3", rig.tmp.dir.getChildFile("Crash.vst3").getFullPathName(), 5000, false);
     CHECK(cached.fromCache);
     CHECK(cached.signal == SIGSEGV);
+}
+
+namespace
+{
+/** Linux /proc state of a process: its state letter ('Z' = zombie), or 0 if the process no longer exists. */
+char procState(pid_t pid)
+{
+    std::ifstream in("/proc/" + std::to_string(pid) + "/stat");
+    std::string line;
+    if (!in || !std::getline(in, line))
+        return 0;
+    const auto close = line.rfind(')');
+    return close == std::string::npos || close + 2 >= line.size() ? 0 : line[close + 2];
+}
+
+/** Scanner processes that are children of this test process (any state). */
+std::vector<pid_t> scannerChildren()
+{
+    std::vector<pid_t> pids;
+    for (auto& dir : juce::File("/proc").findChildFiles(juce::File::findDirectories, false))
+    {
+        const auto pid = static_cast<pid_t>(dir.getFileName().getIntValue());
+        if (pid <= 0)
+            continue;
+        std::ifstream in("/proc/" + std::to_string(pid) + "/stat");
+        std::string line;
+        if (!in || !std::getline(in, line))
+            continue;
+        const auto open = line.find('('), close = line.rfind(')');
+        if (open == std::string::npos || close == std::string::npos || close + 2 >= line.size())
+            continue;
+        const auto comm = line.substr(open + 1, close - open - 1);       // truncated to 15 chars by the kernel
+        long ppid = 0;
+        std::istringstream rest(line.substr(close + 2));
+        std::string state;
+        rest >> state >> ppid;
+        if (ppid == getpid() && comm.rfind("delta-engine-sc", 0) == 0)
+            pids.push_back(pid);
+    }
+    return pids;
+}
+} // namespace
+
+TEST_CASE("scan service: an idle scanner that exited by itself is reaped, not left a zombie", "[scan]")
+{
+    Rig rig;
+    rig.scanService.setScannerIdleTimeoutMs(300);
+    const auto f = touch(rig.tmp.dir, "notes.vst3");
+    rig.scanService.scanFile("VST3", f.getFullPathName(), 10000, true); // starts the real scanner, then leaves it idle
+
+    const auto pids = scannerChildren();
+    REQUIRE(pids.size() == 1);
+    const pid_t pid = pids.front();
+
+    // wait past the idle timeout until the scanner has exited (it stays a zombie until reaped)
+    for (int i = 0; i < 200 && procState(pid) != 'Z' && procState(pid) != 0; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    std::this_thread::sleep_for(std::chrono::milliseconds(700)); // > idle timeout + reaper period
+
+    rig.scanService.reapExitedScanner(); // the check: must not block, must reap the exited scanner
+    CHECK(procState(pid) == 0);          // gone: reaped, not a zombie
+    CHECK(scannerChildren().empty());
+}
+
+TEST_CASE("scan service: destroying the service kills and reaps a scanner that is still running", "[scan]")
+{
+    TempDir tmp;
+    const auto f = touch(tmp.dir, "notes.vst3");
+    pid_t pid = -1;
+    {
+        delta::PluginScanService svc(tmp.dir.getChildFile("cache.json"), juce::File(DELTA_TEST_SCANNER));
+        svc.scanFile("VST3", f.getFullPathName(), 10000, true);
+        const auto pids = scannerChildren();
+        REQUIRE(pids.size() == 1);
+        pid = pids.front();
+        CHECK(procState(pid) != 0);
+        CHECK(procState(pid) != 'Z');
+    }
+    CHECK(procState(pid) == 0); // killed and reaped by the destructor
 }
 
 TEST_CASE("describe reuses the scanner left running by an earlier call", "[scan]")

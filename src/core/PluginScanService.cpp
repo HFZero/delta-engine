@@ -37,7 +37,7 @@ var parseResultLine(const std::string& line)
     return parsed.isObject() && parsed.hasProperty("ok") ? parsed : var();
 }
 
-constexpr int scannerIdleTimeoutMs = 30000;
+constexpr int reaperPeriodMs = 500;
 } // namespace
 
 struct PluginScanService::Scan
@@ -59,11 +59,20 @@ PluginScanService::PluginScanService(juce::File cache, juce::File scanner)
 {
     juce::addDefaultFormatsToManager(formats);
     loadCache();
+    reaper = std::thread([this] { reaperLoop(); });
 }
 
 PluginScanService::~PluginScanService()
 {
     shuttingDown = true;
+    {
+        std::lock_guard<std::mutex> lock(reaperMutex);
+        reaperStop = true;
+    }
+    reaperCv.notify_all();
+    if (reaper.joinable())
+        reaper.join();
+
     std::map<String, std::unique_ptr<Scan>> toJoin;
     {
         std::lock_guard<std::mutex> lock(scansMutex);
@@ -72,6 +81,29 @@ PluginScanService::~PluginScanService()
     for (auto& [id, s] : toJoin)
         if (s->worker.joinable())
             s->worker.join();
+
+    std::lock_guard<std::mutex> serial(scannerMutex);
+    session = {}; // SIGKILLs a scanner that is still running, and reaps it
+}
+
+void PluginScanService::reaperLoop()
+{
+    std::unique_lock<std::mutex> lock(reaperMutex);
+    while (!reaperCv.wait_for(lock, std::chrono::milliseconds(reaperPeriodMs), [this] { return reaperStop; }))
+    {
+        lock.unlock();
+        reapExitedScanner();
+        lock.lock();
+    }
+}
+
+void PluginScanService::reapExitedScanner()
+{
+    std::unique_lock<std::mutex> serial(scannerMutex, std::try_to_lock);
+    if (!serial.owns_lock() || session.proc == nullptr)
+        return; // a request is using the scanner; it reaps the process itself
+    if (!session.proc->isRunning()) // waitpid(WNOHANG) reaps it; still running = left alone
+        session = {};
 }
 
 juce::File PluginScanService::locateScanner(const String& overridePath)
@@ -239,7 +271,7 @@ bool PluginScanService::ensureSession(bool background, String& error)
     std::string err;
     session.proc = SpawnedProcess::start({ exe.getFullPathName().toStdString(), "--serve", "--priority",
                                            background ? "background" : "normal", "--idle-timeout-ms",
-                                           std::to_string(scannerIdleTimeoutMs) }, err);
+                                           std::to_string(scannerIdleTimeoutMs.load()) }, err);
     session.background = background;
     session.buffer.clear();
     if (session.proc == nullptr)
