@@ -1,0 +1,164 @@
+// Real-time core: lock-free event hand-off, sample-accurate scheduling, plugin graph.
+//
+// Threading model
+//   audio thread     : Engine::process() only. No allocation, locks, waits or I/O.
+//   producer threads : Engine::pushEvents() (socket threads). Serialised among themselves by a
+//                      mutex that the audio thread never touches => effectively SPSC.
+//   message thread   : attach()/detach()/prepare(). Instruments are published to the audio
+//                      thread with an atomic pointer store and retired (waited for, then
+//                      destroyed) on the message thread, never in the callback.
+#pragma once
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <array>
+#include <atomic>
+#include <memory>
+#include <mutex>
+
+namespace delta
+{
+
+struct EngineConfig
+{
+    static constexpr int maxInstruments = 64;
+    static constexpr int fifoCapacity = 8192;          // events in flight socket -> audio
+    static constexpr int pendingCapacity = 8192;       // scheduled, not yet due (audio thread heap)
+    static constexpr int maxEventsPerBlockPerInstrument = 1024;
+    static constexpr int midiReserveBytes = 16 * 1024; // >= 1024 events * 9 bytes
+};
+
+enum class EventType : std::uint8_t { noteOn, noteOff, cc, pitchBend };
+
+/** One scheduled MIDI-ish event. `at` is an absolute engine sample position. */
+struct ScheduledEvent
+{
+    std::int64_t at = 0;
+    std::uint32_t gen = 0;      // generation of the target slot (guards against stale events)
+    std::uint8_t slot = 0;
+    EventType type = EventType::noteOn;
+    std::uint8_t channel = 0;   // 0..15
+    std::uint8_t data1 = 0;     // note or controller
+    std::uint16_t data2 = 0;    // velocity / cc value (0..127) or pitch bend (0..16383)
+};
+
+/** A hosted processor plus its preallocated render scratch. Created on the message thread. */
+class Instrument
+{
+public:
+    Instrument(std::unique_ptr<juce::AudioProcessor> processor, double sampleRate, int maxBlock);
+    ~Instrument();
+
+    juce::AudioProcessor& processor() { return *proc; }
+    /** Message thread: releases resources and hands the processor back (the Instrument becomes empty). */
+    std::unique_ptr<juce::AudioProcessor> takeProcessor();
+
+    // Audio thread:
+    void renderBlock(int numSamples) noexcept;
+    const juce::AudioBuffer<float>& output() const { return scratch; }
+    int mainOutputChannels() const { return mainOuts; }
+
+    juce::MidiBuffer midi;
+    int midiCount = 0;
+
+private:
+    std::unique_ptr<juce::AudioProcessor> proc;
+    juce::AudioBuffer<float> scratch;
+    int mainOuts = 2;
+};
+
+class Engine
+{
+public:
+    struct Anchor
+    {
+        std::int64_t hostNs = 0;
+        std::int64_t position = 0;
+        double sampleRate = 48000.0;
+        double speed = 0.0;
+    };
+
+    Engine();
+
+    /** Message thread, before instruments are attached (or while detached). */
+    void prepare(double sampleRate, int maxBlockSize);
+    double sampleRate() const { return sr.load(); }
+    int maxBlockSize() const { return maxBlock.load(); }
+
+    void setRunning(bool r) { running.store(r); }
+    bool isRunning() const { return running.load(); }
+
+    // ---- audio thread -------------------------------------------------------
+    void process(float* const* out, int numChannels, int numSamples) noexcept;
+
+    // ---- any thread ---------------------------------------------------------
+    std::int64_t position() const { return pos.load(std::memory_order_acquire); }
+    Anchor anchor() const;
+    float cpuLoad() const { return cpu.load(std::memory_order_relaxed); }
+    static std::int64_t hostNowNs();
+
+    /** Pushes events (in order). Returns how many were accepted; the rest hit a full FIFO. */
+    int pushEvents(const ScheduledEvent* events, int count);
+
+    std::uint64_t fifoOverflowCount() const { return fifoOverflow.load(); }
+    std::uint64_t pendingOverflowCount() const { return pendingOverflow.load(); }
+    std::uint64_t staleEventCount() const { return staleEvents.load(); }
+    std::uint64_t lateEventCount() const { return lateEvents.load(); }
+
+    // ---- message thread -----------------------------------------------------
+    struct Attached
+    {
+        int slot = -1;
+        std::uint32_t gen = 0;
+        Instrument* instrument = nullptr; // owned by the engine until detach()
+    };
+    /** Returns slot == -1 when all slots are used. */
+    Attached attach(std::unique_ptr<Instrument> instrument);
+    /** Unpublishes, waits until the audio thread cannot be using it, returns ownership. */
+    std::unique_ptr<Instrument> detach(int slot);
+    int attachedCount() const;
+
+private:
+    struct Pending
+    {
+        std::int64_t at;
+        std::uint64_t seq;
+        ScheduledEvent ev;
+    };
+
+    void renderChunk(float* const* out, int numChannels, int offset, int n) noexcept;
+    void drainFifo() noexcept;
+    void pushPending(const ScheduledEvent& ev) noexcept;
+    void publishAnchor(std::int64_t blockStart, std::int64_t hostNs) noexcept;
+
+    std::atomic<double> sr { 48000.0 };
+    std::atomic<int> maxBlock { 512 };
+    std::atomic<bool> running { false };
+
+    std::atomic<std::int64_t> pos { 0 };
+    std::atomic<float> cpu { 0.0f };
+
+    // anchor seqlock (single writer: audio thread)
+    std::atomic<std::uint32_t> anchorVer { 0 };
+    std::atomic<std::int64_t> anchorHostNs { 0 };
+    std::atomic<std::int64_t> anchorPos { 0 };
+
+    // audio <-> message thread quiescence: odd while inside process()
+    std::atomic<std::uint64_t> callbackSeq { 0 };
+
+    std::array<std::atomic<Instrument*>, EngineConfig::maxInstruments> live {};
+    std::array<std::atomic<std::uint32_t>, EngineConfig::maxInstruments> gens {};
+    std::array<std::unique_ptr<Instrument>, EngineConfig::maxInstruments> owners; // message thread
+
+    // socket -> audio FIFO
+    juce::AbstractFifo fifo { EngineConfig::fifoCapacity };
+    std::unique_ptr<ScheduledEvent[]> fifoBuffer;
+    std::mutex producerMutex;
+
+    // audio-thread-only pending min-heap (preallocated)
+    std::unique_ptr<Pending[]> heap;
+    int heapCount = 0;
+    std::uint64_t nextSeq = 0;
+
+    std::atomic<std::uint64_t> fifoOverflow { 0 }, pendingOverflow { 0 }, staleEvents { 0 }, lateEvents { 0 };
+};
+
+} // namespace delta

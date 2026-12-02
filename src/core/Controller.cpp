@@ -1,0 +1,425 @@
+#include "Controller.h"
+#include <exception>
+#include <limits>
+
+namespace delta
+{
+
+using juce::String;
+using juce::var;
+namespace pr = protocol;
+
+Controller::Controller(Engine& e, StateStore& s, PluginLoader& l, MainThreadRunner r, IWindowHost* w)
+    : engine(e), store(s), loader(l), runner(std::move(r)), windows(w)
+{
+}
+
+void Controller::setDeviceInfo(const DeviceInfo& info)
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    device = info;
+}
+
+void Controller::runOnMain(const std::function<void()>& fn)
+{
+    std::exception_ptr ex;
+    runner([&] {
+        try { fn(); }
+        catch (...) { ex = std::current_exception(); }
+    });
+    if (ex)
+        std::rethrow_exception(ex);
+}
+
+template <class F>
+auto Controller::onMain(F&& f)
+{
+    using R = decltype(f());
+    std::optional<R> result;
+    runOnMain([&] { result.emplace(f()); });
+    return std::move(*result);
+}
+
+Controller::Entry* Controller::findLocked(const String& token)
+{
+    auto it = entries.find(token);
+    return it == entries.end() ? nullptr : &it->second;
+}
+
+Controller::Entry Controller::requireEntry(const String& token) const
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    auto it = entries.find(token);
+    if (it == entries.end())
+        pr::fail(pr::err::notLoaded, "no instrument loaded for token '" + token + "'");
+    return it->second;
+}
+
+// ---- status / scan / list ------------------------------------------------------------
+var Controller::status()
+{
+    DeviceInfo dev;
+    juce::Array<var> tokens;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        dev = device;
+        for (auto& [token, e] : entries)
+            tokens.add(token);
+    }
+    const auto a = engine.anchor();
+    return pr::makeObject({
+        { "engine", "delta-engine" },
+        { "protocol", 0 },
+        { "sampleRate", engine.sampleRate() },
+        { "blockSize", dev.blockSize > 0 ? dev.blockSize : engine.maxBlockSize() },
+        { "deviceName", dev.name },
+        { "outputLatencySamples", dev.outputLatencySamples },
+        { "running", engine.isRunning() },
+        { "cpuLoad", static_cast<double>(engine.cpuLoad()) },
+        { "anchor", pr::makeObject({ { "host_ns", static_cast<juce::int64>(a.hostNs) }, { "position", static_cast<juce::int64>(a.position) },
+                                     { "sample_rate", a.sampleRate }, { "speed", a.speed } }) },
+        { "hostNowNs", static_cast<juce::int64>(Engine::hostNowNs()) },
+        { "tokens", var(tokens) },
+        { "counters", pr::makeObject({
+              { "fifoOverflow", static_cast<juce::int64>(engine.fifoOverflowCount()) },
+              { "pendingOverflow", static_cast<juce::int64>(engine.pendingOverflowCount()) },
+              { "staleEvents", static_cast<juce::int64>(engine.staleEventCount()) },
+              { "lateEvents", static_cast<juce::int64>(engine.lateEventCount()) } }) } });
+}
+
+var Controller::scan(const juce::StringArray& paths)
+{
+    return onMain([&] {
+        return pr::makeObject({ { "plugins", var(loader.scan(paths)) } });
+    });
+}
+
+var Controller::list()
+{
+    juce::Array<var> items;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        for (auto& [token, e] : entries)
+            items.add(pr::makeObject({ { "token", token }, { "plugin", e.plugin.toVar() },
+                                       { "onTop", e.onTop }, { "loadedAt", e.loadedAt } }));
+    }
+    return pr::makeObject({ { "instruments", var(items) } });
+}
+
+// ---- load / unload -------------------------------------------------------------------
+var Controller::doLoad(const String& token, PluginRef plugin)
+{
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (findLocked(token) != nullptr)
+            pr::fail(pr::err::alreadyLoaded, "token '" + token + "' is already loaded");
+    }
+
+    const auto t0 = juce::Time::getMillisecondCounterHiRes();
+
+    String error;
+    auto processor = loader.create(plugin, engine.sampleRate(), engine.maxBlockSize(), error);
+    if (processor == nullptr)
+        pr::fail(pr::err::loadFailed, error);
+
+    // Prepared here, on the message thread; the audio thread only ever sees a ready instrument.
+    auto instrument = std::make_unique<Instrument>(std::move(processor), engine.sampleRate(), engine.maxBlockSize());
+    const auto attached = engine.attach(std::move(instrument));
+    if (attached.slot < 0)
+        pr::fail(pr::err::tooManyInstruments, "all instrument slots are in use");
+
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        Entry e;
+        e.slot = attached.slot;
+        e.gen = attached.gen;
+        e.instrument = attached.instrument;
+        e.plugin = plugin;
+        e.loadedAt = StateStore::nowIso(false);
+        entries[token] = e;
+    }
+
+    const double loadMs = juce::Time::getMillisecondCounterHiRes() - t0;
+    return pr::makeObject({ { "token", token }, { "loadMs", loadMs }, { "plugin", plugin.toVar() } });
+}
+
+var Controller::load(const String& token, PluginRef plugin)
+{
+    return onMain([&] { return doLoad(token, std::move(plugin)); });
+}
+
+var Controller::unload(const String& token)
+{
+    return onMain([&] {
+        Entry e;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            auto* found = findLocked(token);
+            if (found == nullptr)
+                pr::fail(pr::err::notLoaded, "no instrument loaded for token '" + token + "'");
+            e = *found;
+            entries.erase(token); // no further events can be scheduled for it
+        }
+        if (windows != nullptr)
+            windows->hide(token); // editor must die before the processor
+        auto instrument = engine.detach(e.slot); // waits (here, not in the callback) for the audio thread
+        instrument.reset();                      // released on the message thread
+        return pr::makeObject({ { "token", token } });
+    });
+}
+
+void Controller::unloadAll()
+{
+    juce::StringArray tokens;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        for (auto& [token, e] : entries)
+            tokens.add(token);
+    }
+    for (auto& t : tokens)
+        try { unload(t); } catch (const pr::ProtocolError&) {}
+}
+
+void Controller::reprepareAll()
+{
+    runOnMain([&] {
+        juce::StringArray tokens;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            for (auto& [token, e] : entries)
+                tokens.add(token);
+        }
+        for (auto& t : tokens)
+        {
+            Entry e;
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                e = *findLocked(t);
+            }
+            auto old = engine.detach(e.slot);
+            if (old == nullptr)
+                continue;
+            // Same processor, new wrapper (re-prepared for the new rate / block size).
+            auto proc = old->takeProcessor();
+            old.reset();
+            auto fresh = std::make_unique<Instrument>(std::move(proc), engine.sampleRate(), engine.maxBlockSize());
+            const auto attached = engine.attach(std::move(fresh));
+            std::lock_guard<std::mutex> lock(mutex);
+            auto* found = findLocked(t);
+            found->slot = attached.slot;
+            found->gen = attached.gen;
+            found->instrument = attached.instrument;
+        }
+    });
+}
+
+bool Controller::withProcessor(const String& token, const std::function<void(juce::AudioProcessor&)>& fn)
+{
+    Entry e;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        auto* found = findLocked(token);
+        if (found == nullptr)
+            return false;
+        e = *found;
+    }
+    runOnMain([&] { fn(e.instrument->processor()); });
+    return true;
+}
+
+// ---- windows ----------------------------------------------------------------------------
+var Controller::show(const String& token, std::optional<bool> onTopArg, std::optional<std::pair<int, int>> topLeft)
+{
+    if (windows == nullptr)
+        pr::fail(pr::err::noGui, "this engine instance has no GUI support");
+    return onMain([&] {
+        bool onTop = false;
+        Entry e;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            auto* found = findLocked(token);
+            if (found == nullptr)
+                pr::fail(pr::err::notLoaded, "no instrument loaded for token '" + token + "'");
+            if (onTopArg.has_value())
+                found->onTop = *onTopArg; // remembered per token
+            onTop = found->onTop;
+            e = *found;
+        }
+        if (auto r = windows->show(token, e.instrument->processor(), onTop, topLeft); r.failed())
+            pr::fail(pr::err::internal, r.getErrorMessage());
+        return pr::makeObject({ { "token", token }, { "onTop", onTop }, { "shown", true } });
+    });
+}
+
+var Controller::hide(const String& token)
+{
+    if (windows == nullptr)
+        pr::fail(pr::err::noGui, "this engine instance has no GUI support");
+    return onMain([&] {
+        (void) requireEntry(token);
+        windows->hide(token);
+        return pr::makeObject({ { "token", token }, { "shown", false } });
+    });
+}
+
+// ---- state ----------------------------------------------------------------------------------
+var Controller::saveState(const String& token)
+{
+    return onMain([&] {
+        const auto e = requireEntry(token);
+        juce::MemoryBlock block;
+        e.instrument->processor().getStateInformation(block);
+
+        SaveResult result;
+        if (auto err = store.save(token, e.plugin, block, result); err.isNotEmpty())
+            pr::fail(pr::err::stateError, err);
+
+        return pr::makeObject({ { "token", token },
+                                { "sha256", result.sha256 },
+                                { "bytes", static_cast<int>(block.getSize()) },
+                                { "path", result.file.getFullPathName() },
+                                { "previousBackup", result.previousBackup == juce::File()
+                                                        ? var() : var(result.previousBackup.getFullPathName()) },
+                                { "savedAt", result.savedAt } });
+    });
+}
+
+var Controller::restoreState(const String& token)
+{
+    return onMain([&] {
+        StateFile file;
+        if (auto err = store.load(token, file); err.isNotEmpty())
+            pr::fail(pr::err::stateError, err);
+
+        bool newlyLoaded = false;
+        double loadMs = 0.0;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            newlyLoaded = findLocked(token) == nullptr;
+        }
+        if (newlyLoaded)
+            loadMs = static_cast<double>(doLoad(token, file.plugin)["loadMs"]);
+
+        const auto e = requireEntry(token);
+        auto& proc = e.instrument->processor();
+        proc.setStateInformation(file.state.getData(), static_cast<int>(file.state.getSize()));
+
+        juce::MemoryBlock readBack;
+        proc.getStateInformation(readBack);
+        const auto sha = StateStore::sha256Hex(readBack);
+
+        return pr::makeObject({ { "token", token },
+                                { "sha256", sha },
+                                { "savedSha256", file.sha256 },
+                                { "match", sha == file.sha256 },
+                                { "loaded", newlyLoaded },
+                                { "loadMs", loadMs },
+                                { "savedAt", file.savedAt } });
+    });
+}
+
+// ---- events ------------------------------------------------------------------------------------
+var Controller::scheduleEvents(const String& token, const var& events)
+{
+    if (!events.isArray())
+        pr::fail(events.isVoid() ? pr::err::missingField : pr::err::invalidField, "'events' must be an array");
+    const auto* arr = events.getArray();
+    if (arr->size() > 4096)
+        pr::fail(pr::err::invalidField, "at most 4096 events per call");
+
+    const auto entry = requireEntry(token);
+    const std::int64_t now = engine.position();
+
+    std::vector<ScheduledEvent> parsed;
+    std::vector<std::int64_t> late;
+    parsed.reserve(static_cast<size_t>(arr->size()));
+
+    int index = 0;
+    for (const auto& ev : *arr)
+    {
+        try
+        {
+            if (!ev.isObject())
+                pr::fail(pr::err::invalidField, "event must be an object");
+
+            ScheduledEvent se;
+            se.slot = static_cast<std::uint8_t>(entry.slot);
+            se.gen = entry.gen;
+
+            if (!pr::has(ev, "at"))
+                pr::fail(pr::err::missingField, "missing field 'at'");
+            const var atv = ev["at"];
+            if (atv.isString())
+            {
+                if (atv.toString() != "now")
+                    pr::fail(pr::err::invalidField, "'at' must be an integer sample position or \"now\"");
+                se.at = now;
+            }
+            else
+                se.at = pr::requireInt(ev, "at", 0, std::numeric_limits<juce::int64>::max() / 2);
+
+            se.channel = static_cast<std::uint8_t>(pr::requireInt(ev, "channel", 1, 16) - 1);
+
+            const auto type = pr::requireString(ev, "type");
+            if (type == "noteOn")
+            {
+                se.type = EventType::noteOn;
+                se.data1 = static_cast<std::uint8_t>(pr::requireInt(ev, "note", 0, 127));
+                se.data2 = static_cast<std::uint16_t>(pr::optInt(ev, "velocity", 0, 127).value_or(100));
+            }
+            else if (type == "noteOff")
+            {
+                se.type = EventType::noteOff;
+                se.data1 = static_cast<std::uint8_t>(pr::requireInt(ev, "note", 0, 127));
+                se.data2 = static_cast<std::uint16_t>(pr::optInt(ev, "velocity", 0, 127).value_or(0));
+            }
+            else if (type == "cc")
+            {
+                se.type = EventType::cc;
+                se.data1 = static_cast<std::uint8_t>(pr::requireInt(ev, "controller", 0, 127));
+                se.data2 = static_cast<std::uint16_t>(pr::requireInt(ev, "value", 0, 127));
+            }
+            else if (type == "pitchBend")
+            {
+                se.type = EventType::pitchBend;
+                se.data2 = static_cast<std::uint16_t>(pr::requireInt(ev, "value", 0, 16383));
+            }
+            else
+                pr::fail(pr::err::invalidField, "'type' must be noteOn, noteOff, cc or pitchBend");
+
+            parsed.push_back(se);
+            late.push_back(se.at < now ? now - se.at : 0);
+        }
+        catch (pr::ProtocolError& e)
+        {
+            e.error.message = "events[" + String(index) + "]: " + e.error.message;
+            throw;
+        }
+        ++index;
+    }
+
+    const int accepted = engine.pushEvents(parsed.data(), static_cast<int>(parsed.size()));
+    if (accepted == 0 && !parsed.empty())
+        pr::fail(pr::err::queueFull, "event queue is full; nothing was accepted");
+
+    juce::Array<var> results;
+    for (int i = 0; i < static_cast<int>(parsed.size()); ++i)
+    {
+        auto* o = new juce::DynamicObject();
+        if (i < accepted)
+        {
+            o->setProperty("accepted", true);
+            if (late[static_cast<size_t>(i)] > 0)
+                o->setProperty("lateBySamples", static_cast<juce::int64>(late[static_cast<size_t>(i)]));
+        }
+        else
+        {
+            o->setProperty("accepted", false);
+            o->setProperty("error", pr::err::queueFull);
+        }
+        results.add(var(o));
+    }
+    return pr::makeObject({ { "accepted", accepted }, { "results", var(results) } });
+}
+
+} // namespace delta

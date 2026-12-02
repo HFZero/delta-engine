@@ -1,0 +1,346 @@
+#include "Engine.h"
+#include <algorithm>
+#include <chrono>
+#include <thread>
+
+namespace delta
+{
+
+// ---------------------------------------------------------------------------------
+// Instrument
+// ---------------------------------------------------------------------------------
+Instrument::Instrument(std::unique_ptr<juce::AudioProcessor> p, double sampleRate, int maxBlock)
+    : proc(std::move(p))
+{
+    // Prefer: no inputs, stereo main output. Failure just keeps the plugin's default layout.
+    auto layout = proc->getBusesLayout();
+    for (auto& in : layout.inputBuses)
+        in = juce::AudioChannelSet::disabled();
+    if (!layout.outputBuses.isEmpty())
+        layout.outputBuses.getReference(0) = juce::AudioChannelSet::stereo();
+    proc->setBusesLayout(layout);
+
+    proc->setRateAndBufferSizeDetails(sampleRate, maxBlock);
+    proc->setNonRealtime(false);
+    proc->prepareToPlay(sampleRate, maxBlock);
+
+    mainOuts = std::max(1, proc->getMainBusNumOutputChannels());
+    const int channels = std::max({ 2, proc->getTotalNumInputChannels(), proc->getTotalNumOutputChannels() });
+    scratch.setSize(channels, maxBlock, false, true, false);
+    midi.ensureSize(EngineConfig::midiReserveBytes);
+}
+
+Instrument::~Instrument()
+{
+    if (proc != nullptr)
+        proc->releaseResources();
+}
+
+std::unique_ptr<juce::AudioProcessor> Instrument::takeProcessor()
+{
+    proc->releaseResources();
+    return std::move(proc);
+}
+
+void Instrument::renderBlock(int numSamples) noexcept
+{
+    // Non-owning view over the preallocated scratch; no allocation for <= 32 channels.
+    juce::AudioBuffer<float> view(scratch.getArrayOfWritePointers(), scratch.getNumChannels(), numSamples);
+    view.clear();
+    proc->processBlock(view, midi);
+}
+
+// ---------------------------------------------------------------------------------
+// Engine
+// ---------------------------------------------------------------------------------
+namespace
+{
+// Min-heap ordering: earliest `at` first, arrival order (seq) breaks ties.
+struct PendingGreater
+{
+    template <class T>
+    bool operator()(const T& a, const T& b) const noexcept
+    {
+        return a.at > b.at || (a.at == b.at && a.seq > b.seq);
+    }
+};
+} // namespace
+
+Engine::Engine()
+    : fifoBuffer(new ScheduledEvent[EngineConfig::fifoCapacity]),
+      heap(new Pending[EngineConfig::pendingCapacity])
+{
+    for (auto& l : live)
+        l.store(nullptr);
+    for (auto& g : gens)
+        g.store(0);
+}
+
+std::int64_t Engine::hostNowNs()
+{
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+               std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+void Engine::prepare(double sampleRate, int maxBlockSize)
+{
+    sr.store(sampleRate);
+    maxBlock.store(std::max(16, maxBlockSize));
+}
+
+void Engine::publishAnchor(std::int64_t blockStart, std::int64_t hostNs) noexcept
+{
+    const auto v = anchorVer.load(std::memory_order_relaxed);
+    anchorVer.store(v + 1, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+    anchorHostNs.store(hostNs, std::memory_order_relaxed);
+    anchorPos.store(blockStart, std::memory_order_relaxed);
+    anchorVer.store(v + 2, std::memory_order_release);
+}
+
+Engine::Anchor Engine::anchor() const
+{
+    Anchor a;
+    a.sampleRate = sr.load();
+    if (!running.load())
+    {
+        a.hostNs = hostNowNs();
+        a.position = position();
+        a.speed = 0.0;
+        return a;
+    }
+
+    std::uint32_t v1 = 0, v2 = 0;
+    std::int64_t h = 0, p = 0;
+    do
+    {
+        v1 = anchorVer.load(std::memory_order_acquire);
+        h = anchorHostNs.load(std::memory_order_relaxed);
+        p = anchorPos.load(std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_acquire);
+        v2 = anchorVer.load(std::memory_order_relaxed);
+    } while ((v1 & 1u) != 0 || v1 != v2);
+
+    a.hostNs = h;
+    a.position = p;
+    a.speed = 1.0;
+    return a;
+}
+
+int Engine::pushEvents(const ScheduledEvent* events, int count)
+{
+    std::lock_guard<std::mutex> lock(producerMutex); // producers only; audio thread never takes it
+    int accepted = 0;
+    for (; accepted < count; ++accepted)
+    {
+        int s1 = 0, n1 = 0, s2 = 0, n2 = 0;
+        fifo.prepareToWrite(1, s1, n1, s2, n2);
+        if (n1 + n2 < 1)
+        {
+            fifoOverflow.fetch_add(static_cast<std::uint64_t>(count - accepted));
+            break;
+        }
+        fifoBuffer[static_cast<size_t>(s1)] = events[accepted];
+        fifo.finishedWrite(1);
+    }
+    return accepted;
+}
+
+void Engine::pushPending(const ScheduledEvent& ev) noexcept
+{
+    if (heapCount >= EngineConfig::pendingCapacity)
+    {
+        pendingOverflow.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    heap[static_cast<size_t>(heapCount)] = Pending { ev.at, nextSeq++, ev };
+    ++heapCount;
+    std::push_heap(heap.get(), heap.get() + heapCount, PendingGreater());
+}
+
+void Engine::drainFifo() noexcept
+{
+    const int ready = fifo.getNumReady();
+    if (ready == 0)
+        return;
+    int s1 = 0, n1 = 0, s2 = 0, n2 = 0;
+    fifo.prepareToRead(ready, s1, n1, s2, n2);
+    for (int i = 0; i < n1; ++i)
+        pushPending(fifoBuffer[static_cast<size_t>(s1 + i)]);
+    for (int i = 0; i < n2; ++i)
+        pushPending(fifoBuffer[static_cast<size_t>(s2 + i)]);
+    fifo.finishedRead(n1 + n2);
+}
+
+void Engine::process(float* const* out, int numChannels, int numSamples) noexcept
+{
+    juce::ScopedNoDenormals noDenormals;
+    const auto t0 = std::chrono::steady_clock::now();
+
+    callbackSeq.fetch_add(1); // odd: inside callback
+
+    for (int ch = 0; ch < numChannels; ++ch)
+        std::fill(out[ch], out[ch] + numSamples, 0.0f);
+
+    const int maxChunk = maxBlock.load(std::memory_order_relaxed);
+    for (int done = 0; done < numSamples;)
+    {
+        const int n = std::min(maxChunk, numSamples - done);
+        renderChunk(out, numChannels, done, n);
+        done += n;
+    }
+
+    callbackSeq.fetch_add(1); // even: outside
+
+    if (numSamples > 0)
+    {
+        const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        const double budget = numSamples / sr.load(std::memory_order_relaxed);
+        const float ratio = static_cast<float>(elapsed / budget);
+        cpu.store(0.9f * cpu.load(std::memory_order_relaxed) + 0.1f * ratio, std::memory_order_relaxed);
+    }
+}
+
+void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) noexcept
+{
+    const std::int64_t blockStart = pos.load(std::memory_order_relaxed);
+    const std::int64_t blockEnd = blockStart + n;
+    publishAnchor(blockStart, hostNowNs());
+
+    drainFifo();
+
+    std::array<Instrument*, EngineConfig::maxInstruments> inst {};
+    for (int i = 0; i < EngineConfig::maxInstruments; ++i)
+    {
+        inst[static_cast<size_t>(i)] = live[static_cast<size_t>(i)].load(); // seq_cst, see detach()
+        if (auto* p = inst[static_cast<size_t>(i)])
+        {
+            p->midi.clear();
+            p->midiCount = 0;
+        }
+    }
+
+    // Route every event due before the end of this block to its instrument's MidiBuffer.
+    while (heapCount > 0 && heap[0].at < blockEnd)
+    {
+        const ScheduledEvent ev = heap[0].ev;
+        Instrument* target = inst[ev.slot];
+
+        if (target == nullptr || gens[ev.slot].load(std::memory_order_relaxed) != ev.gen)
+        {
+            std::pop_heap(heap.get(), heap.get() + heapCount, PendingGreater());
+            --heapCount;
+            staleEvents.fetch_add(1, std::memory_order_relaxed);
+            continue;
+        }
+
+        if (target->midiCount >= EngineConfig::maxEventsPerBlockPerInstrument)
+            break; // bounded MidiBuffer: leave the rest for the next block (they will be late)
+
+        std::pop_heap(heap.get(), heap.get() + heapCount, PendingGreater());
+        --heapCount;
+
+        int sampleOffset = static_cast<int>(ev.at - blockStart);
+        if (sampleOffset < 0)
+        {
+            sampleOffset = 0; // late: play at the start of this block
+            lateEvents.fetch_add(1, std::memory_order_relaxed);
+        }
+
+        juce::uint8 bytes[3];
+        switch (ev.type)
+        {
+            case EventType::noteOn:  bytes[0] = static_cast<juce::uint8>(0x90 | ev.channel); bytes[1] = ev.data1; bytes[2] = static_cast<juce::uint8>(ev.data2); break;
+            case EventType::noteOff: bytes[0] = static_cast<juce::uint8>(0x80 | ev.channel); bytes[1] = ev.data1; bytes[2] = static_cast<juce::uint8>(ev.data2); break;
+            case EventType::cc:      bytes[0] = static_cast<juce::uint8>(0xB0 | ev.channel); bytes[1] = ev.data1; bytes[2] = static_cast<juce::uint8>(ev.data2); break;
+            case EventType::pitchBend:
+            default:                 bytes[0] = static_cast<juce::uint8>(0xE0 | ev.channel);
+                                     bytes[1] = static_cast<juce::uint8>(ev.data2 & 0x7f);
+                                     bytes[2] = static_cast<juce::uint8>((ev.data2 >> 7) & 0x7f); break;
+        }
+        target->midi.addEvent(bytes, 3, std::min(sampleOffset, n - 1));
+        ++target->midiCount;
+    }
+
+    // Render and sum to the stereo bus.
+    for (auto* p : inst)
+    {
+        if (p == nullptr)
+            continue;
+        p->renderBlock(n);
+        const auto& buf = p->output();
+        const float* l = buf.getReadPointer(0);
+        const float* r = buf.getReadPointer(p->mainOutputChannels() > 1 ? 1 : 0);
+
+        if (numChannels >= 2)
+        {
+            float* o0 = out[0] + offset;
+            float* o1 = out[1] + offset;
+            for (int i = 0; i < n; ++i) { o0[i] += l[i]; o1[i] += r[i]; }
+        }
+        else if (numChannels == 1)
+        {
+            float* o0 = out[0] + offset;
+            for (int i = 0; i < n; ++i) o0[i] += 0.5f * (l[i] + r[i]);
+        }
+    }
+
+    pos.store(blockEnd, std::memory_order_release);
+}
+
+Engine::Attached Engine::attach(std::unique_ptr<Instrument> instrument)
+{
+    for (int i = 0; i < EngineConfig::maxInstruments; ++i)
+    {
+        const auto idx = static_cast<size_t>(i);
+        if (owners[idx] == nullptr)
+        {
+            const auto gen = gens[idx].fetch_add(1) + 1;
+            Instrument* raw = instrument.get();
+            owners[idx] = std::move(instrument);
+            live[idx].store(raw); // publish (seq_cst)
+            return { i, gen, raw };
+        }
+    }
+    return {};
+}
+
+std::unique_ptr<Instrument> Engine::detach(int slot)
+{
+    if (slot < 0 || slot >= EngineConfig::maxInstruments)
+        return nullptr;
+    const auto idx = static_cast<size_t>(slot);
+
+    live[idx].store(nullptr); // new callbacks will not see it
+    gens[idx].fetch_add(1);   // invalidates events still queued for it
+
+    // If a callback is in flight (odd), wait until it has finished. The wait is on the message
+    // thread; the audio thread never waits for us.
+    const auto s = callbackSeq.load();
+    if ((s & 1u) != 0)
+    {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (callbackSeq.load() == s)
+        {
+            if (std::chrono::steady_clock::now() > deadline)
+            {
+                // Audio thread appears stuck: leak rather than risk a use-after-free.
+                (void) owners[idx].release();
+                return nullptr;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
+    return std::move(owners[idx]);
+}
+
+int Engine::attachedCount() const
+{
+    int n = 0;
+    for (auto& o : owners)
+        if (o != nullptr)
+            ++n;
+    return n;
+}
+
+} // namespace delta

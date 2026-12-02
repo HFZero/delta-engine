@@ -1,0 +1,73 @@
+// Built-in test instrument "delta.test.sine": polyphonic sine with a simple envelope.
+// Lets the whole engine be tested without third-party plugins.
+//
+// Rendering contract (relied on by the tests): a note-on at sample offset k produces its first
+// non-zero output sample at exactly offset k (the envelope is advanced before the sample is
+// computed and the oscillator starts at 90 degrees).
+#pragma once
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <array>
+
+namespace delta
+{
+
+class TestSineProcessor final : public juce::AudioProcessor
+{
+public:
+    static constexpr const char* identifier = "delta.test.sine";
+    static constexpr int numVoices = 16;
+
+    TestSineProcessor();
+
+    const juce::String getName() const override { return "Delta Test Sine"; }
+    void prepareToPlay(double sampleRate, int maximumExpectedSamplesPerBlock) override;
+    void releaseResources() override {}
+    void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+
+    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
+    bool hasEditor() const override { return false; }
+    bool acceptsMidi() const override { return true; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram(int) override {}
+    const juce::String getProgramName(int) override { return {}; }
+    void changeProgramName(int, const juce::String&) override {}
+
+    /** State = 8 bytes: magic 'DTS1' + little-endian float gain. Deterministic. */
+    void getStateInformation(juce::MemoryBlock& destData) override;
+    void setStateInformation(const void* data, int sizeInBytes) override;
+
+    float getGain() const { return gain->get(); }
+    void setGain(float g) { *gain = g; }
+
+private:
+    struct Voice
+    {
+        bool active = false;
+        bool releasing = false;
+        int note = 0;
+        int channel = 0;
+        float velocity = 0.0f;
+        double phase = 0.25; // 90 degrees: first sample is non-zero
+        float env = 0.0f;
+        std::uint64_t age = 0;
+    };
+
+    void handleMidi(const juce::MidiMessage&);
+    void startVoice(int channel, int note, float velocity);
+    void renderRange(juce::AudioBuffer<float>&, int start, int end);
+
+    juce::AudioParameterFloat* gain = nullptr;
+    std::array<Voice, numVoices> voices;
+    std::array<float, 16> pitchBend {}; // semitones, per channel
+    std::array<float, 16> volume {};    // CC7, 0..1, per channel
+    double sr = 48000.0;
+    float attackInc = 0.01f, releaseDec = 0.001f;
+    std::uint64_t ageCounter = 0;
+};
+
+} // namespace delta

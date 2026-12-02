@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://delta.local/contracts/engine-protocol-v0.schema.json",
+  "title": "Delta Engine protocol v0 (one JSON object per line)",
+  "oneOf": [
+    { "$ref": "#/$defs/request" },
+    { "$ref": "#/$defs/successReply" },
+    { "$ref": "#/$defs/errorReply" }
+  ],
+  "$defs": {
+    "token": { "type": "string", "pattern": "^[A-Za-z0-9_]{1,64}$" },
+    "id": { "description": "Any JSON value, echoed verbatim." },
+    "pluginRef": {
+      "type": "object",
+      "required": ["fileOrIdentifier", "format"],
+      "properties": {
+        "fileOrIdentifier": { "type": "string", "minLength": 1 },
+        "format": { "enum": ["VST3", "AudioUnit", "AU", "internal"] },
+        "name": { "type": "string" },
+        "manufacturer": { "type": "string" },
+        "uid": { "type": "string" }
+      }
+    },
+    "event": {
+      "type": "object",
+      "required": ["at", "type", "channel"],
+      "properties": {
+        "at": { "oneOf": [ { "type": "integer", "minimum": 0 }, { "const": "now" } ] },
+        "channel": { "type": "integer", "minimum": 1, "maximum": 16 }
+      },
+      "oneOf": [
+        { "properties": { "type": { "const": "noteOn" }, "note": { "type": "integer", "minimum": 0, "maximum": 127 }, "velocity": { "type": "integer", "minimum": 0, "maximum": 127 } }, "required": ["note"] },
+        { "properties": { "type": { "const": "noteOff" }, "note": { "type": "integer", "minimum": 0, "maximum": 127 }, "velocity": { "type": "integer", "minimum": 0, "maximum": 127 } }, "required": ["note"] },
+        { "properties": { "type": { "const": "cc" }, "controller": { "type": "integer", "minimum": 0, "maximum": 127 }, "value": { "type": "integer", "minimum": 0, "maximum": 127 } }, "required": ["controller", "value"] },
+        { "properties": { "type": { "const": "pitchBend" }, "value": { "type": "integer", "minimum": 0, "maximum": 16383 } }, "required": ["value"] }
+      ]
+    },
+    "request": {
+      "type": "object",
+      "required": ["cmd"],
+      "properties": { "id": { "$ref": "#/$defs/id" } },
+      "oneOf": [
+        { "properties": { "cmd": { "const": "engine.status" } } },
+        { "properties": { "cmd": { "const": "engine.shutdown" } } },
+        { "properties": { "cmd": { "const": "instrument.list" } } },
+        { "properties": { "cmd": { "const": "plugins.scan" }, "paths": { "type": "array", "items": { "type": "string" } } } },
+        { "properties": { "cmd": { "const": "instrument.load" }, "token": { "$ref": "#/$defs/token" }, "plugin": { "$ref": "#/$defs/pluginRef" } }, "required": ["token", "plugin"] },
+        { "properties": { "cmd": { "enum": ["instrument.unload", "instrument.hide", "instrument.state.save", "instrument.state.restore"] }, "token": { "$ref": "#/$defs/token" } }, "required": ["token"] },
+        { "properties": { "cmd": { "const": "instrument.show" }, "token": { "$ref": "#/$defs/token" }, "onTop": { "type": "boolean" }, "x": { "type": "integer" }, "y": { "type": "integer" } }, "required": ["token"], "dependentRequired": { "x": ["y"], "y": ["x"] } },
+        { "properties": { "cmd": { "const": "events.schedule" }, "token": { "$ref": "#/$defs/token" }, "events": { "type": "array", "maxItems": 4096, "items": { "$ref": "#/$defs/event" } } }, "required": ["token", "events"] }
+      ]
+    },
+    "successReply": {
+      "type": "object",
+      "required": ["id", "ok"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "ok": { "const": true },
+        "sampleRate": { "type": "number" },
+        "blockSize": { "type": "integer" },
+        "deviceName": { "type": "string" },
+        "outputLatencySamples": { "type": "integer" },
+        "running": { "type": "boolean" },
+        "cpuLoad": { "type": "number", "minimum": 0 },
+        "anchor": {
+          "type": "object",
+          "required": ["host_ns", "position", "sample_rate", "speed"],
+          "properties": {
+            "host_ns": { "type": "integer" },
+            "position": { "type": "integer" },
+            "sample_rate": { "type": "number" },
+            "speed": { "type": "number" }
+          }
+        },
+        "hostNowNs": { "type": "integer" },
+        "tokens": { "type": "array", "items": { "$ref": "#/$defs/token" } },
+        "counters": {
+          "type": "object",
+          "properties": {
+            "fifoOverflow": { "type": "integer" }, "pendingOverflow": { "type": "integer" },
+            "staleEvents": { "type": "integer" }, "lateEvents": { "type": "integer" }
+          }
+        },
+        "plugins": { "type": "array", "items": { "$ref": "#/$defs/pluginRef" } },
+        "instruments": { "type": "array", "items": { "type": "object", "required": ["token", "plugin"], "properties": { "token": { "$ref": "#/$defs/token" }, "plugin": { "$ref": "#/$defs/pluginRef" }, "onTop": { "type": "boolean" }, "loadedAt": { "type": "string" } } } },
+        "loadMs": { "type": "number" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "savedSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "match": { "type": "boolean" },
+        "loaded": { "type": "boolean" },
+        "accepted": { "type": "integer", "minimum": 0 },
+        "results": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["accepted"],
+            "properties": { "accepted": { "type": "boolean" }, "lateBySamples": { "type": "integer", "minimum": 1 }, "error": { "const": "queue_full" } }
+          }
+        }
+      }
+    },
+    "errorReply": {
+      "type": "object",
+      "required": ["id", "ok", "error"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "ok": { "const": false },
+        "error": {
+          "type": "object",
+          "required": ["code", "message"],
+          "properties": {
+            "code": { "enum": ["parse_error", "invalid_request", "unknown_command", "missing_field", "invalid_field", "invalid_token", "not_loaded", "already_loaded", "load_failed", "too_many_instruments", "queue_full", "state_error", "no_gui", "internal_error"] },
+            "message": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}
