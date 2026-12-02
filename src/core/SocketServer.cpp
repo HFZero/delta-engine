@@ -1,4 +1,5 @@
 #include "SocketServer.h"
+#include <algorithm>
 #include <cerrno>
 #include <csignal>
 #include <cstring>
@@ -278,6 +279,12 @@ void SocketServer::clientLoop(int fd, Client* self)
     std::string buffer;
     char chunk[4096];
     bool open = true;
+    // macOS gives a Unix stream socket an 8 KB send buffer, Linux ~200 KB. The hub flushes a connection every
+    // few ms, so a small kernel buffer caps a fast reader's throughput below a busy event stream. Ask for room.
+    {
+        const int sndbuf = static_cast<int>(std::max<size_t>(256 * 1024, std::min<size_t>(eventBufferLimit, 1024 * 1024)));
+        ::setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &sndbuf, sizeof(sndbuf));
+    }
     auto conn = std::make_shared<Connection>(fd, eventBufferLimit, stopping);
 
     while (open && !stopping)

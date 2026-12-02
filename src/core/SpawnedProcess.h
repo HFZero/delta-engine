@@ -36,6 +36,7 @@ public:
     /** True until the child has been reaped (non-blocking check). */
     bool isRunning();
     void kill();
+    pid_t processId() const { return pid; }
     /** Reaps the child, waiting up to timeoutMs. Nullopt if it is still running. */
     std::optional<ExitStatus> wait(int timeoutMs);
 

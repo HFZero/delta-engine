@@ -8,6 +8,7 @@
 #include <chrono>
 #include <fstream>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
 
@@ -389,42 +390,14 @@ TEST_CASE("scan service: a crash by signal reports the signal number; a plain ex
 
 namespace
 {
-/** Linux /proc state of a process: its state letter ('Z' = zombie), or 0 if the process no longer exists. */
+/** State of one of our child processes, portable (no /proc): 'Z' = exited but not reaped, 'R' = running,
+    0 = no such child any more (reaped). */
 char procState(pid_t pid)
 {
-    std::ifstream in("/proc/" + std::to_string(pid) + "/stat");
-    std::string line;
-    if (!in || !std::getline(in, line))
-        return 0;
-    const auto close = line.rfind(')');
-    return close == std::string::npos || close + 2 >= line.size() ? 0 : line[close + 2];
-}
-
-/** Scanner processes that are children of this test process (any state). */
-std::vector<pid_t> scannerChildren()
-{
-    std::vector<pid_t> pids;
-    for (auto& dir : juce::File("/proc").findChildFiles(juce::File::findDirectories, false))
-    {
-        const auto pid = static_cast<pid_t>(dir.getFileName().getIntValue());
-        if (pid <= 0)
-            continue;
-        std::ifstream in("/proc/" + std::to_string(pid) + "/stat");
-        std::string line;
-        if (!in || !std::getline(in, line))
-            continue;
-        const auto open = line.find('('), close = line.rfind(')');
-        if (open == std::string::npos || close == std::string::npos || close + 2 >= line.size())
-            continue;
-        const auto comm = line.substr(open + 1, close - open - 1);       // truncated to 15 chars by the kernel
-        long ppid = 0;
-        std::istringstream rest(line.substr(close + 2));
-        std::string state;
-        rest >> state >> ppid;
-        if (ppid == getpid() && comm.rfind("delta-engine-sc", 0) == 0)
-            pids.push_back(pid);
-    }
-    return pids;
+    siginfo_t si {};
+    if (::waitid(P_PID, static_cast<id_t>(pid), &si, WEXITED | WNOHANG | WNOWAIT) != 0)
+        return 0; // ECHILD: reaped
+    return si.si_pid == pid ? 'Z' : 'R';
 }
 } // namespace
 
@@ -435,9 +408,8 @@ TEST_CASE("scan service: an idle scanner that exited by itself is reaped, not le
     const auto f = touch(rig.tmp.dir, "notes.vst3");
     rig.scanService.scanFile("VST3", f.getFullPathName(), 10000, true); // starts the real scanner, then leaves it idle
 
-    const auto pids = scannerChildren();
-    REQUIRE(pids.size() == 1);
-    const pid_t pid = pids.front();
+    const pid_t pid = rig.scanService.scannerPid();
+    REQUIRE(pid > 0);
 
     // wait past the idle timeout until the scanner has exited (it stays a zombie until reaped)
     for (int i = 0; i < 200 && procState(pid) != 'Z' && procState(pid) != 0; ++i)
@@ -446,7 +418,6 @@ TEST_CASE("scan service: an idle scanner that exited by itself is reaped, not le
 
     rig.scanService.reapExitedScanner(); // the check: must not block, must reap the exited scanner
     CHECK(procState(pid) == 0);          // gone: reaped, not a zombie
-    CHECK(scannerChildren().empty());
 }
 
 TEST_CASE("scan service: destroying the service kills and reaps a scanner that is still running", "[scan]")
@@ -457,9 +428,8 @@ TEST_CASE("scan service: destroying the service kills and reaps a scanner that i
     {
         delta::PluginScanService svc(tmp.dir.getChildFile("cache.json"), juce::File(DELTA_TEST_SCANNER));
         svc.scanFile("VST3", f.getFullPathName(), 10000, true);
-        const auto pids = scannerChildren();
-        REQUIRE(pids.size() == 1);
-        pid = pids.front();
+        pid = svc.scannerPid();
+        REQUIRE(pid > 0);
         CHECK(procState(pid) != 0);
         CHECK(procState(pid) != 'Z');
     }

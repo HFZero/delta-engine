@@ -73,6 +73,9 @@ public:
     /** True while a scanner process is alive (started, not yet exited or killed). */
     bool scannerAlive();
 
+    /** Pid of the current scanner process (0 if none was started). For tests and diagnostics. */
+    pid_t scannerPid();
+
     /** `overridePath` if non-empty, else `delta-engine-scan` next to this executable (inside the .app
         bundle on macOS: Contents/MacOS), else the build artefacts directory. May return a missing file. */
     static juce::File locateScanner(const juce::String& overridePath);

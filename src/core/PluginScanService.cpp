@@ -261,6 +261,12 @@ bool PluginScanService::scannerAlive()
     return session.proc != nullptr && session.proc->isRunning();
 }
 
+pid_t PluginScanService::scannerPid()
+{
+    std::lock_guard<std::mutex> serial(scannerMutex);
+    return session.proc != nullptr ? session.proc->processId() : 0;
+}
+
 bool PluginScanService::ensureSession(bool background, String& error)
 {
     if (session.proc != nullptr && (session.background != background || !session.proc->isRunning()))
