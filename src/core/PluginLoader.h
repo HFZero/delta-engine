@@ -22,27 +22,21 @@ struct PluginRef
 /** Canonical format name: "internal", "VST3", "AudioUnit"; unknown names are returned unchanged. */
 juce::String normaliseFormat(const juce::String& format);
 
+/** The protocol description of the built-in test instrument. */
+juce::var internalPluginVar();
+
 class PluginLoader
 {
 public:
     PluginLoader();
 
-    /** Message thread. Returns nullptr and sets `error` on failure; `ref` is completed on success. */
-    std::unique_ptr<juce::AudioProcessor> create(PluginRef& ref, double sampleRate, int blockSize,
-                                                 juce::String& error);
-
     /**
-     * Message thread. Scans only the requested `formats` (canonical names). Never scans a format that
-     * is not listed. With a non-empty `paths` (plugin files/bundles or folders) only those are scanned;
-     * with `pathsGiven == false` the format's default system locations are scanned. The internal test
-     * instrument is always included. Scanning happens in this process (out-of-process: M7).
+     * Message thread. Creates the processor. For "internal" `desc` is ignored; for every other format the
+     * description must come from the out-of-process scanner (PluginScanService): this class never calls
+     * findAllTypesForFile. Returns nullptr and sets `error` on failure; `ref` is completed on success.
      */
-    juce::Array<juce::var> scan(const juce::StringArray& formatNames, const juce::StringArray& paths,
-                                bool pathsGiven);
-
-    /** Message thread. Describes exactly the plugin(s) in one file/bundle/identifier; scans nothing else.
-        Returns an empty array and sets `error` if nothing is found. */
-    juce::Array<juce::var> describe(const PluginRef& ref, juce::String& error);
+    std::unique_ptr<juce::AudioProcessor> create(PluginRef& ref, const juce::PluginDescription* desc,
+                                                 double sampleRate, int blockSize, juce::String& error);
 
 private:
     juce::AudioPluginFormatManager formats;

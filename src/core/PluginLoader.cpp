@@ -44,8 +44,8 @@ PluginLoader::PluginLoader()
     juce::addDefaultFormatsToManager(formats);
 }
 
-std::unique_ptr<juce::AudioProcessor> PluginLoader::create(PluginRef& ref, double sampleRate, int blockSize,
-                                                           String& error)
+std::unique_ptr<juce::AudioProcessor> PluginLoader::create(PluginRef& ref, const juce::PluginDescription* desc,
+                                                           double sampleRate, int blockSize, String& error)
 {
     ref.format = normaliseFormat(ref.format);
 
@@ -62,42 +62,28 @@ std::unique_ptr<juce::AudioProcessor> PluginLoader::create(PluginRef& ref, doubl
         return std::make_unique<TestSineProcessor>();
     }
 
-    auto* format = findFormat(formats, ref.format);
-    if (format == nullptr)
+    if (desc == nullptr)
+    {
+        error = "no plugin description for '" + ref.fileOrIdentifier + "'";
+        return nullptr;
+    }
+    if (findFormat(formats, ref.format) == nullptr)
     {
         error = "plugin format '" + ref.format + "' is not available in this build";
         return nullptr;
     }
 
-    juce::OwnedArray<juce::PluginDescription> found;
-    format->findAllTypesForFile(found, ref.fileOrIdentifier);
-    if (found.isEmpty())
-    {
-        error = "no plugin found at '" + ref.fileOrIdentifier + "' (" + ref.format + ")";
-        return nullptr;
-    }
-
-    const juce::PluginDescription* chosen = nullptr;
-    if (ref.name.isNotEmpty())
-        for (auto* d : found)
-            if (d->name == ref.name) { chosen = d; break; }
-    if (chosen == nullptr)
-        for (auto* d : found)
-            if (d->isInstrument) { chosen = d; break; }
-    if (chosen == nullptr)
-        chosen = found.getFirst();
-
     String createError;
-    auto instance = formats.createPluginInstance(*chosen, sampleRate, blockSize, createError);
+    auto instance = formats.createPluginInstance(*desc, sampleRate, blockSize, createError);
     if (instance == nullptr)
     {
         error = createError.isNotEmpty() ? createError : String("plugin instantiation failed");
         return nullptr;
     }
 
-    ref.name = chosen->name;
-    ref.manufacturer = chosen->manufacturerName;
-    ref.uid = chosen->createIdentifierString();
+    ref.name = desc->name;
+    ref.manufacturer = desc->manufacturerName;
+    ref.uid = desc->createIdentifierString();
     return instance;
 }
 
@@ -109,98 +95,10 @@ static juce::AudioPluginFormat* findFormat(juce::AudioPluginFormatManager& forma
     return nullptr;
 }
 
-static var describeVar(const juce::PluginDescription& d)
-{
-    return PluginRef { d.pluginFormatName, d.fileOrIdentifier, d.name, d.manufacturerName,
-                       d.createIdentifierString() }.toVar();
-}
-
-static var internalVar()
+var internalPluginVar()
 {
     return PluginRef { "internal", TestSineProcessor::identifier, "Delta Test Sine", "DELTA",
                        TestSineProcessor::identifier }.toVar();
-}
-
-juce::Array<var> PluginLoader::describe(const PluginRef& refIn, String& error)
-{
-    juce::Array<var> result;
-    const auto fmt = normaliseFormat(refIn.format);
-
-    if (fmt == "internal")
-    {
-        if (refIn.fileOrIdentifier == TestSineProcessor::identifier)
-            result.add(internalVar());
-        else
-            error = "unknown internal instrument '" + refIn.fileOrIdentifier + "'";
-        return result;
-    }
-
-    auto* format = findFormat(formats, fmt);
-    if (format == nullptr)
-    {
-        error = "plugin format '" + fmt + "' is not available in this build";
-        return result;
-    }
-
-    juce::OwnedArray<juce::PluginDescription> found;
-    format->findAllTypesForFile(found, refIn.fileOrIdentifier);
-    for (auto* d : found)
-        result.add(describeVar(*d));
-    if (result.isEmpty())
-        error = "no plugin found at '" + refIn.fileOrIdentifier + "' (" + fmt + ")";
-    return result;
-}
-
-juce::Array<var> PluginLoader::scan(const juce::StringArray& formatNames, const juce::StringArray& paths,
-                                    bool pathsGiven)
-{
-    juce::Array<var> result;
-    result.add(internalVar());
-
-    for (auto& rawName : formatNames)
-    {
-        const auto name = normaliseFormat(rawName);
-        auto* format = findFormat(formats, name);
-        if (format == nullptr || !format->canScanForPlugins())
-            continue;
-
-        juce::StringArray identifiers;
-        if (!pathsGiven)
-            identifiers = format->searchPathsForPlugins(format->getDefaultLocationsToSearch(), true, false);
-        else
-            for (auto& p : paths)
-            {
-                if (format->fileMightContainThisPluginType(p))
-                {
-                    identifiers.add(p);
-                    continue;
-                }
-                const juce::File dir(p);
-                if (!dir.isDirectory())
-                    continue;
-                if (name == "AudioUnit")
-                {
-                    // AudioUnit's own folder search ignores the folder and enumerates every system AU;
-                    // look for bundles in the given folder ourselves.
-                    juce::Array<juce::File> bundles;
-                    dir.findChildFiles(bundles, juce::File::findFilesAndDirectories, true, "*.component");
-                    for (auto& b : bundles)
-                        identifiers.add(b.getFullPathName());
-                }
-                else
-                    identifiers.addArray(format->searchPathsForPlugins(juce::FileSearchPath(p), true, false));
-            }
-        identifiers.removeDuplicates(false);
-
-        for (auto& id : identifiers)
-        {
-            juce::OwnedArray<juce::PluginDescription> found;
-            format->findAllTypesForFile(found, id);
-            for (auto* d : found)
-                result.add(describeVar(*d));
-        }
-    }
-    return result;
 }
 
 } // namespace delta

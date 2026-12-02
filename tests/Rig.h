@@ -2,6 +2,7 @@
 #pragma once
 #include "core/Controller.h"
 #include "core/Dispatcher.h"
+#include "core/PluginScanService.h"
 #include <catch2/catch_test_macros.hpp>
 #include <map>
 #include <vector>
@@ -59,12 +60,14 @@ struct Rig
     delta::Engine engine;
     delta::StateStore store;
     delta::PluginLoader loader;
+    delta::PluginScanService scanService;
     delta::Controller controller;
     delta::Dispatcher dispatcher;
 
     explicit Rig(double sampleRate = 48000.0, int blockSize = 128, delta::IWindowHost* windows = nullptr)
         : store(tmp.dir.getChildFile("state")),
-          controller(engine, store, loader, [](const std::function<void()>& f) { f(); }, windows),
+          scanService(tmp.dir.getChildFile("state").getChildFile("plugin-cache.json"), juce::File(DELTA_TEST_SCANNER)),
+          controller(engine, store, loader, scanService, [](const std::function<void()>& f) { f(); }, windows),
           dispatcher(controller)
     {
         engine.prepare(sampleRate, blockSize);

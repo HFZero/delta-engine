@@ -3,17 +3,23 @@
 #include "common/SocketPath.h"
 #include "core/Controller.h"
 #include "core/Dispatcher.h"
+#include "core/PluginScanService.h"
 #include "core/RenderClock.h"
 #include "core/SocketServer.h"
+#include <chrono>
 #include <csignal>
+#include <thread>
+#include <unistd.h>
 #include <iostream>
 #include <juce_audio_devices/juce_audio_devices.h>
 
 namespace
 {
-std::atomic<bool> g_signalled { false };
-extern "C" void onSignal(int) { g_signalled = true; }
+std::atomic<int> g_signal { 0 };          // set by the signal handler (lock-free atomic: async-signal-safe)
+extern "C" void onSignal(int sig) { g_signal = sig; }
 std::atomic<bool> g_shuttingDown { false };
+std::atomic<bool> g_shutdownComplete { false };
+constexpr int watchdogGraceMs = 5000;
 
 /** Blocks the calling (socket) thread until the message thread has run `fn`. */
 void runOnMessageThread(const std::function<void()>& fn)
@@ -49,6 +55,7 @@ const char* usage = R"(delta-engine [options]
   --state-dir <dir>      instrument state directory (default: <socket dir>/state)
   --sample-rate <hz>     default 48000
   --buffer-size <n>      default 128
+  --scanner <path>       plugin scanner executable (default: delta-engine-scan next to this executable)
   --no-audio             do not open an audio device; run a timer-driven render clock instead
   --help
 )";
@@ -98,8 +105,13 @@ public:
         engine->prepare(sampleRate, bufferSize);
         store = std::make_unique<delta::StateStore>(stateDir);
         loader = std::make_unique<delta::PluginLoader>();
+        const auto scannerFile = delta::PluginScanService::locateScanner(value("--scanner"));
+        scanService = std::make_unique<delta::PluginScanService>(stateDir.getChildFile("plugin-cache.json"), scannerFile);
+        if (!scannerFile.existsAsFile())
+            std::cerr << "delta-engine: warning: plugin scanner not found at " << scannerFile.getFullPathName()
+                      << " (plugins.scan / plugins.describe / instrument.load of real plugins will fail; use --scanner)\n";
         windows = std::make_unique<delta::PluginWindowHost>();
-        controller = std::make_unique<delta::Controller>(*engine, *store, *loader, runOnMessageThread, windows.get());
+        controller = std::make_unique<delta::Controller>(*engine, *store, *loader, *scanService, runOnMessageThread, windows.get());
         dispatcher = std::make_unique<delta::Dispatcher>(*controller);
 
         if (noAudio)
@@ -140,6 +152,7 @@ public:
         std::signal(SIGINT, onSignal);
         std::signal(SIGTERM, onSignal);
         startTimer(100);
+        startWatchdog(socketPath.toStdString());
 
         std::cout << "delta-engine: listening on " << socketPath << ", state dir " << stateDir.getFullPathName()
                   << ", " << engine->sampleRate() << " Hz" << std::endl;
@@ -149,6 +162,8 @@ public:
     {
         stopTimer();
         g_shuttingDown = true;
+        if (scanService != nullptr)
+            scanService->cancelAll();
         if (server != nullptr)
             server->stop();
         if (controller != nullptr)
@@ -162,8 +177,12 @@ public:
         controller.reset();
         windows.reset();
         loader.reset();
+        scanService.reset();
         store.reset();
         engine.reset();
+        g_shutdownComplete = true;
+        if (watchdog.joinable())
+            watchdog.join();
     }
 
     void anotherInstanceStarted(const juce::String&) override {}
@@ -171,8 +190,36 @@ public:
 private:
     void timerCallback() override
     {
-        if (g_signalled.exchange(false))
+        if (g_signal.load() != 0 && !quitIssued.exchange(true))
             quit();
+    }
+
+    /**
+     * SIGTERM / SIGINT must always end the process, even if the message thread is stuck inside a plugin
+     * (known limitation until M7 isolation). The watchdog asks for a clean shutdown; if it has not completed
+     * within 5 s it removes the socket file and calls _exit.
+     */
+    void startWatchdog(std::string socketPath)
+    {
+        watchdog = std::thread([socketPath = std::move(socketPath)] {
+            while (g_signal.load() == 0 && !g_shutdownComplete.load())
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            if (g_shutdownComplete.load())
+                return;
+            const int sig = g_signal.load();
+            juce::MessageManager::callAsync([] { juce::JUCEApplicationBase::quit(); });
+
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(watchdogGraceMs);
+            while (!g_shutdownComplete.load())
+            {
+                if (std::chrono::steady_clock::now() >= deadline)
+                {
+                    ::unlink(socketPath.c_str());
+                    ::_exit(128 + sig);
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+        });
     }
 
     // ---- audio device callbacks (audio thread) ----
@@ -201,6 +248,9 @@ private:
     std::unique_ptr<delta::Engine> engine;
     std::unique_ptr<delta::StateStore> store;
     std::unique_ptr<delta::PluginLoader> loader;
+    std::unique_ptr<delta::PluginScanService> scanService;
+    std::thread watchdog;
+    std::atomic<bool> quitIssued { false };
     std::unique_ptr<delta::PluginWindowHost> windows;
     std::unique_ptr<delta::Controller> controller;
     std::unique_ptr<delta::Dispatcher> dispatcher;

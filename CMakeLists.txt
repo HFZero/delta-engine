@@ -37,7 +37,6 @@ target_compile_definitions(delta_juce_config INTERFACE
   JUCE_USE_MP3AUDIOFORMAT=0
   JUCE_USE_WINDOWS_MEDIA_FORMAT=0
   JUCE_JACK=0
-  JUCE_DISPLAY_SPLASH_SCREEN=0
   JUCE_REPORT_APP_USAGE=0
   JUCE_STRICT_REFCOUNTEDPOINTER=1
   JUCE_MODAL_LOOPS_PERMITTED=0)
@@ -48,6 +47,7 @@ add_library(delta_engine_core STATIC
   src/core/Engine.cpp
   src/core/TestSineProcessor.cpp
   src/core/PluginLoader.cpp
+  src/core/PluginScanService.cpp
   src/core/StateStore.cpp
   src/core/Controller.cpp
   src/core/Dispatcher.cpp
@@ -74,13 +74,30 @@ juce_add_gui_app(delta-engine
   PRODUCT_NAME "delta-engine"
   COMPANY_NAME "DELTA"
   BUNDLE_ID "com.delta.engine"
-  PLIST_TO_MERGE "<key>LSUIElement</key><true/>")
+  PLIST_TO_MERGE "<plist><dict><key>LSUIElement</key><true/></dict></plist>")
 target_sources(delta-engine PRIVATE src/app/Main.cpp src/app/PluginWindows.cpp)
 target_compile_definitions(delta-engine PRIVATE JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0)
 target_link_libraries(delta-engine
   PRIVATE delta_engine_core juce::juce_audio_devices juce::juce_gui_basics
           juce::juce_recommended_config_flags)
 target_compile_options(delta-engine PRIVATE -Wall -Wextra)
+
+# ---- out-of-process plugin scanner (the only code that calls findAllTypesForFile) ----------------
+juce_add_console_app(delta-engine-scan PRODUCT_NAME "delta-engine-scan" COMPANY_NAME "DELTA")
+target_sources(delta-engine-scan PRIVATE src/scan/Scan.cpp)
+target_link_libraries(delta-engine-scan
+  PRIVATE delta_juce_config juce::juce_audio_processors juce::juce_events juce::juce_recommended_config_flags)
+target_compile_options(delta-engine-scan PRIVATE -Wall -Wextra)
+if(APPLE)
+  target_link_libraries(delta-engine-scan PRIVATE "-framework CoreAudioKit")
+endif()
+
+# The engine looks for delta-engine-scan next to its own executable (inside the .app bundle on macOS:
+# delta-engine.app/Contents/MacOS), so copy it there after every build.
+add_dependencies(delta-engine delta-engine-scan)
+add_custom_command(TARGET delta-engine POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:delta-engine-scan> $<TARGET_FILE_DIR:delta-engine>/
+  COMMENT "Copying delta-engine-scan next to delta-engine")
 
 # ---- ctl client ---------------------------------------------------------------
 juce_add_console_app(delta-engine-ctl PRODUCT_NAME "delta-engine-ctl" COMPANY_NAME "DELTA")
@@ -98,7 +115,10 @@ add_executable(delta-engine-tests
   tests/ProtocolTests.cpp
   tests/EngineTests.cpp
   tests/StateTests.cpp
-  tests/ServerTests.cpp)
+  tests/ServerTests.cpp
+  tests/ScanTests.cpp)
+add_dependencies(delta-engine-tests delta-engine-scan)
+target_compile_definitions(delta-engine-tests PRIVATE DELTA_TEST_SCANNER="$<TARGET_FILE:delta-engine-scan>")
 target_link_libraries(delta-engine-tests
   PRIVATE delta_engine_core Catch2::Catch2 juce::juce_recommended_config_flags)
 target_compile_options(delta-engine-tests PRIVATE -Wall -Wextra)

@@ -1,5 +1,6 @@
 #include "Controller.h"
 #include <exception>
+#include "TestSineProcessor.h"
 #include <limits>
 
 namespace delta
@@ -9,8 +10,9 @@ using juce::String;
 using juce::var;
 namespace pr = protocol;
 
-Controller::Controller(Engine& e, StateStore& s, PluginLoader& l, MainThreadRunner r, IWindowHost* w)
-    : engine(e), store(s), loader(l), runner(std::move(r)), windows(w)
+Controller::Controller(Engine& e, StateStore& s, PluginLoader& l, PluginScanService& sc,
+                       MainThreadRunner r, IWindowHost* w)
+    : engine(e), store(s), loader(l), scanner(sc), runner(std::move(r)), windows(w)
 {
 }
 
@@ -87,22 +89,84 @@ var Controller::status()
               { "lateEvents", static_cast<juce::int64>(engine.lateEventCount()) } }) } });
 }
 
-var Controller::scan(const juce::StringArray& formats, const juce::StringArray& paths, bool pathsGiven)
+var Controller::scan(const ScanOptions& options, bool wait, int waitTimeoutMs)
 {
-    return onMain([&] {
-        return pr::makeObject({ { "plugins", var(loader.scan(formats, paths, pathsGiven)) } });
-    });
+    const auto id = scanner.startScan(options);
+    if (!wait)
+        return pr::makeObject({ { "scanId", id } });
+    scanner.wait(id, waitTimeoutMs); // on timeout the reply simply shows state "running"; the scan continues
+    return scanStatus(id);
 }
 
-var Controller::describe(const PluginRef& ref)
+var Controller::scanStatus(const String& scanId)
 {
-    return onMain([&] {
-        String error;
-        auto found = loader.describe(ref, error);
-        if (found.isEmpty())
-            pr::fail(pr::err::loadFailed, error);
-        return pr::makeObject({ { "plugins", var(found) } });
-    });
+    var out;
+    if (!scanner.status(scanId, out))
+        pr::fail(pr::err::invalidField, "unknown scanId '" + scanId + "'");
+    return out;
+}
+
+static String blockedMessage(const String& file, const FileScanResult& r)
+{
+    return "plugin '" + file + "' is blocked (" + r.reason + "): " + r.message
+           + "; retry with rescanBlocked";
+}
+
+var Controller::describe(const PluginRef& ref, int timeoutMs, bool rescanBlocked)
+{
+    if (ref.format == "internal")
+    {
+        if (ref.fileOrIdentifier != TestSineProcessor::identifier)
+            pr::fail(pr::err::loadFailed, "unknown internal instrument '" + ref.fileOrIdentifier + "'");
+        return pr::makeObject({ { "plugins", var(juce::Array<var> { internalPluginVar() }) } });
+    }
+
+    const auto r = scanner.scanFile(ref.format, ref.fileOrIdentifier, timeoutMs, rescanBlocked);
+    if (r.status == FileScanResult::Status::blocked)
+        pr::fail(pr::err::loadFailed, blockedMessage(ref.fileOrIdentifier, r));
+    if (r.status == FileScanResult::Status::error || r.plugins.empty())
+        pr::fail(pr::err::loadFailed, r.message.isNotEmpty() ? r.message
+                                      : "no plugin found at '" + ref.fileOrIdentifier + "' (" + ref.format + ")");
+    juce::Array<var> found;
+    for (auto& p : r.plugins)
+        found.add(p.ref);
+    return pr::makeObject({ { "plugins", var(found) } });
+}
+
+std::optional<juce::PluginDescription> Controller::resolveDescription(const PluginRef& ref, int timeoutMs,
+                                                                      bool rescanBlocked)
+{
+    if (normaliseFormat(ref.format) == "internal")
+        return std::nullopt;
+
+    const auto format = normaliseFormat(ref.format);
+    const auto r = scanner.scanFile(format, ref.fileOrIdentifier, timeoutMs, rescanBlocked);
+    if (r.status == FileScanResult::Status::blocked)
+        pr::fail(pr::err::loadFailed, blockedMessage(ref.fileOrIdentifier, r));
+    if (r.status == FileScanResult::Status::error || r.plugins.empty())
+        pr::fail(pr::err::loadFailed, r.message.isNotEmpty() ? r.message
+                                      : "no plugin found at '" + ref.fileOrIdentifier + "' (" + format + ")");
+
+    std::vector<juce::PluginDescription> descs;
+    for (auto& p : r.plugins)
+    {
+        juce::PluginDescription d;
+        if (PluginScanService::toDescription(p.xml, d))
+            descs.push_back(d);
+    }
+    if (descs.empty())
+        pr::fail(pr::err::loadFailed, "scanner returned no usable plugin description for '" + ref.fileOrIdentifier + "'");
+
+    const juce::PluginDescription* chosen = nullptr;
+    if (ref.name.isNotEmpty())
+        for (auto& d : descs)
+            if (d.name == ref.name) { chosen = &d; break; }
+    if (chosen == nullptr)
+        for (auto& d : descs)
+            if (d.isInstrument) { chosen = &d; break; }
+    if (chosen == nullptr)
+        chosen = &descs.front();
+    return *chosen;
 }
 
 void Controller::rememberWindowPosition(const String& token)
@@ -130,7 +194,7 @@ var Controller::list()
 }
 
 // ---- load / unload -------------------------------------------------------------------
-var Controller::doLoad(const String& token, PluginRef plugin)
+var Controller::doLoad(const String& token, PluginRef plugin, const juce::PluginDescription* desc)
 {
     {
         std::lock_guard<std::mutex> lock(mutex);
@@ -141,7 +205,7 @@ var Controller::doLoad(const String& token, PluginRef plugin)
     const auto t0 = juce::Time::getMillisecondCounterHiRes();
 
     String error;
-    auto processor = loader.create(plugin, engine.sampleRate(), engine.maxBlockSize(), error);
+    auto processor = loader.create(plugin, desc, engine.sampleRate(), engine.maxBlockSize(), error);
     if (processor == nullptr)
         pr::fail(pr::err::loadFailed, error);
 
@@ -166,9 +230,17 @@ var Controller::doLoad(const String& token, PluginRef plugin)
     return pr::makeObject({ { "token", token }, { "loadMs", loadMs }, { "plugin", plugin.toVar() } });
 }
 
-var Controller::load(const String& token, PluginRef plugin)
+var Controller::load(const String& token, PluginRef plugin, int scanTimeoutMs)
 {
-    return onMain([&] { return doLoad(token, std::move(plugin)); });
+    plugin.format = normaliseFormat(plugin.format);
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (findLocked(token) != nullptr)
+            pr::fail(pr::err::alreadyLoaded, "token '" + token + "' is already loaded");
+    }
+    // An explicit load retries a previously blocked file (a failed attempt costs at most scanTimeoutMs).
+    const auto desc = resolveDescription(plugin, scanTimeoutMs, true);
+    return onMain([&] { return doLoad(token, std::move(plugin), desc ? &*desc : nullptr); });
 }
 
 var Controller::unload(const String& token)
@@ -326,19 +398,23 @@ var Controller::saveState(const String& token)
 
 var Controller::restoreState(const String& token)
 {
-    return onMain([&] {
-        StateFile file;
-        if (auto err = store.load(token, file); err.isNotEmpty())
-            pr::fail(pr::err::stateError, err);
+    StateFile file;
+    if (auto err = store.load(token, file); err.isNotEmpty())
+        pr::fail(pr::err::stateError, err);
 
-        bool newlyLoaded = false;
+    bool newlyLoaded = false;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        newlyLoaded = findLocked(token) == nullptr;
+    }
+    std::optional<juce::PluginDescription> desc;
+    if (newlyLoaded)
+        desc = resolveDescription(file.plugin, defaultScanTimeoutMs, true); // not on the message thread
+
+    return onMain([&] {
         double loadMs = 0.0;
-        {
-            std::lock_guard<std::mutex> lock(mutex);
-            newlyLoaded = findLocked(token) == nullptr;
-        }
         if (newlyLoaded)
-            loadMs = static_cast<double>(doLoad(token, file.plugin)["loadMs"]);
+            loadMs = static_cast<double>(doLoad(token, file.plugin, desc ? &*desc : nullptr)["loadMs"]);
 
         if (file.window)
         {

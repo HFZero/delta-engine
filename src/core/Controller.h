@@ -2,6 +2,7 @@
 #pragma once
 #include "Engine.h"
 #include "PluginLoader.h"
+#include "PluginScanService.h"
 #include "Protocol.h"
 #include "StateStore.h"
 #include <functional>
@@ -38,16 +39,22 @@ struct DeviceInfo
 class Controller
 {
 public:
-    Controller(Engine& engine, StateStore& store, PluginLoader& loader, MainThreadRunner runner,
+    Controller(Engine& engine, StateStore& store, PluginLoader& loader, PluginScanService& scanner,
+               MainThreadRunner runner,
                IWindowHost* windows = nullptr);
 
     void setDeviceInfo(const DeviceInfo& info);
 
     // Each returns the reply body; failures throw protocol::ProtocolError.
     juce::var status();
-    juce::var scan(const juce::StringArray& formats, const juce::StringArray& paths, bool pathsGiven);
-    juce::var describe(const PluginRef& ref);
-    juce::var load(const juce::String& token, PluginRef plugin);
+    /** Starts a background scan; with `wait` blocks (up to waitTimeoutMs) and returns the status body. */
+    juce::var scan(const ScanOptions& options, bool wait, int waitTimeoutMs);
+    juce::var scanStatus(const juce::String& scanId);
+    /** Runs the out-of-process scanner on the calling (socket) thread, never on the message thread. */
+    juce::var describe(const PluginRef& ref, int timeoutMs, bool rescanBlocked);
+    /** The plugin description is resolved on the calling thread (cache or scanner process); only the
+        instantiation runs on the message thread. */
+    juce::var load(const juce::String& token, PluginRef plugin, int scanTimeoutMs = defaultScanTimeoutMs);
     juce::var unload(const juce::String& token);
     juce::var list();
     juce::var show(const juce::String& token, std::optional<bool> onTop, std::optional<std::pair<int, int>> topLeft);
@@ -78,7 +85,10 @@ private:
     void runOnMain(const std::function<void()>& fn);
     template <class F> auto onMain(F&& f);
 
-    juce::var doLoad(const juce::String& token, PluginRef plugin); // message thread
+    /** Calling thread. nullopt for "internal"; throws load_failed (with the reason) otherwise on failure. */
+    std::optional<juce::PluginDescription> resolveDescription(const PluginRef& ref, int timeoutMs,
+                                                              bool rescanBlocked);
+    juce::var doLoad(const juce::String& token, PluginRef plugin, const juce::PluginDescription* desc); // message thread
     void rememberWindowPosition(const juce::String& token); // message thread
     Entry requireEntry(const juce::String& token) const;
     Entry* findLocked(const juce::String& token);
@@ -86,6 +96,7 @@ private:
     Engine& engine;
     StateStore& store;
     PluginLoader& loader;
+    PluginScanService& scanner;
     MainThreadRunner runner;
     IWindowHost* windows;
 

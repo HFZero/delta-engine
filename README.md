@@ -111,6 +111,8 @@ Terminal 2 (`ctl=build/delta-engine-ctl_artefacts/Release/delta-engine-ctl`):
 ```sh
 # 1. look at one plugin (no scan; instrument.load below also works without it).
 #    A full scan is VST3-only by default; AudioUnit only if you list it in "formats".
+#    Scans run out of process (delta-engine-scan, 20 s per file) in the background:
+#    $ctl '{"id":1,"cmd":"plugins.scan","wait":true,"paths":["/Library/Audio/Plug-Ins/VST3"]}'  (or poll plugins.scan.status)
 $ctl '{"id":1,"cmd":"plugins.describe","format":"VST3","fileOrIdentifier":"/Library/Audio/Plug-Ins/VST3/SM Cello.vst3"}'
 
 # 2. load (use a fileOrIdentifier from the scan reply; loadMs is in the reply)
@@ -154,11 +156,16 @@ measure and how is in [`docs/M0_TRIAL.md`](docs/M0_TRIAL.md).
 
 ## Known M0 limitations
 
-- Plugin scanning and loading run in the engine process: a crashing plugin crashes the engine. Out-of-process
-  scanning is planned for M7; until then scan only VST3 (the default) or explicit paths, and use `plugins.describe`.
+- Plugin **scanning** is out of process (`delta-engine-scan`, one process per file, timeout 20 s, results and blocked
+  files cached in `<stateDir>/plugin-cache.json`). Plugin **instantiation** (`instrument.load`) is still in the engine
+  process until M7 isolation: a plugin that hangs or crashes there hangs or crashes the engine. SIGTERM/SIGINT still
+  end the process (watchdog: clean shutdown, `_exit` after 5 s). The engine finds `delta-engine-scan` next to its own
+  executable (the build copies it into `delta-engine.app/Contents/MacOS`) or in the build artefacts dir; override with
+  `--scanner <path>`.
 - The engine is a background agent app (no Dock icon, bundle id `com.delta.engine`); see `docs/M0_TRIAL.md` section 4
   for what to verify about plugin windows on macOS.
-- Message-thread commands (`plugins.scan`, `instrument.load`, ...) are serialised and block each other.
+- Message-thread commands (`instrument.load`, `unload`, `show`, ...) are serialised and block each other; scans and
+  `plugins.describe` do not use the message thread.
 - Multi-output / sidechain plugins: only the main output bus is mixed (to stereo).
 - AudioUnit v3 instantiation (async only) is untested; v2 AUs and VST3 use JUCE's synchronous path.
 - `anchor.host_ns` is unfiltered (see the protocol doc).

@@ -24,9 +24,10 @@ if a state file exists; otherwise it loads Kontakt from the given VST3 path (no 
 you to load the `.nki` and press Enter, and saves the state. It then restarts the engine, times the restore from state,
 plays a short phrase at velocity 60 and reports engine CPU and process RSS (`ps`). Record those numbers in Results.
 
-Do not use `plugins.scan` for this. Scanning loads plugins in the engine process; `plugins.scan` is VST3-only by default,
-and AudioUnit scans (which cost minutes and gigabytes in the first trial) happen only if you list `AudioUnit` in `formats`.
-Use `plugins.describe` for one file. Out-of-process scanning is planned for M7.
+You do not need `plugins.scan` for this: `plugins.describe` / `instrument.load` take the file path. Scanning is out of
+process (`delta-engine-scan`, killed after 20 s per file; hangs/crashes are listed under `blocked` and skipped next time);
+`plugins.scan` is VST3-only by default, AudioUnit only if you list `AudioUnit` in `formats`. `instrument.load` itself still
+instantiates the plugin inside the engine (known limitation until M7); SIGTERM always ends the engine within ~5 s.
 
 `identicalBytes` in the restore reply is informational: Kontakt's state blob is not byte-stable. The meaningful check is that
 the instrument reloads (library present, patch sounds right), not that the hash matches.
@@ -44,8 +45,11 @@ Expect `delta-engine: listening on ...`. First launch may show a microphone / au
 
 `plugins.describe` with the plugin bundle path (`format` VST3). Check: it returns sensible `name`, `manufacturer`,
 `fileOrIdentifier`. `instrument.load` also works directly from that path. Optionally `plugins.scan` with `paths` pointing at
-a folder (VST3 only unless `formats` says otherwise); note the duration. Do not scan AudioUnits unless you need to
-(`"formats":["AudioUnit"]`): it runs in the engine process. (A crashing plugin takes the engine down in M0.)
+a folder or the system VST3 folder (`"wait":true`, or poll `plugins.scan.status`); note the duration, the `blocked` list
+(for example Vienna Instruments should now appear there with `timeout` instead of hanging the engine) and that a second
+scan is answered from `<stateDir>/plugin-cache.json`. Check that `engine.status` and audio keep working during the scan.
+Scan AudioUnits only if you need to (`"formats":["AudioUnit"]`). The scanner is `delta-engine-scan`, copied into
+`delta-engine.app/Contents/MacOS` by the build (override: `--scanner`). Also check `kill -TERM <pid>` ends the engine.
 
 ## 3. Load time
 

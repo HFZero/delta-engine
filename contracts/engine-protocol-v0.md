@@ -85,7 +85,7 @@ Result:
 
 ### `plugins.scan`
 
-Request: `{"cmd":"plugins.scan","formats":["VST3"],"paths":["/Library/Audio/Plug-Ins/VST3", "/path/to/X.vst3"]}`
+Request: `{"cmd":"plugins.scan","formats":["VST3"],"paths":["/Library/Audio/Plug-Ins/VST3", "/path/to/X.vst3"],"timeoutMs":20000,"rescanBlocked":false,"wait":false}`
 
 - `formats` (optional, default `["VST3"]`): which plugin formats to scan, from `VST3`, `AudioUnit` (alias `AU`).
   **AudioUnit is scanned only when it is listed explicitly.** A format that is not listed is never touched.
@@ -94,35 +94,68 @@ Request: `{"cmd":"plugins.scan","formats":["VST3"],"paths":["/Library/Audio/Plug
   `AudioUnit` with `paths`, a path may be an identifier (`AudioUnit:Synths/aumu,...`), a `.component` bundle, or a
   folder searched for `.component` bundles; JUCE's own AU search is never used in that case because it enumerates
   every system AU regardless of the folder.
-- To learn about one known plugin file use `plugins.describe` (below); to use it use `instrument.load`
-  directly. A full scan is not a prerequisite for either.
+- `timeoutMs` (optional, 100..3600000, default 20000): per-file limit for the scanner process.
+- `rescanBlocked` (optional, default false): re-examine files recorded as blocked (see below).
+- `wait` (optional, default false) and `waitTimeoutMs` (optional, default 300000): with `wait: true` the reply is held
+  until the scan is done or `waitTimeoutMs` passes, and has the shape of `plugins.scan.status`
+  (`state: "running"` if the wait timed out; the scan continues). For ctl / scripts.
 
-Result: `{"plugins":[{"format","name","manufacturer","fileOrIdentifier","uid"}, ...]}`. The built-in
-`delta.test.sine` (format `internal`) is always listed. Formats: `VST3`, `AudioUnit` (macOS), `internal`.
+**Scanning never runs inside the engine process.** Each candidate file is examined by a separate
+`delta-engine-scan` process (`delta-engine-scan --format VST3 --file <path>`: one JSON line on stdout,
+`{"ok":true,"plugins":[...]}` or `{"ok":false,"error":"..."}`). The scan runs on a background thread; the message
+thread and the other socket clients are not affected. Without `wait`, the reply is immediate: `{"scanId":"scan-1"}`.
 
-Scanning loads each candidate **in the engine process**: a crashing plugin takes the engine down, and an
-AudioUnit scan can take minutes and gigabytes (measured on a Mac: 163 s, 61 MB to 3.1 GB). Out-of-process
-scanning (a scanner subprocess with a timeout and a crash blacklist) is planned for milestone M7. Until then,
-prefer `plugins.describe` / `instrument.load` with explicit paths. The scan runs on the engine's message thread
-and blocks other message-thread commands while it runs.
+A file whose scanner process exceeds the timeout (it is killed), crashes, or exits without a result is **blocked**:
+it is recorded with `reason` `timeout`, `crash` (died by signal / exit code 0 or >= 128 without a result) or `exit`
+(`exitCode` set), and is skipped by later scans unless `rescanBlocked` is true or the file's modification time changed.
+A file that is simply not a plugin is an `errors` entry (not blocked).
+
+Results are cached in `<stateDir>/plugin-cache.json`, keyed by format + path and the file's modification time;
+blocked files are cached too. To learn about one known plugin file use `plugins.describe`; to use it use
+`instrument.load` directly. A full scan is not a prerequisite for either.
+
+### `plugins.scan.status`
+
+Request: `{"cmd":"plugins.scan.status","scanId":"scan-1"}` (unknown id: `invalid_field`). Reply:
+
+| field | type | meaning |
+|---|---|---|
+| `scanId`, `state` | string | `state` is `running` or `done` |
+| `progress` | `{done, total, current}` | files examined / to examine (`total` is 0 until enumeration finished); `current` is the file in progress |
+| `foundCount`, `blockedCount` | int | counts so far |
+| `plugins` | `[{format,name,manufacturer,fileOrIdentifier,uid}]` | found so far; the built-in `delta.test.sine` (format `internal`) is always listed |
+| `blocked` | `[{format,file,reason,exitCode,message,cached}]` | `cached: true` = skipped because it was blocked earlier |
+| `errors` | `[{format,file,message,...}]` | files that are not plugins / could not be examined |
+| `elapsedMs` | int | |
+
+The last 16 scans are kept. Formats: `VST3`, `AudioUnit` (macOS), `internal`.
 
 ### `plugins.describe`
 
-Request: `{"cmd":"plugins.describe","format":"VST3","fileOrIdentifier":"/Library/Audio/Plug-Ins/VST3/Kontakt 8.vst3"}`
+Request: `{"cmd":"plugins.describe","format":"VST3","fileOrIdentifier":"/Library/Audio/Plug-Ins/VST3/Kontakt 8.vst3","timeoutMs":20000,"rescanBlocked":false}`
 
 Returns `{"plugins":[{format,name,manufacturer,fileOrIdentifier,uid}, ...]}` for exactly that one file/bundle/identifier
-(more than one entry only if the file is a multi-plugin shell). Nothing else is scanned. Fails with `load_failed`
-if nothing is found there. `format` accepts `VST3`, `AudioUnit` (`AU`), `internal`.
+(more than one entry only if the file is a multi-plugin shell). Nothing else is scanned. Uses the same scanner process,
+timeout and cache as `plugins.scan`. Fails with `load_failed` if nothing is found, or the file is blocked (the message
+says why). `format` accepts `VST3`, `AudioUnit` (`AU`), `internal`.
 
 ### `instrument.load`
 
-Request: `{"cmd":"instrument.load","token":"V_Vc1","plugin":{"fileOrIdentifier":"...","format":"VST3","name":"optional"}}`
+Request: `{"cmd":"instrument.load","token":"V_Vc1","plugin":{"fileOrIdentifier":"...","format":"VST3","name":"optional"},"scanTimeoutMs":20000}`
 
 `format` accepts `VST3`, `AudioUnit` (alias `AU`), `internal`. The plugin is located directly from
-`fileOrIdentifier` (e.g. a `.vst3` bundle path); no prior `plugins.scan` is needed. `name` selects one plugin when the
-file contains several. Result: `{"token","loadMs","plugin":{format,fileOrIdentifier,name,manufacturer,uid}}`.
+`fileOrIdentifier` (e.g. a `.vst3` bundle path); no prior `plugins.scan` is needed. Its description comes from the
+scan cache or, on a miss, from a scanner process (on the calling socket thread, with `scanTimeoutMs`; a previously
+blocked file is retried). A hanging or crashing plugin therefore fails with `load_failed` instead of hanging the
+engine. `name` selects one plugin when the file contains several. Result:
+`{"token","loadMs","plugin":{format,fileOrIdentifier,name,manufacturer,uid}}`.
 `loadMs` covers locate + instantiate + prepare + publish to the audio graph. The instrument is created and
 prepared on the message thread and only then published to the audio thread.
+
+**Known limitation (until M7 isolation):** the instantiation itself runs in the engine process. If a plugin hangs
+there, the message thread hangs (audio and other clients' non-message-thread commands such as `engine.status` and
+`events.schedule` keep working; `instrument.unload` / `show` wait). `SIGTERM` / `SIGINT` still end the process: a
+watchdog thread requests a clean shutdown and, if it has not completed within 5 s, removes the socket file and calls `_exit`.
 
 ### `instrument.unload`, `instrument.list`
 

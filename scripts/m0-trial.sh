@@ -10,6 +10,7 @@
 #
 # For Kontakt (library loaded once inside the plugin window, then restored from state) use scripts/m0-cello.sh.
 # Start the engine first, e.g.  build/delta-engine_artefacts/Release/delta-engine --buffer-size 128
+# (plugins.describe / instrument.load use the out-of-process scanner delta-engine-scan, found next to the engine executable.)
 # Requires python3 (ships with the Xcode command line tools).
 set -euo pipefail
 

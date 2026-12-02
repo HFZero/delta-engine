@@ -139,7 +139,7 @@ TEST_CASE("engine.status fields", "[protocol]")
 TEST_CASE("plugins.scan always lists the internal test instrument", "[protocol]")
 {
     Rig rig;
-    auto r = rig.send(R"({"id":1,"cmd":"plugins.scan","paths":["/nonexistent/dir"]})");
+    auto r = rig.send(R"({"id":1,"cmd":"plugins.scan","wait":true,"paths":["/nonexistent/dir"]})");
     REQUIRE(isOk(r));
     REQUIRE(r["plugins"].size() == 1); // default format VST3, nothing at that path
     CHECK(r["plugins"][0]["fileOrIdentifier"].toString() == "delta.test.sine");
@@ -156,14 +156,14 @@ TEST_CASE("plugins.scan scans only the given paths, and AudioUnit only when aske
     dir.getChildFile("Fake.vst3").createDirectory(); // not a loadable plugin: must simply yield nothing
 
     auto scan = [&](const juce::String& formats) {
-        return rig.send(R"({"id":1,"cmd":"plugins.scan",)" + formats + R"("paths":[")"
+        return rig.send(R"({"id":1,"cmd":"plugins.scan","wait":true,)" + formats + R"("paths":[")"
                         + dir.getFullPathName().replace("\\", "/") + R"("]})");
     };
     CHECK(scan("").hasProperty("plugins"));
     auto both = scan(R"("formats":["VST3","AU"],)"); // AU + paths: only bundles in the folder, never the system
     REQUIRE(isOk(both));
     CHECK(both["plugins"].size() == 1);
-    auto empty = rig.send(R"({"id":1,"cmd":"plugins.scan","formats":[],"paths":[]})");
+    auto empty = rig.send(R"({"id":1,"cmd":"plugins.scan","wait":true,"formats":[],"paths":[]})");
     REQUIRE(isOk(empty));
     CHECK(empty["plugins"].size() == 1);
 }

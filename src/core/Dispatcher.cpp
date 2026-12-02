@@ -52,8 +52,20 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown)
         const bool pathsGiven = pr::has(p, "paths");
         if (pathsGiven)
             stringArray("paths", paths);
-        return controller.scan(formats, paths, pathsGiven);
+
+        ScanOptions options;
+        options.formats = formats;
+        options.paths = paths;
+        options.pathsGiven = pathsGiven;
+        options.timeoutMs = static_cast<int>(pr::optInt(p, "timeoutMs", 100, 3600000).value_or(defaultScanTimeoutMs));
+        options.rescanBlocked = pr::optBool(p, "rescanBlocked").value_or(false);
+        const bool wait = pr::optBool(p, "wait").value_or(false);
+        const int waitTimeoutMs = static_cast<int>(pr::optInt(p, "waitTimeoutMs", 100, 86400000).value_or(300000));
+        return controller.scan(options, wait, waitTimeoutMs);
     }
+
+    if (cmd == "plugins.scan.status")
+        return controller.scanStatus(pr::requireString(p, "scanId"));
 
     if (cmd == "plugins.describe")
     {
@@ -62,7 +74,9 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown)
         ref.fileOrIdentifier = pr::requireString(p, "fileOrIdentifier");
         if (ref.fileOrIdentifier.isEmpty())
             pr::fail(pr::err::invalidField, "'fileOrIdentifier' must not be empty");
-        return controller.describe(ref);
+        return controller.describe(ref,
+            static_cast<int>(pr::optInt(p, "timeoutMs", 100, 3600000).value_or(defaultScanTimeoutMs)),
+            pr::optBool(p, "rescanBlocked").value_or(false));
     }
 
     if (cmd == "instrument.list")
@@ -73,7 +87,8 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown)
         const auto token = pr::requireToken(p);
         if (!pr::has(p, "plugin"))
             pr::fail(pr::err::missingField, "missing field 'plugin'");
-        return controller.load(token, PluginRef::fromVar(p["plugin"]));
+        return controller.load(token, PluginRef::fromVar(p["plugin"]),
+            static_cast<int>(pr::optInt(p, "scanTimeoutMs", 100, 3600000).value_or(defaultScanTimeoutMs)));
     }
 
     if (cmd == "instrument.unload")
