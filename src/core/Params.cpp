@@ -1,4 +1,5 @@
 #include "Params.h"
+#include "Engine.h"
 #include "Protocol.h"
 
 namespace delta
@@ -14,15 +15,24 @@ static juce::String parameterId(juce::AudioProcessorParameter* p, int index)
     return juce::String(index);
 }
 
-std::shared_ptr<const ParamTable> ParamTable::build(juce::AudioProcessor& processor)
+std::shared_ptr<const ParamTable> ParamTable::empty(std::uint32_t generation)
 {
     auto t = std::make_shared<ParamTable>();
+    t->generation = generation;
+    return t;
+}
+
+std::shared_ptr<const ParamTable> ParamTable::build(juce::AudioProcessor& processor, std::uint32_t generation)
+{
+    auto t = std::make_shared<ParamTable>();
+    t->generation = generation;
     const auto& params = processor.getParameters();
     for (int i = 0; i < params.size(); ++i)
     {
         auto id = parameterId(params[i], i);
         if (t->byId.count(id) != 0)
             id = juce::String(i); // duplicate id from a plugin: fall back to the index, which is unique
+        t->params.push_back(params[i]);
         t->ids.push_back(id);
         t->byId[id] = i;
     }
@@ -47,9 +57,9 @@ static const char* categoryName(juce::AudioProcessorParameter::Category c)
     }
 }
 
-juce::var describeParameter(juce::AudioProcessor& processor, const ParamTable& table, int index)
+juce::var describeParameter(const ParamTable& table, int index)
 {
-    auto* p = processor.getParameters()[index];
+    auto* p = table.params[static_cast<size_t>(index)];
     const float v = p->getValue();
     return pr::makeObject({ { "index", index },
                             { "id", table.ids[static_cast<size_t>(index)] },
@@ -65,19 +75,22 @@ juce::var describeParameter(juce::AudioProcessor& processor, const ParamTable& t
                             { "category", categoryName(p->getCategory()) } });
 }
 
-ParamWatcher::ParamWatcher(juce::AudioProcessor& p)
-    : proc(p),
+ParamWatcher::ParamWatcher(Engine& e, Instrument& i)
+    : engine(e),
+      inst(i),
+      proc(i.processor()),
       dirty(new std::atomic<std::uint64_t>[capacity / 64]),
       latest(new std::atomic<float>[capacity])
 {
-    for (int i = 0; i < capacity / 64; ++i)
-        dirty[i].store(0);
-    for (int i = 0; i < capacity; ++i)
-        latest[i].store(0.0f);
+    for (int k = 0; k < capacity / 64; ++k)
+        dirty[k].store(0);
+    for (int k = 0; k < capacity; ++k)
+        latest[k].store(0.0f);
+    cached = inst.paramTableOwner(); // built by the Instrument and already published
+    lastGen = cached->generation;
+    builtGen = infoGen.load();
     proc.addListener(this);
     attachListeners();
-    cached = ParamTable::build(proc);
-    builtGen = infoGen.load();
 }
 
 ParamWatcher::~ParamWatcher()
@@ -98,17 +111,46 @@ void ParamWatcher::attachListeners()
     }
 }
 
-std::shared_ptr<const ParamTable> ParamWatcher::table(bool forceRebuild)
+void ParamWatcher::rebuild(bool emptyFirst)
 {
-    const auto gen = infoGen.load();
-    if (forceRebuild || gen != builtGen)
+    std::lock_guard<std::recursive_mutex> guard(rebuildMutex);
+    rebuilding = true;
+    if (emptyFirst)
+        engine.publishParamTable(inst, ParamTable::empty(++lastGen)); // audio thread no longer touches the old objects
+    builtGen = infoGen.load();
+    attachListeners();
+    auto t = ParamTable::build(proc, ++lastGen);
+    engine.publishParamTable(inst, t);
     {
-        builtGen = gen;
-        attachListeners();
-        auto t = ParamTable::build(proc);
         std::lock_guard<std::mutex> lock(tableMutex);
         cached = std::move(t);
     }
+    rebuilding = false;
+}
+
+std::shared_ptr<const ParamTable> ParamWatcher::refresh()
+{
+    {
+        std::lock_guard<std::recursive_mutex> guard(rebuildMutex);
+        rebuilding = true;
+        engine.publishParamTable(inst, ParamTable::empty(++lastGen));
+        proc.refreshParameterList(); // the plugin may destroy and recreate its parameter objects here
+        rebuilding = false;
+        rebuild(false);
+    }
+    return currentTable();
+}
+
+void ParamWatcher::rebuildIfChanged()
+{
+    std::lock_guard<std::recursive_mutex> guard(rebuildMutex);
+    if (infoGen.load() != builtGen)
+        rebuild(true);
+}
+
+std::shared_ptr<const ParamTable> ParamWatcher::table()
+{
+    rebuildIfChanged();
     return currentTable();
 }
 
@@ -133,6 +175,12 @@ void ParamWatcher::audioProcessorChanged(juce::AudioProcessor*, const ChangeDeta
         return;
     infoGen.fetch_add(1);
     infoPending.store(true);
+    // On the message thread react at once (nothing to wait for: the plugin has already changed its list, so the
+    // audio thread must stop using the old snapshot now). Otherwise the controller's poll thread hops to the
+    // message thread within ~20 ms, and table() rebuilds on demand in the meantime.
+    auto* mm = juce::MessageManager::getInstanceWithoutCreating();
+    if (mm != nullptr && mm->isThisTheMessageThread() && !rebuilding)
+        rebuild(true);
 }
 
 bool ParamWatcher::collect(std::vector<Change>& out)

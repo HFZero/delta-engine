@@ -7,6 +7,8 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <array>
+#include <atomic>
+#include <mutex>
 
 namespace delta
 {
@@ -41,6 +43,13 @@ public:
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 
+    /** Test hook: which parameter set the next refreshParameterList() builds. 0 = gain, detune, octave, mute
+        (the default); 1 = the same four ids followed by "tone" (new objects every time, old ones destroyed). */
+    void setNextParameterSet(int set) { nextSet = set; }
+    /** Rebuilds the parameter tree from scratch, destroying the previous parameter objects (like UVI Workstation
+        does on a preset load). Message thread. */
+    void refreshParameterList() override;
+
     float getGain() const { return gain->get(); }
     void setGain(float g) { *gain = g; }
 
@@ -66,6 +75,8 @@ private:
     juce::AudioParameterFloat* detune = nullptr; // cents, -100..100
     juce::AudioParameterChoice* octave = nullptr; // "Normal", "Up 1", "Up 2"
     juce::AudioParameterBool* mute = nullptr;
+    std::atomic<int> nextSet { 0 };
+    std::mutex parameterLock; // test instrument only: guards the member pointers against refreshParameterList()
     std::array<Voice, numVoices> voices;
     std::array<float, 16> pitchBend {}; // semitones, per channel
     std::array<float, 16> volume {};    // CC7, 0..1, per channel

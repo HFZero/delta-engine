@@ -159,6 +159,7 @@ var Controller::status()
               { "fifoOverflow", static_cast<juce::int64>(engine.fifoOverflowCount()) },
               { "pendingOverflow", static_cast<juce::int64>(engine.pendingOverflowCount()) },
               { "staleEvents", static_cast<juce::int64>(engine.staleEventCount()) },
+              { "paramEventsStale", static_cast<juce::int64>(engine.paramEventsStaleCount()) },
               { "lateEvents", static_cast<juce::int64>(engine.lateEventCount()) },
               { "callbackOverruns", static_cast<juce::int64>(engine.callbackOverrunCount()) } }) } });
 }
@@ -323,7 +324,7 @@ var Controller::doLoad(const String& token, PluginRef plugin, const juce::Plugin
         entries[token] = e;
     }
     {
-        auto watcher = std::make_shared<ParamWatcher>(attached.instrument->processor());
+        auto watcher = std::make_shared<ParamWatcher>(engine, *attached.instrument);
         std::lock_guard<std::mutex> lock(watchMutex);
         watchers[token] = std::move(watcher);
     }
@@ -661,6 +662,7 @@ var Controller::scheduleEvents(const String& token, const var& events)
                 if (index < 0)
                     pr::fail(pr::err::invalidField, "unknown parameter id '" + id + "'");
                 se.param = static_cast<std::uint32_t>(index);
+                se.paramGen = table->generation;
                 se.value = requireUnitValue(ev);
             }
             else
@@ -716,13 +718,10 @@ var Controller::paramsList(const String& token, bool refresh)
     (void) requireEntry(token);
     return onMain([&] {
         auto watcher = requireWatcher(token);
-        auto& proc = watcher->processor();
-        if (refresh)
-            proc.refreshParameterList();
-        const auto table = watcher->table(refresh);
+        const auto table = refresh ? watcher->refresh() : watcher->table();
         juce::Array<var> list;
         for (int i = 0; i < static_cast<int>(table->ids.size()); ++i)
-            list.add(describeParameter(proc, *table, i));
+            list.add(describeParameter(*table, i));
         return pr::makeObject({ { "token", token }, { "count", list.size() }, { "params", var(list) } });
     });
 }
@@ -744,7 +743,6 @@ var Controller::paramsGet(const String& token, const var& ids)
     (void) requireEntry(token);
     return onMain([&] {
         auto watcher = requireWatcher(token);
-        auto& proc = watcher->processor();
         const auto table = watcher->table();
         juce::Array<var> out;
         for (auto& item : wanted)
@@ -754,7 +752,7 @@ var Controller::paramsGet(const String& token, const var& ids)
             const int index = table->find(item.toString());
             if (index < 0)
                 pr::fail(pr::err::invalidField, "unknown parameter id '" + item.toString() + "'");
-            auto* p = proc.getParameters()[index];
+            auto* p = table->params[static_cast<size_t>(index)];
             const float v = p->getValue();
             out.add(pr::makeObject({ { "id", item.toString() }, { "value", static_cast<double>(v) }, { "text", p->getText(v, 128) } }));
         }
@@ -770,7 +768,6 @@ var Controller::paramsSet(const String& token, const var& values)
     std::vector<ScheduledEvent> parsed;
     onMain([&] {
         auto watcher = requireWatcher(token);
-        auto& proc = watcher->processor();
         const auto table = watcher->table();
         int i = 0;
         for (auto& item : items)
@@ -789,9 +786,10 @@ var Controller::paramsSet(const String& token, const var& values)
                 se.at = now;
                 se.type = EventType::param;
                 se.param = static_cast<std::uint32_t>(index);
+                se.paramGen = table->generation;
                 if (pr::has(item, "text") && !pr::has(item, "value"))
                 {
-                    const float v = proc.getParameters()[index]->getValueForText(pr::requireString(item, "text"));
+                    const float v = table->params[static_cast<size_t>(index)]->getValueForText(pr::requireString(item, "text"));
                     se.value = juce::jlimit(0.0f, 1.0f, v);
                 }
                 else
@@ -823,7 +821,6 @@ var Controller::paramsFromText(const String& token, const var& items)
     (void) requireEntry(token);
     return onMain([&] {
         auto watcher = requireWatcher(token);
-        auto& proc = watcher->processor();
         const auto table = watcher->table();
         juce::Array<var> out;
         for (auto& item : wanted)
@@ -834,7 +831,7 @@ var Controller::paramsFromText(const String& token, const var& items)
             const int index = table->find(id);
             if (index < 0)
                 pr::fail(pr::err::invalidField, "unknown parameter id '" + id + "'");
-            auto* p = proc.getParameters()[index];
+            auto* p = table->params[static_cast<size_t>(index)];
             const float v = juce::jlimit(0.0f, 1.0f, p->getValueForText(pr::requireString(item, "text")));
             out.add(pr::makeObject({ { "id", id }, { "value", static_cast<double>(v) }, { "text", p->getText(v, 128) } }));
         }
@@ -852,6 +849,17 @@ void Controller::flushParamEvents()
         bool infoChanged = false;
     };
     std::vector<Item> items;
+    std::vector<std::shared_ptr<ParamWatcher>> all;
+    {
+        std::lock_guard<std::mutex> lock(watchMutex);
+        for (auto& [token, w] : watchers)
+            all.push_back(w);
+    }
+    // A plugin-reported parameter-info change is acted on now (not lazily): the snapshot is rebuilt and published on the
+    // message thread, so events for new indices resolve and the audio thread stops using retired parameters.
+    for (auto& w : all)
+        if (w->infoChangePending())
+            try { onMain([&] { w->rebuildIfChanged(); return 0; }); } catch (...) {}
     {
         std::lock_guard<std::mutex> lock(watchMutex);
         for (auto& [token, w] : watchers)

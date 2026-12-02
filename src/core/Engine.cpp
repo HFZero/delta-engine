@@ -1,4 +1,5 @@
 #include "Engine.h"
+#include "Params.h"
 #include <algorithm>
 #include <chrono>
 #include <thread>
@@ -30,6 +31,8 @@ Instrument::Instrument(std::unique_ptr<juce::AudioProcessor> p, double sampleRat
     midi.ensureSize(EngineConfig::midiReserveBytes);
     segmentMidi.ensureSize(EngineConfig::midiReserveBytes);
     paramEvents.reset(new ParamEvent[EngineConfig::maxEventsPerBlockPerInstrument]);
+    paramOwner = ParamTable::build(*proc, 1);
+    paramPtr.store(paramOwner.get());
 }
 
 Instrument::~Instrument()
@@ -44,7 +47,7 @@ std::unique_ptr<juce::AudioProcessor> Instrument::takeProcessor()
     return std::move(proc);
 }
 
-void Instrument::renderBlock(int numSamples) noexcept
+void Instrument::renderBlock(int numSamples, std::atomic<std::uint64_t>& staleParams) noexcept
 {
     // Non-owning view over the preallocated scratch; no allocation for <= 32 channels.
     if (paramCount == 0)
@@ -58,8 +61,9 @@ void Instrument::renderBlock(int numSamples) noexcept
     // Parameter events: split the chunk at their exact sample offsets (at most maxSubBlocks sub-blocks).
     // Parameters due at a boundary are set before the sub-block starts, i.e. before MIDI at the same sample.
     // Setting is done here, on the audio thread, so it is ordered with the notes.
-    const auto& params = proc->getParameters();
-    const int numParams = params.size();
+    // One load per block: the snapshot cannot be freed while this callback runs (see Engine::publishParamTable).
+    const ParamTable* const table = paramPtr.load();
+    const auto numParams = table != nullptr ? table->params.size() : size_t(0);
     int cursor = 0, next = 0, blocks = 0;
     while (cursor < numSamples)
     {
@@ -67,8 +71,10 @@ void Instrument::renderBlock(int numSamples) noexcept
                && (paramEvents[next].offset <= cursor || blocks >= EngineConfig::maxSubBlocks - 1))
         {
             const auto& pe = paramEvents[next++];
-            if (pe.index < static_cast<std::uint32_t>(numParams))
-                params.getUnchecked(static_cast<int>(pe.index))->setValue(std::clamp(pe.value, 0.0f, 1.0f));
+            if (table != nullptr && pe.gen == table->generation && pe.index < numParams)
+                table->params[pe.index]->setValue(std::clamp(pe.value, 0.0f, 1.0f));
+            else
+                staleParams.fetch_add(1, std::memory_order_relaxed);
         }
         const int end = next < paramCount ? std::min(paramEvents[next].offset, numSamples) : numSamples;
 
@@ -304,7 +310,7 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
         const int offsetInBlock = std::min(sampleOffset, n - 1);
         if (ev.type == EventType::param)
         {
-            target->paramEvents[target->paramCount++] = { offsetInBlock, ev.param, ev.value };
+            target->paramEvents[target->paramCount++] = { offsetInBlock, ev.param, ev.paramGen, ev.value };
             ++target->midiCount;
             continue; // not part of the "played" (MIDI) stream
         }
@@ -342,7 +348,7 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
     {
         if (p == nullptr)
             continue;
-        p->renderBlock(n);
+        p->renderBlock(n, staleParamEvents);
         const auto& buf = p->output();
         const float* l = buf.getReadPointer(0);
         const float* r = buf.getReadPointer(p->mainOutputChannels() > 1 ? 1 : 0);
@@ -389,24 +395,41 @@ std::unique_ptr<Instrument> Engine::detach(int slot)
     live[idx].store(nullptr); // new callbacks will not see it
     gens[idx].fetch_add(1);   // invalidates events still queued for it
 
-    // If a callback is in flight (odd), wait until it has finished. The wait is on the message
-    // thread; the audio thread never waits for us.
-    const auto s = callbackSeq.load();
-    if ((s & 1u) != 0)
+    // The wait is on the message thread; the audio thread never waits for us.
+    if (!waitForBlockBoundary())
     {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        while (callbackSeq.load() == s)
-        {
-            if (std::chrono::steady_clock::now() > deadline)
-            {
-                // Audio thread appears stuck: leak rather than risk a use-after-free.
-                (void) owners[idx].release();
-                return nullptr;
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
+        // Audio thread appears stuck: leak rather than risk a use-after-free.
+        (void) owners[idx].release();
+        return nullptr;
     }
     return std::move(owners[idx]);
+}
+
+bool Engine::waitForBlockBoundary()
+{
+    // callbackSeq is odd while inside process(). If a callback is in flight, wait until it has finished; any
+    // callback that starts later sees everything published before this call (all seq_cst).
+    const auto s = callbackSeq.load();
+    if ((s & 1u) == 0)
+        return true;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (callbackSeq.load() == s)
+    {
+        if (std::chrono::steady_clock::now() > deadline)
+            return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return true;
+}
+
+void Engine::publishParamTable(Instrument& instrument, std::shared_ptr<const ParamTable> table)
+{
+    auto old = std::move(instrument.paramOwner);
+    instrument.paramOwner = std::move(table);
+    instrument.paramPtr.store(instrument.paramOwner.get()); // seq_cst publish
+    if (!waitForBlockBoundary())
+        (void) new std::shared_ptr<const ParamTable>(std::move(old)); // audio thread stuck: leak rather than free in use
+    // else: `old` is released here, on the message thread, after the audio thread has passed a block boundary
 }
 
 int Engine::attachedCount() const

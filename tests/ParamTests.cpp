@@ -3,6 +3,8 @@
 #include "Rig.h"
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/catch_approx.hpp>
+#include "core/TestSineProcessor.h"
+#include <atomic>
 #include <chrono>
 #include <thread>
 
@@ -330,4 +332,132 @@ TEST_CASE("the render path does not allocate with params scheduled", "[params][r
     }
     CHECK(rig.engine.position() > 4000);
     CHECK(rig.engine.pendingOverflowCount() == 0);
+}
+
+// ---- parameter-table snapshots ---------------------------------------------------------------------------------
+namespace
+{
+juce::int64 staleCount(Rig& rig)
+{
+    auto s = rig.send(R"({"id":1,"cmd":"engine.status"})");
+    return static_cast<juce::int64>(s["counters"]["paramEventsStale"]);
+}
+void setNextSet(Rig& rig, int set)
+{
+    REQUIRE(rig.controller.withProcessor("T", [&](juce::AudioProcessor& p) {
+        static_cast<delta::TestSineProcessor&>(p).setNextParameterSet(set);
+    }));
+}
+} // namespace
+
+TEST_CASE("param events resolved against a replaced parameter table are dropped and counted", "[params][snapshot]")
+{
+    Rig rig;
+    REQUIRE(isOk(rig.load("T")));
+    std::vector<float> L, R;
+    renderOne(rig, L, R); // warm-up
+    CHECK(staleCount(rig) == 0);
+
+    // queued against the 4-parameter table, due in the future
+    REQUIRE(isOk(rig.send(scheduleParam("T", 1000, "gain", 0.9))));
+    setNextSet(rig, 1);
+    auto refreshed = rig.send(R"({"id":1,"cmd":"instrument.params.list","token":"T","refresh":true})");
+    REQUIRE(isOk(refreshed));
+    CHECK(static_cast<int>(refreshed["count"]) == 5);
+
+    rig.render(2048, L, R);
+    CHECK(staleCount(rig) == 1);
+    auto got = rig.send(R"({"id":1,"cmd":"instrument.params.get","token":"T","ids":["gain"]})");
+    CHECK(static_cast<double>(got["values"][0]["value"]) == Catch::Approx(0.5)); // the stale event never applied
+
+    // a new index resolves at once and applies; nothing more is dropped
+    REQUIRE(isOk(rig.send(scheduleParam("T", 3000, "tone", 0.8))));
+    REQUIRE(isOk(rig.send(scheduleParam("T", 3000, "gain", 0.25))));
+    rig.render(2048, L, R);
+    CHECK(staleCount(rig) == 1);
+    got = rig.send(R"({"id":1,"cmd":"instrument.params.get","token":"T","ids":["tone","gain"]})");
+    CHECK(static_cast<double>(got["values"][0]["value"]) == Catch::Approx(0.8));
+    CHECK(static_cast<double>(got["values"][1]["value"]) == Catch::Approx(0.25));
+}
+
+TEST_CASE("a plugin-initiated parameter-list rebuild is picked up immediately, not lazily", "[params][snapshot]")
+{
+    Rig rig;
+    REQUIRE(isOk(rig.load("T")));
+    std::vector<float> L, R;
+    renderOne(rig, L, R);
+
+    REQUIRE(isOk(rig.send(scheduleParam("T", 1000, "mute", 1.0))));
+    // the plugin rebuilds its own list (and announces it) behind the engine's back
+    REQUIRE(rig.controller.withProcessor("T", [&](juce::AudioProcessor& p) {
+        auto& sine = static_cast<delta::TestSineProcessor&>(p);
+        sine.setNextParameterSet(1);
+        sine.refreshParameterList();
+    }));
+    // no params.list / refresh call in between: the new id is already known
+    REQUIRE(isOk(rig.send(scheduleParam("T", 1500, "tone", 0.7))));
+    rig.render(2048, L, R);
+    CHECK(staleCount(rig) == 1); // only the event queued before the change
+    auto got = rig.send(R"({"id":1,"cmd":"instrument.params.get","token":"T","ids":["tone","mute"]})");
+    CHECK(static_cast<double>(got["values"][0]["value"]) == Catch::Approx(0.7));
+    CHECK(static_cast<double>(got["values"][1]["value"]) == Catch::Approx(0.0));
+}
+
+TEST_CASE("parameter-set changes while the audio thread renders and events are in flight", "[params][snapshot][realtime][asan]")
+{
+    Rig rig;
+    REQUIRE(isOk(rig.load("T")));
+    std::atomic<bool> stop { false };
+    std::thread audio([&] {
+        std::vector<float> l(128), r(128);
+        float* ch[2] = { l.data(), r.data() };
+        while (!stop.load())
+        {
+            rig.engine.process(ch, 2, 128);
+            std::this_thread::sleep_for(std::chrono::microseconds(50));
+        }
+    });
+
+    for (int round = 0; round < 150; ++round)
+    {
+        const auto now = static_cast<juce::int64>(rig.engine.position());
+        for (int k = 0; k < 8; ++k)
+        {
+            const char* id[] = { "gain", "detune", "octave", "mute" };
+            REQUIRE(isOk(rig.send(scheduleParam("T", now + k * 50, id[k % 4], (k % 10) / 10.0))));
+        }
+        setNextSet(rig, round % 2);
+        REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"instrument.params.list","token":"T","refresh":true})")));
+        if (round % 3 == 0) // plugin-initiated, too
+            rig.controller.withProcessor("T", [&](juce::AudioProcessor& p) { p.refreshParameterList(); });
+    }
+    stop.store(true);
+    audio.join();
+
+    std::vector<float> L, R;
+    rig.render(4096, L, R); // drains everything still queued
+    CHECK(staleCount(rig) > 0);
+    CHECK(isOk(rig.send(R"({"id":1,"cmd":"instrument.params.get","token":"T","ids":["gain"]})")));
+}
+
+TEST_CASE("the render path does not allocate when the parameter table is replaced", "[params][snapshot][realtime]")
+{
+    Rig rig;
+    REQUIRE(isOk(rig.load("T")));
+    std::vector<float> l(128), r(128);
+    float* ch[2] = { l.data(), r.data() };
+    for (int i = 0; i < 4; ++i) rig.engine.process(ch, 2, 128);
+    for (int k = 0; k < 50; ++k)
+        REQUIRE(isOk(rig.send(scheduleParam("T", 300 + k * 7, "gain", 0.3))));
+    setNextSet(rig, 1);
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"instrument.params.list","token":"T","refresh":true})")));
+    for (int k = 0; k < 50; ++k)
+        REQUIRE(isOk(rig.send(scheduleParam("T", 700 + k * 7, "tone", 0.3))));
+    {
+        ScopedAllocTracking guard;
+        for (int i = 0; i < 20; ++i)
+            rig.engine.process(ch, 2, 128);
+        CHECK(guard.count() == 0);
+    }
+    CHECK(staleCount(rig) == 50);
 }

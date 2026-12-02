@@ -9,6 +9,14 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
 
+# Optional AddressSanitizer build (all targets, JUCE included): cmake -B build-asan -DDELTA_ASAN=ON
+option(DELTA_ASAN "Build with AddressSanitizer" OFF)
+if(DELTA_ASAN)
+  add_compile_options(-fsanitize=address -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=address)
+  message(STATUS "AddressSanitizer enabled")
+endif()
+
 include(FetchContent)
 set(FETCHCONTENT_QUIET OFF)
 

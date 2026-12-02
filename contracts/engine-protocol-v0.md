@@ -83,7 +83,7 @@ Result:
 | `anchor` | `{host_ns, position, sample_rate, speed}` | see Time model |
 | `hostNowNs` | int | now, on the anchor clock |
 | `tokens` | string[] | loaded instrument tokens |
-| `counters` | object | `fifoOverflow`, `pendingOverflow`, `staleEvents`, `lateEvents`, `callbackOverruns` (cumulative; the last = audio callbacks that took longer than the buffer duration) |
+| `counters` | object | `fifoOverflow`, `pendingOverflow`, `staleEvents`, `paramEventsStale`, `lateEvents`, `callbackOverruns` (cumulative; the last = audio callbacks that took longer than the buffer duration) |
 
 ### `plugins.scan`
 
@@ -300,6 +300,13 @@ number for continuous parameters); `category` is `generic`, `inputGain`, `output
 With `refresh:true` the engine asks the plugin to re-read its parameter list (`AudioProcessor::refreshParameterList`)
 and rebuilds the id table: some plugins (UVI Workstation) change their parameter set when a preset / instrument is loaded.
 Runs on the message thread (`text` is produced by the plugin).
+
+Parameter tables are immutable snapshots with a generation, published to the audio thread by an atomic swap. A
+`param` event is resolved against the snapshot current when it is scheduled and carries its generation; if the table was
+replaced before the event is applied (refresh, or a plugin-reported parameter-info change, which is acted on at once),
+the event is dropped and counted in `counters.paramEventsStale`. During `refresh:true` the engine first retracts the
+snapshot from the audio thread and waits for it to leave its block, so parameter objects the plugin destroys are never
+touched. A plugin that rebuilds its list on its own can only be reacted to after the fact (best effort).
 
 #### `instrument.params.get`
 

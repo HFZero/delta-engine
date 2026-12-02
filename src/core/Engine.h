@@ -13,9 +13,12 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <vector>
 
 namespace delta
 {
+
+struct ParamTable;
 
 struct EngineConfig
 {
@@ -42,7 +45,8 @@ struct ScheduledEvent
     std::uint8_t channel = 0;   // 0..15
     std::uint8_t data1 = 0;     // note or controller
     std::uint16_t data2 = 0;    // velocity / cc value (0..127) or pitch bend (0..16383)
-    std::uint32_t param = 0;    // EventType::param: index into the processor's parameter list
+    std::uint32_t param = 0;    // EventType::param: index into the parameter-table snapshot it was resolved against
+    std::uint32_t paramGen = 0; // EventType::param: generation of that snapshot (dropped if no longer current)
     float value = 0.0f;         // EventType::param: normalised value 0..1
 };
 
@@ -69,8 +73,11 @@ public:
     /** Message thread: releases resources and hands the processor back (the Instrument becomes empty). */
     std::unique_ptr<juce::AudioProcessor> takeProcessor();
 
-    // Audio thread:
-    void renderBlock(int numSamples) noexcept;
+    /** Message thread. The snapshot currently published to the audio thread (never null). */
+    std::shared_ptr<const ParamTable> paramTableOwner() const { return paramOwner; }
+
+    // Audio thread. `staleParams` counts param events dropped because their snapshot generation is gone.
+    void renderBlock(int numSamples, std::atomic<std::uint64_t>& staleParams) noexcept;
     const juce::AudioBuffer<float>& output() const { return scratch; }
     int mainOutputChannels() const { return mainOuts; }
 
@@ -79,6 +86,7 @@ public:
     {
         int offset = 0;
         std::uint32_t index = 0;
+        std::uint32_t gen = 0;
         float value = 0.0f;
     };
 
@@ -88,7 +96,12 @@ public:
     int paramCount = 0;
 
 private:
+    friend class Engine;
     std::unique_ptr<juce::AudioProcessor> proc;
+    // Parameter-table snapshot: owner is touched on the message thread only; the audio thread reads `paramPtr`
+    // (once per block) and never takes ownership. Swapped by Engine::publishParamTable().
+    std::shared_ptr<const ParamTable> paramOwner;
+    std::atomic<const ParamTable*> paramPtr { nullptr };
     juce::MidiBuffer segmentMidi;            // per-sub-block MIDI (preallocated)
     juce::AudioBuffer<float> scratch;
     int mainOuts = 2;
@@ -130,6 +143,8 @@ public:
     std::uint64_t fifoOverflowCount() const { return fifoOverflow.load(); }
     std::uint64_t pendingOverflowCount() const { return pendingOverflow.load(); }
     std::uint64_t staleEventCount() const { return staleEvents.load(); }
+    /** Param events dropped because the parameter table they were resolved against was replaced. */
+    std::uint64_t paramEventsStaleCount() const { return staleParamEvents.load(); }
     std::uint64_t lateEventCount() const { return lateEvents.load(); }
     /** Audio callbacks whose processing took longer than the buffer duration (cumulative). */
     std::uint64_t callbackOverrunCount() const { return callbackOverruns.load(std::memory_order_relaxed); }
@@ -154,6 +169,9 @@ public:
     /** Unpublishes, waits until the audio thread cannot be using it, returns ownership. */
     std::unique_ptr<Instrument> detach(int slot);
     int attachedCount() const;
+    /** Publishes a parameter-table snapshot for `instrument` (atomic swap), then waits until the audio thread has
+        left any block that may still have used the previous snapshot, and only then releases it. */
+    void publishParamTable(Instrument& instrument, std::shared_ptr<const ParamTable> table);
 
 private:
     struct Pending
@@ -163,6 +181,8 @@ private:
         ScheduledEvent ev;
     };
 
+    /** Message thread: waits until an in-flight callback (if any) has finished. False on timeout (audio thread stuck). */
+    bool waitForBlockBoundary();
     void renderChunk(float* const* out, int numChannels, int offset, int n) noexcept;
     void drainFifo() noexcept;
     void pushPending(const ScheduledEvent& ev) noexcept;
@@ -203,7 +223,7 @@ private:
     int heapCount = 0;
     std::uint64_t nextSeq = 0;
 
-    std::atomic<std::uint64_t> fifoOverflow { 0 }, pendingOverflow { 0 }, staleEvents { 0 }, lateEvents { 0 }, callbackOverruns { 0 };
+    std::atomic<std::uint64_t> fifoOverflow { 0 }, pendingOverflow { 0 }, staleEvents { 0 }, staleParamEvents { 0 }, lateEvents { 0 }, callbackOverruns { 0 };
 };
 
 } // namespace delta

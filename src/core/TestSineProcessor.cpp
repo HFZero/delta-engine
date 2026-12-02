@@ -21,6 +21,27 @@ TestSineProcessor::TestSineProcessor()
     volume.fill(1.0f);
 }
 
+void TestSineProcessor::refreshParameterList()
+{
+    juce::AudioProcessorParameterGroup tree;
+    auto* g = new juce::AudioParameterFloat(juce::ParameterID { "gain", 1 }, "Gain", juce::NormalisableRange<float>(0.0f, 1.0f), 0.5f);
+    auto* d = new juce::AudioParameterFloat(juce::ParameterID { "detune", 1 }, "Detune", juce::NormalisableRange<float>(-100.0f, 100.0f), 0.0f,
+                                            juce::AudioParameterFloatAttributes().withLabel("cents"));
+    auto* o = new juce::AudioParameterChoice(juce::ParameterID { "octave", 1 }, "Octave", juce::StringArray { "Normal", "Up 1", "Up 2" }, 0);
+    auto* m = new juce::AudioParameterBool(juce::ParameterID { "mute", 1 }, "Mute", false);
+    tree.addChild(std::unique_ptr<juce::AudioProcessorParameter>(g), std::unique_ptr<juce::AudioProcessorParameter>(d),
+                  std::unique_ptr<juce::AudioProcessorParameter>(o), std::unique_ptr<juce::AudioProcessorParameter>(m));
+    if (nextSet.load() == 1)
+        tree.addChild(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID { "tone", 1 }, "Tone",
+                                                                  juce::NormalisableRange<float>(0.0f, 1.0f), 0.5f));
+    {
+        std::lock_guard<std::mutex> lock(parameterLock); // held only for the swap, never while notifying
+        gain = g; detune = d; octave = o; mute = m;
+        setParameterTree(std::move(tree)); // destroys the previous parameter objects
+    }
+    updateHostDisplay(ChangeDetails().withParameterInfoChanged(true));
+}
+
 void TestSineProcessor::prepareToPlay(double sampleRate, int)
 {
     sr = sampleRate;
@@ -74,8 +95,13 @@ void TestSineProcessor::renderRange(juce::AudioBuffer<float>& buffer, int start,
 {
     if (start >= end)
         return;
-    const float g = mute->get() ? 0.0f : gain->get();
-    const double pitchScale = std::pow(2.0, detune->get() / 1200.0) * static_cast<double>(1 << octave->getIndex());
+    float g;
+    double pitchScale;
+    {
+        std::lock_guard<std::mutex> lock(parameterLock); // never contended outside the refresh test
+        g = mute->get() ? 0.0f : gain->get();
+        pitchScale = std::pow(2.0, detune->get() / 1200.0) * static_cast<double>(1 << octave->getIndex());
+    }
     auto* left = buffer.getWritePointer(0);
     auto* right = buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : nullptr;
 
