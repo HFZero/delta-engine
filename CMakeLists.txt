@@ -45,6 +45,7 @@ target_compile_definitions(delta_juce_config INTERFACE
 add_library(delta_engine_core STATIC
   src/core/Protocol.cpp
   src/core/Engine.cpp
+  src/core/Params.cpp
   src/core/TestSineProcessor.cpp
   src/core/PluginLoader.cpp
   src/core/PluginScanService.cpp
@@ -121,7 +122,8 @@ add_executable(delta-engine-tests
   tests/StateTests.cpp
   tests/ServerTests.cpp
   tests/ScanTests.cpp
-  tests/TemplateTests.cpp)
+  tests/TemplateTests.cpp
+  tests/ParamTests.cpp)
 add_dependencies(delta-engine-tests delta-engine-scan)
 target_compile_definitions(delta-engine-tests PRIVATE DELTA_TEST_SCANNER="$<TARGET_FILE:delta-engine-scan>"
   DELTA_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")

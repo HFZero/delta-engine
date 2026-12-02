@@ -38,7 +38,8 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
             else if (item == var("instruments")) mask |= topic::instruments;
             else if (item == var("template")) mask |= topic::templates;
             else if (item == var("windows")) mask |= topic::windows;
-            else pr::fail(pr::err::invalidField, "unknown topic (known: \"played\", \"instruments\", \"template\", \"windows\")");
+            else if (item == var("params")) mask |= topic::params;
+            else pr::fail(pr::err::invalidField, "unknown topic (known: \"played\", \"instruments\", \"template\", \"windows\", \"params\")");
         }
         unsigned result = 0;
         if (cmd == "engine.subscribe")
@@ -179,6 +180,18 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
 
     if (cmd == "instrument.hide")
         return controller.hide(pr::requireToken(p));
+
+    if (cmd == "instrument.params.list")
+        return controller.paramsList(pr::requireToken(p), pr::optBool(p, "refresh").value_or(false));
+
+    if (cmd == "instrument.params.get")
+        return controller.paramsGet(pr::requireToken(p), p["ids"]);
+
+    if (cmd == "instrument.params.set")
+        return controller.paramsSet(pr::requireToken(p), p["values"]);
+
+    if (cmd == "instrument.params.fromText")
+        return controller.paramsFromText(pr::requireToken(p), p["items"]);
 
     if (cmd == "instrument.state.save")
         return controller.saveState(pr::requireToken(p));

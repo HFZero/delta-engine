@@ -245,8 +245,9 @@ placement in the file is applied to the token. `allowInProcessDescribe` (default
 - `at`: int64 engine sample position ≥ 0, or `"now"` (= the engine position when the command is processed;
   never reported late).
 - `type`: `noteOn` (`note` 0-127, `velocity` 0-127, default 100), `noteOff` (`note`, `velocity` default 0),
-  `cc` (`controller` 0-127, `value` 0-127), `pitchBend` (`value` 0-16383, 8192 = centre).
-- `channel` 1-16.
+  `cc` (`controller` 0-127, `value` 0-127), `pitchBend` (`value` 0-16383, 8192 = centre),
+  `param` (`id` = parameter id as in `instrument.params.list`, `value` 0..1 normalised; no `channel`), see below.
+- `channel` 1-16 (required for every type except `param`).
 - Validation is all-or-nothing: if any event is invalid nothing is queued and the error names `events[i]`.
 - The event is placed at sample offset `at - blockStart` inside the block it falls into. Events with the same
   `at` are applied in arrival order. Events with `at` already in the past are **still played**, at the start of the
@@ -257,6 +258,70 @@ placement in the file is applied to the token. `allowInProcessDescribe` (default
   audio thread's pending (not-yet-due) buffer has a fixed capacity of 8192; when it overflows, new events are dropped
   and counted in `counters.pendingOverflow` (visible in `engine.status`, not in the reply, since the drop happens later on the audio thread).
 
+#### `param` events: sample-accurate parameter changes
+
+`{"at": 130000, "type":"param", "id":"cutoff", "value":0.25}` sets the plugin parameter `id` to the normalised value
+at engine sample `at`. Lists may be dense (hundreds per second per parameter).
+
+- **Granularity: exact sample.** The audio thread splits the processing chunk at the offsets of the `param` events in
+  it: the plugin's `processBlock` is called once per sub-block, the parameter is set (`AudioProcessorParameter::setValue`)
+  immediately before the sub-block that starts at its sample, and MIDI events are re-based into the sub-blocks they
+  fall in. A `param` and a MIDI event at the same sample: the parameter is set first, so a note at `at` already
+  sees the new value. Plugins that only read parameters per block (most do) still see a step at the sub-block start.
+- **Bound:** at most 32 sub-blocks per chunk. If a chunk holds more distinct `param` offsets, the remaining `param`
+  events of that chunk are applied together at the start of the 32nd sub-block (earlier than scheduled, by less than one chunk).
+  A chunk is at most the engine block size (the device buffer size).
+- Late events (`at` in the past) apply at the start of the next block, like all events (`lateBySamples`).
+- Everything is preallocated: scheduling, the pending buffer (shared with MIDI events, capacity 8192), the per-instrument
+  list (1024 events per chunk, shared with the MIDI bound) and sub-block rendering do not allocate on the audio thread.
+- `param` events do not appear in the `played` stream. An unknown `id` is `invalid_field` (`events[i]: ...`) and nothing is queued.
+- The parameter is addressed internally by its index at scheduling time; after a parameter-set change
+  (`paramsChanged`) re-list before scheduling again.
+
+### Parameters (`instrument.params.*`)
+
+Every parameter the plugin exposes through the host interface (VST3 `IEditController` parameters, AU parameters).
+`id` is the VST3 parameter id / AU parameter id as a string (the index as a string if the plugin provides none); it is
+stable across sessions for a given plugin, the index is not.
+
+#### `instrument.params.list`
+
+`{"cmd":"instrument.params.list","token":"T","refresh":false}` →
+
+```json
+{"token":"T","count":4,"params":[
+ {"index":0,"id":"gain","name":"Gain","label":"","defaultValue":0.5,"value":0.5,"text":"0.50","numSteps":2147483647,
+  "isDiscrete":false,"isBoolean":false,"automatable":true,"category":"generic"}]}
+```
+
+`label` is the unit; `text` is the current value as the plugin displays it; `numSteps` is JUCE's `getNumSteps()` (a huge
+number for continuous parameters); `category` is `generic`, `inputGain`, `outputGain`, `inputMeter`, `outputMeter`,
+`compressorLimiterGainReductionMeter`, `expanderGateGainReductionMeter`, `analysisMeter` or `otherMeter`.
+With `refresh:true` the engine asks the plugin to re-read its parameter list (`AudioProcessor::refreshParameterList`)
+and rebuilds the id table: some plugins (UVI Workstation) change their parameter set when a preset / instrument is loaded.
+Runs on the message thread (`text` is produced by the plugin).
+
+#### `instrument.params.get`
+
+`{"cmd":"instrument.params.get","token":"T","ids":["gain","mute"]}` → `{"token","values":[{"id","value","text"}]}`.
+Reads the plugin's current value (up to 4096 ids; unknown id: `invalid_field`). A value just sent with `params.set`
+is visible after the audio thread has applied it (start of the next block).
+
+#### `instrument.params.set`
+
+`{"cmd":"instrument.params.set","token":"T","values":[{"id":"gain","value":0.8},{"id":"octave","text":"Up 1"}]}` →
+`{"token","accepted":N,"at":<engine position>}` (plus `"error":"queue_full"` if only a prefix fitted; nothing fitted: `queue_full` error reply).
+Validation is all-or-nothing (`values[i]: ...`). An entry has `value` (0..1) or `text` (converted with the plugin's
+`getValueForText`, clamped to 0..1). The values do **not** touch the plugin from the socket thread: they travel through the
+same lock-free FIFO as `events.schedule`, as `param` events at `"now"`, and are applied on the audio thread at the start of
+the next block, in order with notes scheduled before them. Setting from the engine does not produce a `param` stream event.
+
+#### `instrument.params.fromText`
+
+`{"cmd":"instrument.params.fromText","token":"T","items":[{"id":"detune","text":"25 cents"}]}` →
+`{"token","values":[{"id","value":0.625,"text":"25.0 cents"}]}`. Conversion only, nothing is changed. `text` in the reply is the
+plugin's own rendering of the converted value.
+
 ### `engine.subscribe`, `engine.unsubscribe`
 
 ```json
@@ -264,7 +329,7 @@ placement in the file is applied to the token. `allowInProcessDescribe` (default
 → {"id":1,"ok":true,"topics":["played","instruments"]}
 ```
 
-Topics: `played`, `instruments`, `template`, `windows`. Replies carry the connection's resulting topic list (`engine.unsubscribe` takes the
+Topics: `played`, `instruments`, `template`, `windows`, `params`. Replies carry the connection's resulting topic list (`engine.unsubscribe` takes the
 same `topics` array and removes them). Subscriptions belong to the socket connection; closing it ends them.
 An unknown topic is `invalid_field`.
 
@@ -287,6 +352,16 @@ After subscribing, the connection also receives **unsolicited event lines**: obj
 Implementation note: the audio thread writes compact records into a preallocated lock-free SPSC FIFO (only while at
 least one connection subscribes to `played`) and never allocates or blocks; a separate hub thread formats and writes the lines.
 
+- `{"event":"param","token":"V_Fl","id":"1234","value":0.37,"source":"plugin"}`
+  Topic `params`. A parameter changed from the plugin's own side (the user turned a knob in its window, or the plugin
+  moved it): `AudioProcessorParameter::Listener` callbacks feed a preallocated table; every 20 ms the engine sends one line
+  per changed id with its latest value, so at most 50 lines per second per id (intermediate values are coalesced).
+  `source` is `"plugin"`; `"host"` is reserved (changes made through `instrument.params.set` / `param` events are not echoed,
+  the sender knows them). No line is sent for ids unknown to the id table (after `paramsChanged`, re-list).
+- `{"event":"paramsChanged","token":"V_Fl"}`
+  Topic `params`. The plugin reported a parameter-info change (`AudioProcessorListener::audioProcessorChanged` with
+  `parameterInfoChanged`: parameter set, names or ranges changed, e.g. after loading a preset). Re-run
+  `instrument.params.list` (the id table is rebuilt on the next `instrument.params.*` / `events.schedule` call).
 - `{"event":"template","jobId":"tpl-1","state":"running","done":1,"total":3,"current":"SM_Vc_Solo","failed":[{"token":"X","reason":"..."}]}`
   Topic `template`. One line when a template job starts (`done` 0, `current` = first token) and after every instrument
   (`done` counts instruments finished, loaded / skipped / failed alike; `current` is the next token, `null` at the end);

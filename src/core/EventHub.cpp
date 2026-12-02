@@ -87,6 +87,7 @@ juce::var EventHub::topicNames(unsigned mask)
     if (mask & topic::instruments) out.add("instruments");
     if (mask & topic::templates) out.add("template");
     if (mask & topic::windows) out.add("windows");
+    if (mask & topic::params) out.add("params");
     return juce::var(out);
 }
 

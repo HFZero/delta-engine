@@ -61,7 +61,11 @@ private:
     void startVoice(int channel, int note, float velocity);
     void renderRange(juce::AudioBuffer<float>&, int start, int end);
 
+    // Parameters (ids "gain", "detune", "octave", "mute"): continuous, continuous with a unit, discrete (3 choices), boolean.
     juce::AudioParameterFloat* gain = nullptr;
+    juce::AudioParameterFloat* detune = nullptr; // cents, -100..100
+    juce::AudioParameterChoice* octave = nullptr; // "Normal", "Up 1", "Up 2"
+    juce::AudioParameterBool* mute = nullptr;
     std::array<Voice, numVoices> voices;
     std::array<float, 16> pitchBend {}; // semitones, per channel
     std::array<float, 16> volume {};    // CC7, 0..1, per channel

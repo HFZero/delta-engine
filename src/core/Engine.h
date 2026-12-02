@@ -25,9 +25,12 @@ struct EngineConfig
     static constexpr int pendingCapacity = 8192;       // scheduled, not yet due (audio thread heap)
     static constexpr int maxEventsPerBlockPerInstrument = 1024;
     static constexpr int midiReserveBytes = 16 * 1024; // >= 1024 events * 9 bytes
+    /** A processing chunk is split at parameter-event sample offsets into at most this many sub-blocks;
+        parameter events beyond that are applied together at the last split point (see docs, "param" events). */
+    static constexpr int maxSubBlocks = 32;
 };
 
-enum class EventType : std::uint8_t { noteOn, noteOff, cc, pitchBend };
+enum class EventType : std::uint8_t { noteOn, noteOff, cc, pitchBend, param };
 
 /** One scheduled MIDI-ish event. `at` is an absolute engine sample position. */
 struct ScheduledEvent
@@ -39,6 +42,8 @@ struct ScheduledEvent
     std::uint8_t channel = 0;   // 0..15
     std::uint8_t data1 = 0;     // note or controller
     std::uint16_t data2 = 0;    // velocity / cc value (0..127) or pitch bend (0..16383)
+    std::uint32_t param = 0;    // EventType::param: index into the processor's parameter list
+    float value = 0.0f;         // EventType::param: normalised value 0..1
 };
 
 /** What the audio thread actually delivered to an instrument. Compact POD, travels in a lock-free FIFO. */
@@ -69,11 +74,22 @@ public:
     const juce::AudioBuffer<float>& output() const { return scratch; }
     int mainOutputChannels() const { return mainOuts; }
 
+    /** A parameter change due inside the current chunk (offset in samples from the chunk start). */
+    struct ParamEvent
+    {
+        int offset = 0;
+        std::uint32_t index = 0;
+        float value = 0.0f;
+    };
+
     juce::MidiBuffer midi;
-    int midiCount = 0;
+    int midiCount = 0;                       // midi + param events routed this chunk (bounded)
+    std::unique_ptr<ParamEvent[]> paramEvents; // preallocated, maxEventsPerBlockPerInstrument entries
+    int paramCount = 0;
 
 private:
     std::unique_ptr<juce::AudioProcessor> proc;
+    juce::MidiBuffer segmentMidi;            // per-sub-block MIDI (preallocated)
     juce::AudioBuffer<float> scratch;
     int mainOuts = 2;
 };

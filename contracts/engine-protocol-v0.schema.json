@@ -54,16 +54,17 @@
     },
     "event": {
       "type": "object",
-      "required": ["at", "type", "channel"],
+      "required": ["at", "type"],
       "properties": {
         "at": { "oneOf": [ { "type": "integer", "minimum": 0 }, { "const": "now" } ] },
         "channel": { "type": "integer", "minimum": 1, "maximum": 16 }
       },
       "oneOf": [
-        { "properties": { "type": { "const": "noteOn" }, "note": { "type": "integer", "minimum": 0, "maximum": 127 }, "velocity": { "type": "integer", "minimum": 0, "maximum": 127 } }, "required": ["note"] },
-        { "properties": { "type": { "const": "noteOff" }, "note": { "type": "integer", "minimum": 0, "maximum": 127 }, "velocity": { "type": "integer", "minimum": 0, "maximum": 127 } }, "required": ["note"] },
-        { "properties": { "type": { "const": "cc" }, "controller": { "type": "integer", "minimum": 0, "maximum": 127 }, "value": { "type": "integer", "minimum": 0, "maximum": 127 } }, "required": ["controller", "value"] },
-        { "properties": { "type": { "const": "pitchBend" }, "value": { "type": "integer", "minimum": 0, "maximum": 16383 } }, "required": ["value"] }
+        { "properties": { "type": { "const": "param" }, "id": { "type": "string" }, "value": { "type": "number", "minimum": 0, "maximum": 1 } }, "required": ["id", "value"] },
+        { "required": ["channel"], "properties": { "type": { "const": "noteOn" }, "note": { "type": "integer", "minimum": 0, "maximum": 127 }, "velocity": { "type": "integer", "minimum": 0, "maximum": 127 } }, "required": ["note"] },
+        { "required": ["channel"], "properties": { "type": { "const": "noteOff" }, "note": { "type": "integer", "minimum": 0, "maximum": 127 }, "velocity": { "type": "integer", "minimum": 0, "maximum": 127 } }, "required": ["note"] },
+        { "required": ["channel"], "properties": { "type": { "const": "cc" }, "controller": { "type": "integer", "minimum": 0, "maximum": 127 }, "value": { "type": "integer", "minimum": 0, "maximum": 127 } }, "required": ["controller", "value"] },
+        { "required": ["channel"], "properties": { "type": { "const": "pitchBend" }, "value": { "type": "integer", "minimum": 0, "maximum": 16383 } }, "required": ["value"] }
       ]
     },
     "request": {
@@ -74,7 +75,7 @@
         { "properties": { "cmd": { "const": "engine.status" } } },
         { "properties": { "cmd": { "const": "engine.shutdown" } } },
         { "properties": { "cmd": { "const": "instrument.list" } } },
-        { "properties": { "cmd": { "enum": ["engine.subscribe", "engine.unsubscribe"] }, "topics": { "type": "array", "items": { "enum": ["played", "instruments", "template", "windows"] } } }, "required": ["topics"] },
+        { "properties": { "cmd": { "enum": ["engine.subscribe", "engine.unsubscribe"] }, "topics": { "type": "array", "items": { "enum": ["played", "instruments", "template", "windows", "params"] } } }, "required": ["topics"] },
         { "properties": { "cmd": { "const": "plugins.scan" }, "formats": { "type": "array", "items": { "enum": ["VST3", "AudioUnit", "AU"] } }, "paths": { "type": "array", "items": { "type": "string" } }, "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 3600000 }, "rescanBlocked": { "type": "boolean" }, "pauseMs": { "type": "integer", "minimum": 0, "maximum": 60000 }, "scanPriority": { "enum": ["background", "normal"] }, "timeoutOverrides": { "$ref": "#/$defs/timeoutOverrides" }, "wait": { "type": "boolean" }, "waitTimeoutMs": { "type": "integer", "minimum": 100, "maximum": 86400000 } } },
         { "properties": { "cmd": { "const": "plugins.scan.status" }, "scanId": { "type": "string" } }, "required": ["scanId"] },
         { "properties": { "cmd": { "const": "plugins.describe" }, "format": { "enum": ["VST3", "AudioUnit", "AU", "internal"] }, "fileOrIdentifier": { "type": "string", "minLength": 1 }, "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 3600000 }, "timeoutOverrides": { "$ref": "#/$defs/timeoutOverrides" }, "rescanBlocked": { "type": "boolean" } }, "required": ["format", "fileOrIdentifier"] },
@@ -86,6 +87,10 @@
         { "properties": { "cmd": { "const": "template.load" }, "name": { "$ref": "#/$defs/templateName" } }, "required": ["name"] },
         { "properties": { "cmd": { "const": "template.status" }, "jobId": { "type": "string" } }, "required": ["jobId"] },
         { "properties": { "cmd": { "const": "template.list" } } },
+        { "properties": { "cmd": { "const": "instrument.params.list" }, "token": { "$ref": "#/$defs/token" }, "refresh": { "type": "boolean" } }, "required": ["token"] },
+        { "properties": { "cmd": { "const": "instrument.params.get" }, "token": { "$ref": "#/$defs/token" }, "ids": { "type": "array", "maxItems": 4096, "items": { "type": "string" } } }, "required": ["token", "ids"] },
+        { "properties": { "cmd": { "const": "instrument.params.set" }, "token": { "$ref": "#/$defs/token" }, "values": { "type": "array", "maxItems": 4096, "items": { "type": "object", "required": ["id"], "properties": { "id": { "type": "string" }, "value": { "type": "number", "minimum": 0, "maximum": 1 }, "text": { "type": "string" } }, "anyOf": [ { "required": ["value"] }, { "required": ["text"] } ] } } }, "required": ["token", "values"] },
+        { "properties": { "cmd": { "const": "instrument.params.fromText" }, "token": { "$ref": "#/$defs/token" }, "items": { "type": "array", "maxItems": 4096, "items": { "type": "object", "required": ["id", "text"], "properties": { "id": { "type": "string" }, "text": { "type": "string" } } } } }, "required": ["token", "items"] },
         { "properties": { "cmd": { "const": "events.schedule" }, "token": { "$ref": "#/$defs/token" }, "events": { "type": "array", "maxItems": 4096, "items": { "$ref": "#/$defs/event" } } }, "required": ["token", "events"] }
       ]
     },
@@ -108,6 +113,20 @@
             "value": { "type": "integer", "minimum": 0, "maximum": 16383 }
           },
           "required": ["event", "token", "at", "type", "channel"]
+        },
+        {
+          "properties": {
+            "event": { "const": "param" },
+            "token": { "$ref": "#/$defs/token" },
+            "id": { "type": "string" },
+            "value": { "type": "number", "minimum": 0, "maximum": 1 },
+            "source": { "enum": ["host", "plugin"] }
+          },
+          "required": ["event", "token", "id", "value", "source"]
+        },
+        {
+          "properties": { "event": { "const": "paramsChanged" }, "token": { "$ref": "#/$defs/token" } },
+          "required": ["event", "token"]
         },
         {
           "properties": {

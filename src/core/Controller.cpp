@@ -1,6 +1,7 @@
 #include "Controller.h"
 #include <exception>
 #include "TestSineProcessor.h"
+#include <chrono>
 #include <limits>
 
 namespace delta
@@ -15,6 +16,17 @@ Controller::Controller(Engine& e, StateStore& s, PluginLoader& l, PluginScanServ
     : engine(e), store(s), loader(l), scanner(sc), runner(std::move(r)), windows(w)
 {
     scanner.setOverrunProbe([this] { return engine.callbackOverrunCount(); });
+    paramThread = std::thread([this] {
+        std::unique_lock<std::mutex> lock(paramWakeMutex);
+        while (!paramStop)
+        {
+            if (paramWake.wait_for(lock, std::chrono::milliseconds(20), [this] { return paramStop; }))
+                break;
+            lock.unlock();
+            flushParamEvents(); // <= 50 Hz per parameter
+            lock.lock();
+        }
+    });
     if (windows != nullptr)
         windows->setListener([this](const WindowEvent& ev) {
             if (hub != nullptr)
@@ -35,6 +47,12 @@ void addGeometry(var& obj, const WindowGeometry& g)
 
 Controller::~Controller()
 {
+    {
+        std::lock_guard<std::mutex> lock(paramWakeMutex);
+        paramStop = true;
+    }
+    paramWake.notify_all();
+    paramThread.join();
     if (windows != nullptr)
         windows->setListener({});
 }
@@ -304,6 +322,11 @@ var Controller::doLoad(const String& token, PluginRef plugin, const juce::Plugin
         e.loadedAt = StateStore::nowIso(false);
         entries[token] = e;
     }
+    {
+        auto watcher = std::make_shared<ParamWatcher>(attached.instrument->processor());
+        std::lock_guard<std::mutex> lock(watchMutex);
+        watchers[token] = std::move(watcher);
+    }
 
     if (hub != nullptr)
         hub->instrumentsChanged();
@@ -343,6 +366,18 @@ var Controller::unload(const String& token)
         }
         if (windows != nullptr)
             windows->hide(token); // editor must die before the processor
+        {
+            std::shared_ptr<ParamWatcher> watcher; // listeners come off while the processor is still alive
+            {
+                std::lock_guard<std::mutex> lock(watchMutex);
+                auto it = watchers.find(token);
+                if (it != watchers.end())
+                {
+                    watcher = std::move(it->second);
+                    watchers.erase(it);
+                }
+            }
+        }
         auto instrument = engine.detach(e.slot); // waits (here, not in the callback) for the audio thread
         instrument.reset();                      // released on the message thread
         if (hub != nullptr)
@@ -537,6 +572,19 @@ var Controller::restoreState(const String& token, bool allowInProcessDescribe, c
 }
 
 // ---- events ------------------------------------------------------------------------------------
+static float requireUnitValue(const var& obj)
+{
+    if (!pr::has(obj, "value"))
+        pr::fail(pr::err::missingField, "missing field 'value'");
+    const var v = obj["value"];
+    if (!(v.isDouble() || v.isInt() || v.isInt64()))
+        pr::fail(pr::err::invalidField, "'value' must be a number in [0, 1]");
+    const double d = v;
+    if (!(d >= 0.0 && d <= 1.0))
+        pr::fail(pr::err::invalidField, "'value' must be a number in [0, 1]");
+    return static_cast<float>(d);
+}
+
 var Controller::scheduleEvents(const String& token, const var& events)
 {
     if (!events.isArray())
@@ -548,6 +596,7 @@ var Controller::scheduleEvents(const String& token, const var& events)
     const auto entry = requireEntry(token);
     const std::int64_t now = engine.position();
 
+    std::shared_ptr<const ParamTable> table; // fetched on the first "param" event
     std::vector<ScheduledEvent> parsed;
     std::vector<std::int64_t> late;
     parsed.reserve(static_cast<size_t>(arr->size()));
@@ -576,9 +625,9 @@ var Controller::scheduleEvents(const String& token, const var& events)
             else
                 se.at = pr::requireInt(ev, "at", 0, std::numeric_limits<juce::int64>::max() / 2);
 
-            se.channel = static_cast<std::uint8_t>(pr::requireInt(ev, "channel", 1, 16) - 1);
-
             const auto type = pr::requireString(ev, "type");
+            if (type != "param")
+                se.channel = static_cast<std::uint8_t>(pr::requireInt(ev, "channel", 1, 16) - 1);
             if (type == "noteOn")
             {
                 se.type = EventType::noteOn;
@@ -602,8 +651,20 @@ var Controller::scheduleEvents(const String& token, const var& events)
                 se.type = EventType::pitchBend;
                 se.data2 = static_cast<std::uint16_t>(pr::requireInt(ev, "value", 0, 16383));
             }
+            else if (type == "param")
+            {
+                se.type = EventType::param;
+                if (table == nullptr)
+                    table = onMain([&] { return requireWatcher(token)->table(); });
+                const auto id = pr::requireString(ev, "id");
+                const int index = table->find(id);
+                if (index < 0)
+                    pr::fail(pr::err::invalidField, "unknown parameter id '" + id + "'");
+                se.param = static_cast<std::uint32_t>(index);
+                se.value = requireUnitValue(ev);
+            }
             else
-                pr::fail(pr::err::invalidField, "'type' must be noteOn, noteOff, cc or pitchBend");
+                pr::fail(pr::err::invalidField, "'type' must be noteOn, noteOff, cc, pitchBend or param");
 
             parsed.push_back(se);
             late.push_back(se.at < now ? now - se.at : 0);
@@ -638,6 +699,189 @@ var Controller::scheduleEvents(const String& token, const var& events)
         results.add(var(o));
     }
     return pr::makeObject({ { "accepted", accepted }, { "results", var(results) } });
+}
+
+// ---- deep parameters ------------------------------------------------------------------------------
+std::shared_ptr<ParamWatcher> Controller::requireWatcher(const String& token) const
+{
+    std::lock_guard<std::mutex> lock(watchMutex);
+    auto it = watchers.find(token);
+    if (it == watchers.end())
+        pr::fail(pr::err::notLoaded, "no instrument loaded for token '" + token + "'");
+    return it->second;
+}
+
+var Controller::paramsList(const String& token, bool refresh)
+{
+    (void) requireEntry(token);
+    return onMain([&] {
+        auto watcher = requireWatcher(token);
+        auto& proc = watcher->processor();
+        if (refresh)
+            proc.refreshParameterList();
+        const auto table = watcher->table(refresh);
+        juce::Array<var> list;
+        for (int i = 0; i < static_cast<int>(table->ids.size()); ++i)
+            list.add(describeParameter(proc, *table, i));
+        return pr::makeObject({ { "token", token }, { "count", list.size() }, { "params", var(list) } });
+    });
+}
+
+static const juce::Array<var>& requireArray(const var& v, const char* field, int maxItems = 4096)
+{
+    if (v.isVoid())
+        pr::fail(pr::err::missingField, String("missing field '") + field + "'");
+    if (!v.isArray())
+        pr::fail(pr::err::invalidField, String("'") + field + "' must be an array");
+    if (v.getArray()->size() > maxItems)
+        pr::fail(pr::err::invalidField, String("at most ") + String(maxItems) + " entries in '" + field + "'");
+    return *v.getArray();
+}
+
+var Controller::paramsGet(const String& token, const var& ids)
+{
+    const auto& wanted = requireArray(ids, "ids");
+    (void) requireEntry(token);
+    return onMain([&] {
+        auto watcher = requireWatcher(token);
+        auto& proc = watcher->processor();
+        const auto table = watcher->table();
+        juce::Array<var> out;
+        for (auto& item : wanted)
+        {
+            if (!item.isString())
+                pr::fail(pr::err::invalidField, "'ids' entries must be strings");
+            const int index = table->find(item.toString());
+            if (index < 0)
+                pr::fail(pr::err::invalidField, "unknown parameter id '" + item.toString() + "'");
+            auto* p = proc.getParameters()[index];
+            const float v = p->getValue();
+            out.add(pr::makeObject({ { "id", item.toString() }, { "value", static_cast<double>(v) }, { "text", p->getText(v, 128) } }));
+        }
+        return pr::makeObject({ { "token", token }, { "values", var(out) } });
+    });
+}
+
+var Controller::paramsSet(const String& token, const var& values)
+{
+    const auto& items = requireArray(values, "values");
+    const auto entry = requireEntry(token);
+    const auto now = engine.position();
+    std::vector<ScheduledEvent> parsed;
+    onMain([&] {
+        auto watcher = requireWatcher(token);
+        auto& proc = watcher->processor();
+        const auto table = watcher->table();
+        int i = 0;
+        for (auto& item : items)
+        {
+            try
+            {
+                if (!item.isObject())
+                    pr::fail(pr::err::invalidField, "entry must be an object");
+                const auto id = pr::requireString(item, "id");
+                const int index = table->find(id);
+                if (index < 0)
+                    pr::fail(pr::err::invalidField, "unknown parameter id '" + id + "'");
+                ScheduledEvent se;
+                se.slot = static_cast<std::uint8_t>(entry.slot);
+                se.gen = entry.gen;
+                se.at = now;
+                se.type = EventType::param;
+                se.param = static_cast<std::uint32_t>(index);
+                if (pr::has(item, "text") && !pr::has(item, "value"))
+                {
+                    const float v = proc.getParameters()[index]->getValueForText(pr::requireString(item, "text"));
+                    se.value = juce::jlimit(0.0f, 1.0f, v);
+                }
+                else
+                    se.value = requireUnitValue(item);
+                parsed.push_back(se);
+            }
+            catch (pr::ProtocolError& e)
+            {
+                e.error.message = "values[" + String(i) + "]: " + e.error.message;
+                throw;
+            }
+            ++i;
+        }
+        return 0;
+    });
+
+    const int accepted = engine.pushEvents(parsed.data(), static_cast<int>(parsed.size()));
+    if (accepted == 0 && !parsed.empty())
+        pr::fail(pr::err::queueFull, "event queue is full; nothing was accepted");
+    auto reply = pr::makeObject({ { "token", token }, { "accepted", accepted }, { "at", static_cast<juce::int64>(now) } });
+    if (accepted < static_cast<int>(parsed.size()))
+        reply.getDynamicObject()->setProperty("error", pr::err::queueFull);
+    return reply;
+}
+
+var Controller::paramsFromText(const String& token, const var& items)
+{
+    const auto& wanted = requireArray(items, "items");
+    (void) requireEntry(token);
+    return onMain([&] {
+        auto watcher = requireWatcher(token);
+        auto& proc = watcher->processor();
+        const auto table = watcher->table();
+        juce::Array<var> out;
+        for (auto& item : wanted)
+        {
+            if (!item.isObject())
+                pr::fail(pr::err::invalidField, "'items' entries must be objects");
+            const auto id = pr::requireString(item, "id");
+            const int index = table->find(id);
+            if (index < 0)
+                pr::fail(pr::err::invalidField, "unknown parameter id '" + id + "'");
+            auto* p = proc.getParameters()[index];
+            const float v = juce::jlimit(0.0f, 1.0f, p->getValueForText(pr::requireString(item, "text")));
+            out.add(pr::makeObject({ { "id", id }, { "value", static_cast<double>(v) }, { "text", p->getText(v, 128) } }));
+        }
+        return pr::makeObject({ { "token", token }, { "values", var(out) } });
+    });
+}
+
+void Controller::flushParamEvents()
+{
+    struct Item
+    {
+        String token;
+        std::shared_ptr<const ParamTable> table;
+        std::vector<ParamWatcher::Change> changes;
+        bool infoChanged = false;
+    };
+    std::vector<Item> items;
+    {
+        std::lock_guard<std::mutex> lock(watchMutex);
+        for (auto& [token, w] : watchers)
+        {
+            Item it;
+            it.token = token;
+            it.infoChanged = w->collect(it.changes);
+            if (it.infoChanged || !it.changes.empty())
+            {
+                it.table = w->currentTable();
+                items.push_back(std::move(it));
+            }
+        }
+    }
+    if (hub == nullptr)
+        return;
+    for (auto& it : items)
+    {
+        if (it.infoChanged)
+            hub->publish(topic::params, pr::toLine(pr::makeObject({ { "event", "paramsChanged" }, { "token", it.token } })).toStdString());
+        for (auto& c : it.changes)
+        {
+            if (c.index < 0 || c.index >= static_cast<int>(it.table->ids.size()))
+                continue; // not in the table we know: the client re-lists after "paramsChanged"
+            hub->publish(topic::params, pr::toLine(pr::makeObject({ { "event", "param" }, { "token", it.token },
+                                                                    { "id", it.table->ids[static_cast<size_t>(c.index)] },
+                                                                    { "value", static_cast<double>(c.value) },
+                                                                    { "source", "plugin" } })).toStdString());
+        }
+    }
 }
 
 } // namespace delta

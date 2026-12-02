@@ -4,13 +4,16 @@
 #include "EventHub.h"
 #include "PluginLoader.h"
 #include "PluginScanService.h"
+#include "Params.h"
 #include "Protocol.h"
 #include "StateStore.h"
 #include "WindowTypes.h"
+#include <condition_variable>
 #include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
+#include <thread>
 
 namespace delta
 {
@@ -81,6 +84,17 @@ public:
     std::optional<PluginRef> loadedPlugin(const juce::String& token) const;
     juce::var scheduleEvents(const juce::String& token, const juce::var& events);
 
+    // ---- deep parameters (instrument.params.*) ----------------------------------------------
+    juce::var paramsList(const juce::String& token, bool refresh);
+    juce::var paramsGet(const juce::String& token, const juce::var& ids);
+    /** Values go through the event FIFO to the audio thread and apply at the start of the next block. */
+    juce::var paramsSet(const juce::String& token, const juce::var& values);
+    /** `items`: [{id, text}] -> [{id, value, text}] via getValueForText. */
+    juce::var paramsFromText(const juce::String& token, const juce::var& items);
+    /** Publishes "param" / "paramsChanged" events collected from the plugins since the last call (coalesced per id).
+        Called by the controller's own poll thread every 20 ms; tests call it directly. */
+    void flushParamEvents();
+
     void unloadAll();
     /** Re-prepares every instrument (after the device changed rate/block size). */
     void reprepareAll();
@@ -121,6 +135,15 @@ private:
     MainThreadRunner runner;
     IWindowHost* windows;
     EventHub* hub = nullptr;
+
+    std::shared_ptr<ParamWatcher> requireWatcher(const juce::String& token) const;
+
+    mutable std::mutex watchMutex;
+    std::map<juce::String, std::shared_ptr<ParamWatcher>> watchers; // created at load, dropped at unload (message thread)
+    std::thread paramThread;
+    std::mutex paramWakeMutex;
+    std::condition_variable paramWake;
+    bool paramStop = false;
 
     mutable std::mutex mutex; // guards entries + device (never held while loading plugins)
     std::map<juce::String, Entry> entries;

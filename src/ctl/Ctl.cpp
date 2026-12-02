@@ -1,11 +1,13 @@
 // delta-engine-ctl: send one command line to the engine socket, print the reply line.
 //   delta-engine-ctl [--socket PATH] '<json command>'
 //   delta-engine-ctl [--socket PATH] play <token> <note> <velocity> <durationMs>
+//   delta-engine-ctl [--socket PATH] params <token> [filter]   (compact table of the instrument's parameters)
 //   delta-engine-ctl [--socket PATH] watch    (subscribe to "played" + "instruments", print lines until Ctrl-C)
 #include "common/SocketPath.h"
 #include <cerrno>
 #include <cmath>
 #include <csignal>
+#include <cstdio>
 #include <iostream>
 #include <juce_core/juce_core.h>
 #include <string>
@@ -88,6 +90,45 @@ static bool request(int fd, const std::string& line, std::string& reply)
     return false;
 }
 
+// Prints `index  id  name  value  text  unit` for every parameter whose id or name contains `filter` (case-insensitive).
+static int printParams(int fd, const std::string& token, const juce::String& filter)
+{
+    std::string reply;
+    const std::string cmd = R"({"id":"p","cmd":"instrument.params.list","token":")" + token + R"("})";
+    if (!request(fd, cmd, reply))
+    {
+        std::cerr << "delta-engine-ctl: connection closed without a reply\n";
+        return 1;
+    }
+    const auto parsed = juce::JSON::parse(juce::String(reply));
+    if (!parsed.isObject() || !static_cast<bool>(parsed["ok"]))
+    {
+        std::cout << reply << "\n";
+        return 1;
+    }
+    std::printf("%5s  %-28s %-32s %8s  %-18s %s\n", "idx", "id", "name", "value", "text", "flags");
+    int shown = 0;
+    const auto* arr = parsed["params"].getArray();
+    for (const auto& p : *arr)
+    {
+        const auto id = p["id"].toString();
+        const auto name = p["name"].toString();
+        if (filter.isNotEmpty() && !id.containsIgnoreCase(filter) && !name.containsIgnoreCase(filter))
+            continue;
+        const auto text = p["text"].toString() + (p["label"].toString().isNotEmpty() ? " " + p["label"].toString() : juce::String());
+        std::string flags;
+        if (static_cast<bool>(p["isBoolean"])) flags += "bool ";
+        else if (static_cast<bool>(p["isDiscrete"])) flags += "steps=" + std::to_string(static_cast<int>(p["numSteps"])) + " ";
+        if (!static_cast<bool>(p["automatable"])) flags += "!auto ";
+        if (p["category"].toString() != "generic") flags += p["category"].toString().toStdString();
+        std::printf("%5d  %-28s %-32s %8.4f  %-18s %s\n", static_cast<int>(p["index"]), id.substring(0, 28).toRawUTF8(),
+                    name.substring(0, 32).toRawUTF8(), static_cast<double>(p["value"]), text.substring(0, 18).toRawUTF8(), flags.c_str());
+        ++shown;
+    }
+    std::printf("%d of %d parameters\n", shown, arr->size());
+    return 0;
+}
+
 int main(int argc, char** argv)
 {
     std::string socketPath = delta::defaultSocketPath();
@@ -99,7 +140,7 @@ int main(int argc, char** argv)
     }
     if (i >= argc)
     {
-        std::cerr << "usage: delta-engine-ctl [--socket PATH] '<json>' | play <token> <note> <velocity> <durationMs> | watch\n";
+        std::cerr << "usage: delta-engine-ctl [--socket PATH] '<json>' | play <token> <note> <velocity> <durationMs> | params <token> [filter] | watch\n";
         return 64;
     }
 
@@ -113,6 +154,18 @@ int main(int argc, char** argv)
     if (first == "watch")
     {
         const int rc = watch(fd);
+        ::close(fd);
+        return rc;
+    }
+
+    if (first == "params")
+    {
+        if (argc - i < 2 || argc - i > 3)
+        {
+            std::cerr << "usage: delta-engine-ctl params <token> [filter]\n";
+            return 64;
+        }
+        const int rc = printParams(fd, argv[i + 1], argc - i == 3 ? juce::String(argv[i + 2]) : juce::String());
         ::close(fd);
         return rc;
     }

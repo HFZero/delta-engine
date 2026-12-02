@@ -12,6 +12,12 @@ TestSineProcessor::TestSineProcessor()
 {
     addParameter(gain = new juce::AudioParameterFloat(juce::ParameterID { "gain", 1 }, "Gain",
                                                       juce::NormalisableRange<float>(0.0f, 1.0f), 0.5f));
+    addParameter(detune = new juce::AudioParameterFloat(juce::ParameterID { "detune", 1 }, "Detune",
+                                                        juce::NormalisableRange<float>(-100.0f, 100.0f), 0.0f,
+                                                        juce::AudioParameterFloatAttributes().withLabel("cents")));
+    addParameter(octave = new juce::AudioParameterChoice(juce::ParameterID { "octave", 1 }, "Octave",
+                                                         juce::StringArray { "Normal", "Up 1", "Up 2" }, 0));
+    addParameter(mute = new juce::AudioParameterBool(juce::ParameterID { "mute", 1 }, "Mute", false));
     volume.fill(1.0f);
 }
 
@@ -68,7 +74,8 @@ void TestSineProcessor::renderRange(juce::AudioBuffer<float>& buffer, int start,
 {
     if (start >= end)
         return;
-    const float g = gain->get();
+    const float g = mute->get() ? 0.0f : gain->get();
+    const double pitchScale = std::pow(2.0, detune->get() / 1200.0) * static_cast<double>(1 << octave->getIndex());
     auto* left = buffer.getWritePointer(0);
     auto* right = buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : nullptr;
 
@@ -78,7 +85,7 @@ void TestSineProcessor::renderRange(juce::AudioBuffer<float>& buffer, int start,
             continue;
         const auto ch = static_cast<size_t>(v.channel);
         const double freq = 440.0 * std::pow(2.0, (v.note - 69 + pitchBend[ch]) / 12.0);
-        const double inc = freq / sr;
+        const double inc = freq * pitchScale / sr;
         const float amp = g * v.velocity * volume[ch];
 
         for (int i = start; i < end; ++i)

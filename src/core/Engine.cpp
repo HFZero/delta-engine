@@ -28,6 +28,8 @@ Instrument::Instrument(std::unique_ptr<juce::AudioProcessor> p, double sampleRat
     const int channels = std::max({ 2, proc->getTotalNumInputChannels(), proc->getTotalNumOutputChannels() });
     scratch.setSize(channels, maxBlock, false, true, false);
     midi.ensureSize(EngineConfig::midiReserveBytes);
+    segmentMidi.ensureSize(EngineConfig::midiReserveBytes);
+    paramEvents.reset(new ParamEvent[EngineConfig::maxEventsPerBlockPerInstrument]);
 }
 
 Instrument::~Instrument()
@@ -45,9 +47,42 @@ std::unique_ptr<juce::AudioProcessor> Instrument::takeProcessor()
 void Instrument::renderBlock(int numSamples) noexcept
 {
     // Non-owning view over the preallocated scratch; no allocation for <= 32 channels.
-    juce::AudioBuffer<float> view(scratch.getArrayOfWritePointers(), scratch.getNumChannels(), numSamples);
-    view.clear();
-    proc->processBlock(view, midi);
+    if (paramCount == 0)
+    {
+        juce::AudioBuffer<float> view(scratch.getArrayOfWritePointers(), scratch.getNumChannels(), numSamples);
+        view.clear();
+        proc->processBlock(view, midi);
+        return;
+    }
+
+    // Parameter events: split the chunk at their exact sample offsets (at most maxSubBlocks sub-blocks).
+    // Parameters due at a boundary are set before the sub-block starts, i.e. before MIDI at the same sample.
+    // Setting is done here, on the audio thread, so it is ordered with the notes.
+    const auto& params = proc->getParameters();
+    const int numParams = params.size();
+    int cursor = 0, next = 0, blocks = 0;
+    while (cursor < numSamples)
+    {
+        while (next < paramCount
+               && (paramEvents[next].offset <= cursor || blocks >= EngineConfig::maxSubBlocks - 1))
+        {
+            const auto& pe = paramEvents[next++];
+            if (pe.index < static_cast<std::uint32_t>(numParams))
+                params.getUnchecked(static_cast<int>(pe.index))->setValue(std::clamp(pe.value, 0.0f, 1.0f));
+        }
+        const int end = next < paramCount ? std::min(paramEvents[next].offset, numSamples) : numSamples;
+
+        segmentMidi.clear();
+        for (const auto meta : midi)
+            if (meta.samplePosition >= cursor && meta.samplePosition < end)
+                segmentMidi.addEvent(meta.data, meta.numBytes, meta.samplePosition - cursor);
+
+        juce::AudioBuffer<float> view(scratch.getArrayOfWritePointers(), scratch.getNumChannels(), cursor, end - cursor);
+        view.clear();
+        proc->processBlock(view, segmentMidi);
+        cursor = end;
+        ++blocks;
+    }
 }
 
 // ---------------------------------------------------------------------------------
@@ -235,6 +270,7 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
         {
             p->midi.clear();
             p->midiCount = 0;
+            p->paramCount = 0;
         }
     }
 
@@ -265,6 +301,14 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
             lateEvents.fetch_add(1, std::memory_order_relaxed);
         }
 
+        const int offsetInBlock = std::min(sampleOffset, n - 1);
+        if (ev.type == EventType::param)
+        {
+            target->paramEvents[target->paramCount++] = { offsetInBlock, ev.param, ev.value };
+            ++target->midiCount;
+            continue; // not part of the "played" (MIDI) stream
+        }
+
         juce::uint8 bytes[3];
         switch (ev.type)
         {
@@ -276,7 +320,6 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
                                      bytes[1] = static_cast<juce::uint8>(ev.data2 & 0x7f);
                                      bytes[2] = static_cast<juce::uint8>((ev.data2 >> 7) & 0x7f); break;
         }
-        const int offsetInBlock = std::min(sampleOffset, n - 1);
         target->midi.addEvent(bytes, 3, offsetInBlock);
         ++target->midiCount;
 
