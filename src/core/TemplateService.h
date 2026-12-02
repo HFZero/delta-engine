@@ -1,0 +1,90 @@
+// Templates: a named list of Registry tokens with how to load each ("one template as data").
+// File: <stateDir>/templates/<name>.template.json. Loading runs on a worker thread that loads the
+// instruments one by one (each load hops to the message thread on its own, so other socket clients and
+// the audio thread are never blocked for the whole template).
+#pragma once
+#include "Controller.h"
+#include "EventHub.h"
+#include <atomic>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+namespace delta
+{
+
+class TemplateService
+{
+public:
+    TemplateService(Controller& controller, StateStore& store, EventHub* hub = nullptr);
+    ~TemplateService();
+
+    juce::File directory() const { return store.directory().getChildFile("templates"); }
+    juce::File fileFor(const juce::String& name) const { return directory().getChildFile(name + ".template.json"); }
+
+    // Each returns the reply body; failures throw protocol::ProtocolError.
+    juce::var save(const juce::String& name, const std::optional<juce::StringArray>& tokens, bool overwrite);
+    /** Starts the background load and returns at once with {jobId, name, total}. */
+    juce::var load(const juce::String& name);
+    juce::var status(const juce::String& jobId) const;
+    juce::var list() const;
+
+    /** Engine start option `--template <name>`: starts the load. Returns an error message, or empty on success. */
+    juce::String startAtLaunch(const juce::String& name, juce::String* jobId = nullptr);
+
+    /** Stops after the instrument currently loading and joins all workers. */
+    void cancelAll();
+
+    static bool isValidName(const juce::String& name);
+
+private:
+    struct Item
+    {
+        juce::String token;
+        PluginRef plugin;
+        juce::String stateToken; // empty = none
+        std::optional<bool> onTop;
+    };
+    struct ItemResult
+    {
+        juce::String token;
+        juce::String status; // loaded | skipped | failed
+        juce::String reason;
+        juce::String state;  // applied | none | "" (skipped / failed before load)
+        double loadMs = 0.0;
+        std::int64_t rssBytes = 0;
+    };
+    struct Job
+    {
+        juce::String id, name;
+        std::vector<Item> items;
+        bool running = true;
+        int done = 0;
+        juce::String current;
+        std::vector<ItemResult> results;
+        double startMs = 0.0, endMs = 0.0;
+        std::int64_t rssBytes = 0;
+    };
+
+    std::vector<Item> parse(const juce::String& name) const; // throws template_error
+    juce::var snapshotLocked(const Job& j, bool full) const;
+    void publishLocked(const Job& j);
+    void run(std::shared_ptr<Job> job);
+    ItemResult loadOne(const Item& item);
+
+    Controller& controller;
+    StateStore& store;
+    EventHub* hub;
+
+    mutable std::mutex mutex;
+    std::map<juce::String, std::shared_ptr<Job>> jobs;
+    std::vector<juce::String> jobOrder;
+    std::vector<std::thread> workers;
+    std::mutex runMutex; // one template loads at a time
+    std::atomic<bool> cancelled { false };
+    int nextJob = 1;
+};
+
+} // namespace delta

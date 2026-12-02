@@ -406,3 +406,29 @@ TEST_CASE("events: the render path still does not allocate with subscribers", "[
         CHECK(static_cast<juce::int64>(e["at"]) == 512 + i * 3);
     }
 }
+
+TEST_CASE("events: template and windows topics over the socket; template.load does not block other clients", "[server][events][template]")
+{
+    ServerRig s;
+    Client watcher(s.path), other(s.path);
+    auto sub = watcher.call(R"({"id":1,"cmd":"engine.subscribe","topics":["template","windows"]})");
+    REQUIRE(isOk(sub));
+    REQUIRE(sub["topics"].size() == 2);
+    CHECK(sub["topics"][0].toString() == "template");
+    CHECK(sub["topics"][1].toString() == "windows");
+
+    auto dir = s.rig.tmp.dir.getChildFile("state").getChildFile("templates");
+    dir.createDirectory();
+    dir.getChildFile("n.template.json").replaceWithText(
+        R"({"format":"delta-engine-template","version":1,"name":"n","instruments":[{"token":"A","plugin":{"format":"internal","fileOrIdentifier":"delta.test.sine"}}]})");
+    auto job = other.call(R"({"id":2,"cmd":"template.load","name":"n"})");
+    REQUIRE(isOk(job));
+    CHECK(isOk(other.call(R"({"id":3,"cmd":"engine.status"})")));
+    auto e = readEvent(watcher);
+    CHECK(e["event"].toString() == "template");
+    CHECK(e["jobId"].toString() == job["jobId"].toString());
+    juce::var last = e;
+    while (last["state"].toString() != "done")
+        last = readEvent(watcher);
+    CHECK(static_cast<int>(last["done"]) == 1);
+}

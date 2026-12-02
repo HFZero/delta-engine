@@ -15,6 +15,44 @@ Controller::Controller(Engine& e, StateStore& s, PluginLoader& l, PluginScanServ
     : engine(e), store(s), loader(l), scanner(sc), runner(std::move(r)), windows(w)
 {
     scanner.setOverrunProbe([this] { return engine.callbackOverrunCount(); });
+    if (windows != nullptr)
+        windows->setListener([this](const WindowEvent& ev) {
+            if (hub != nullptr)
+                hub->windowEvent(ev);
+        });
+}
+
+void addGeometry(var& obj, const WindowGeometry& g)
+{
+    auto* o = obj.getDynamicObject();
+    o->setProperty("x", g.x);
+    o->setProperty("y", g.y);
+    o->setProperty("width", g.width);
+    o->setProperty("height", g.height);
+    o->setProperty("screen", pr::makeObject({ { "x", g.screen.x }, { "y", g.screen.y },
+                                              { "width", g.screen.width }, { "height", g.screen.height } }));
+}
+
+Controller::~Controller()
+{
+    if (windows != nullptr)
+        windows->setListener({});
+}
+
+void Controller::setOnTop(const String& token, bool onTop)
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    if (auto* e = findLocked(token))
+        e->onTop = onTop;
+}
+
+std::optional<PluginRef> Controller::loadedPlugin(const String& token) const
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    auto it = entries.find(token);
+    if (it == entries.end())
+        return std::nullopt;
+    return it->second.plugin;
 }
 
 void Controller::setDeviceInfo(const DeviceInfo& info)
@@ -398,7 +436,10 @@ var Controller::show(const String& token, std::optional<bool> onTopArg, std::opt
         if (auto r = windows->show(token, e.instrument->processor(), onTop, where); r.failed())
             pr::fail(pr::err::internal, r.getErrorMessage());
         rememberWindowPosition(token);
-        return pr::makeObject({ { "token", token }, { "onTop", onTop }, { "shown", true } });
+        auto reply = pr::makeObject({ { "token", token }, { "onTop", onTop }, { "shown", true } });
+        if (const auto g = windows->geometry(token))
+            addGeometry(reply, *g);
+        return reply;
     });
 }
 
@@ -446,10 +487,10 @@ var Controller::saveState(const String& token)
     });
 }
 
-var Controller::restoreState(const String& token, bool allowInProcessDescribe)
+var Controller::restoreState(const String& token, bool allowInProcessDescribe, const String& stateToken)
 {
     StateFile file;
-    if (auto err = store.load(token, file); err.isNotEmpty())
+    if (auto err = store.load(stateToken.isNotEmpty() ? stateToken : token, file); err.isNotEmpty())
         pr::fail(pr::err::stateError, err);
 
     bool newlyLoaded = false;

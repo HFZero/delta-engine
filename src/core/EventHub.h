@@ -7,6 +7,7 @@
 // A sink never blocks the hub: a full per-connection buffer makes offerEvent() fail and the hub counts a drop.
 #pragma once
 #include "Engine.h"
+#include "WindowTypes.h"
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -34,7 +35,7 @@ public:
 
 namespace topic
 {
-inline constexpr unsigned played = 1u, instruments = 2u;
+inline constexpr unsigned played = 1u, instruments = 2u, templates = 4u, windows = 8u;
 }
 
 class EventHub
@@ -50,6 +51,11 @@ public:
     void registerInstrument(int slot, std::uint32_t gen, const juce::String& token);
     /** After a load / unload / restore: tells subscribers of "instruments". */
     void instrumentsChanged();
+
+    /** Offers one whole line to every sink subscribed to `topicBit` (non-blocking, any thread). */
+    void publish(unsigned topicBit, const std::string& line);
+    /** `{"event":"window",...}` for the "windows" topic. */
+    void windowEvent(const WindowEvent& ev);
 
     /** Adds topics to the sink's subscription; returns the resulting topic mask. */
     unsigned subscribe(const std::shared_ptr<EventSink>& sink, unsigned topics);

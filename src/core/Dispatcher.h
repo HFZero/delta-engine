@@ -2,6 +2,7 @@
 #pragma once
 #include "Controller.h"
 #include "EventHub.h"
+#include "TemplateService.h"
 
 namespace delta
 {
@@ -16,7 +17,8 @@ struct HandlerResult
 class Dispatcher
 {
 public:
-    explicit Dispatcher(Controller& c, EventHub* h = nullptr) : controller(c), hub(h) {}
+    explicit Dispatcher(Controller& c, EventHub* h = nullptr, TemplateService* t = nullptr)
+        : controller(c), hub(h), templates(t) {}
 
     /** `connection` is the sink of the socket the line arrived on (null when there is none, e.g. in unit tests). */
     HandlerResult handleLine(const juce::String& line, const std::shared_ptr<EventSink>& connection = nullptr);
@@ -26,6 +28,7 @@ private:
                        std::function<void()>& afterReply);
     Controller& controller;
     EventHub* hub;
+    TemplateService* templates;
 };
 
 } // namespace delta

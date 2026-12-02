@@ -3,6 +3,7 @@
 #include "core/Controller.h"
 #include "core/Dispatcher.h"
 #include "core/PluginScanService.h"
+#include "core/TemplateService.h"
 #include <catch2/catch_test_macros.hpp>
 #include <map>
 #include <vector>
@@ -38,10 +39,40 @@ struct FakeWindows final : delta::IWindowHost
             pos[token] = *topLeft;
         else if (!shown[token])
             pos[token] = { 640, 360 }; // "centred"
+        top[token] = onTop;
         shown[token] = true;
+        emit(token, true);
         return juce::Result::ok();
     }
-    void hide(const juce::String& token) override { shown[token] = false; }
+    void hide(const juce::String& token) override
+    {
+        const bool was = shown[token];
+        shown[token] = false;
+        if (was)
+            emit(token, false);
+    }
+    void setListener(std::function<void(const delta::WindowEvent&)> l) override { listener = std::move(l); }
+    std::function<void(const delta::WindowEvent&)> listener;
+    std::map<juce::String, bool> top;
+
+    void emit(const juce::String& token, bool visible)
+    {
+        if (listener)
+            listener({ token, visible, top[token], geometry(token).value() });
+    }
+    int frameWidth = 1010, frameHeight = 700;
+    delta::ScreenRect screen { 0, 0, 1920, 1055 };
+    std::optional<delta::WindowGeometry> geometry(const juce::String& token) const override
+    {
+        auto it = pos.find(token);
+        if (it == pos.end())
+            return std::nullopt;
+        return delta::WindowGeometry { it->second.first, it->second.second, frameWidth, frameHeight, screen };
+    }
+    /** The user dragged the window (what the real host reports after its 200 ms debounce). */
+    void simulateUserMove(const juce::String& token, int x, int y) { pos[token] = { x, y }; emit(token, true); }
+    /** The user pressed the close button. */
+    void simulateUserClose(const juce::String& token) { hide(token); }
     bool isShown(const juce::String& token) const override
     {
         auto it = shown.find(token);
@@ -63,6 +94,7 @@ struct Rig
     delta::PluginScanService scanService;
     delta::EventHub hub;
     delta::Controller controller;
+    delta::TemplateService templates;
     delta::Dispatcher dispatcher;
 
     explicit Rig(double sampleRate = 48000.0, int blockSize = 128, delta::IWindowHost* windows = nullptr)
@@ -70,7 +102,8 @@ struct Rig
           scanService(tmp.dir.getChildFile("state").getChildFile("plugin-cache.json"), juce::File(DELTA_TEST_SCANNER)),
           hub(engine),
           controller(engine, store, loader, scanService, [](const std::function<void()>& f) { f(); }, windows),
-          dispatcher(controller, &hub)
+          templates(controller, store, &hub),
+          dispatcher(controller, &hub, &templates)
     {
         controller.setEventHub(&hub);
         engine.prepare(sampleRate, blockSize);

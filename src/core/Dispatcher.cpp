@@ -30,13 +30,15 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
         if (!pr::has(p, "topics"))
             pr::fail(pr::err::missingField, "missing field 'topics'");
         if (!v.isArray())
-            pr::fail(pr::err::invalidField, "'topics' must be an array of \"played\" / \"instruments\"");
+            pr::fail(pr::err::invalidField, "'topics' must be an array of topic names");
         unsigned mask = 0;
         for (auto& item : *v.getArray())
         {
             if (item == var("played")) mask |= topic::played;
             else if (item == var("instruments")) mask |= topic::instruments;
-            else pr::fail(pr::err::invalidField, "unknown topic (known: \"played\", \"instruments\")");
+            else if (item == var("template")) mask |= topic::templates;
+            else if (item == var("windows")) mask |= topic::windows;
+            else pr::fail(pr::err::invalidField, "unknown topic (known: \"played\", \"instruments\", \"template\", \"windows\")");
         }
         unsigned result = 0;
         if (cmd == "engine.subscribe")
@@ -183,6 +185,38 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
 
     if (cmd == "instrument.state.restore")
         return controller.restoreState(pr::requireToken(p), pr::optBool(p, "allowInProcessDescribe").value_or(false));
+
+    if (cmd.startsWith("template."))
+    {
+        if (templates == nullptr)
+            pr::fail(pr::err::invalidRequest, cmd + " is not available on this engine instance");
+        if (cmd == "template.list")
+            return templates->list();
+        if (cmd == "template.status")
+            return templates->status(pr::requireString(p, "jobId"));
+        if (cmd == "template.load")
+            return templates->load(pr::requireString(p, "name"));
+        if (cmd == "template.save")
+        {
+            const auto name = pr::requireString(p, "name");
+            std::optional<juce::StringArray> tokens;
+            if (pr::has(p, "tokens"))
+            {
+                const var tv = p["tokens"];
+                if (!tv.isArray())
+                    pr::fail(pr::err::invalidField, "'tokens' must be an array of tokens");
+                juce::StringArray t;
+                for (auto& item : *tv.getArray())
+                {
+                    if (!item.isString() || !pr::isValidToken(item.toString()))
+                        pr::fail(pr::err::invalidToken, "'tokens' entries must match ^[A-Za-z0-9_]{1,64}$");
+                    t.add(item.toString());
+                }
+                tokens = t;
+            }
+            return templates->save(name, tokens, pr::optBool(p, "overwrite").value_or(false));
+        }
+    }
 
     if (cmd == "events.schedule")
     {

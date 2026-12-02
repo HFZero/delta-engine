@@ -44,6 +44,8 @@ uses `id` itself; it is only for the client's correlation.
 | `too_many_instruments` | all 64 instrument slots are in use |
 | `queue_full` | event FIFO overflow, see `events.schedule` |
 | `state_error` | state file missing, unreadable, or failing its checksum |
+| `template_error` | template file missing, malformed, or of an unsupported version |
+| `template_exists` | `template.save` would overwrite an existing template (pass `overwrite:true`) |
 | `no_gui` | the engine runs without GUI support |
 | `internal_error` | anything unexpected |
 
@@ -188,7 +190,8 @@ watchdog thread requests a clean shutdown and, if it has not completed within 5 
 
 `{"cmd":"instrument.unload","token":"..."}` closes the editor window, unpublishes the instrument, waits (on the
 message thread) until the audio callback cannot be using it, then destroys it. Events still queued for it are
-discarded (`counters.staleEvents`). `instrument.list` → `{"instruments":[{token, plugin, onTop, loadedAt}]}`.
+discarded (`counters.staleEvents`). `instrument.show` replies with the window frame too: `{token, onTop, shown, x, y, width, height, screen:{x,y,width,height}}`
+(outer frame and usable display area in screen points, as in the `window` event). `instrument.list` → `{"instruments":[{token, plugin, onTop, loadedAt}]}`.
 
 ### `instrument.show`, `instrument.hide`
 
@@ -261,7 +264,7 @@ placement in the file is applied to the token. `allowInProcessDescribe` (default
 → {"id":1,"ok":true,"topics":["played","instruments"]}
 ```
 
-Topics: `played`, `instruments`. Replies carry the connection's resulting topic list (`engine.unsubscribe` takes the
+Topics: `played`, `instruments`, `template`, `windows`. Replies carry the connection's resulting topic list (`engine.unsubscribe` takes the
 same `topics` array and removes them). Subscriptions belong to the socket connection; closing it ends them.
 An unknown topic is `invalid_field`.
 
@@ -283,6 +286,47 @@ After subscribing, the connection also receives **unsolicited event lines**: obj
 
 Implementation note: the audio thread writes compact records into a preallocated lock-free SPSC FIFO (only while at
 least one connection subscribes to `played`) and never allocates or blocks; a separate hub thread formats and writes the lines.
+
+- `{"event":"template","jobId":"tpl-1","state":"running","done":1,"total":3,"current":"SM_Vc_Solo","failed":[{"token":"X","reason":"..."}]}`
+  Topic `template`. One line when a template job starts (`done` 0, `current` = first token) and after every instrument
+  (`done` counts instruments finished, loaded / skipped / failed alike; `current` is the next token, `null` at the end);
+  the last line has `"state":"done"`.
+- `{"event":"window","token":"SM_Vc_Solo","visible":true,"onTop":false,"x":100,"y":50,"width":1010,"height":700,"screen":{"x":0,"y":0,"width":1920,"height":1055}}`
+  Topic `windows`. Sent when a plugin window is shown, hidden (`instrument.hide`, unload, or the user's close button),
+  or moved by the user (debounced: after the window has been still for ~200 ms; `visible` is true). `x`,`y`,`width`,`height`
+  are the window's outer frame in screen points; `screen` is the usable area of the display the window is on (same units),
+  so a client can place windows without guessing sizes. For a hidden window the values are those at the moment it closed.
+
+### Templates ("one template as data")
+
+A template is a named list of Registry tokens with how to load each, stored at
+`<stateDir>/templates/<name>.template.json` (`name`: `^[A-Za-z0-9_-]{1,64}$`):
+
+```json
+{"format":"delta-engine-template","version":1,"name":"film","savedAt":"...",
+ "instruments":[{"token":"SM_Vc_Solo","plugin":{"format":"VST3","fileOrIdentifier":"/Library/Audio/Plug-Ins/VST3/SM Cello.vst3","name":"SM Cello"},
+                 "state":"SM_Vc_Solo","onTop":true}]}
+```
+
+`state` (optional) names a token whose `<token>.state.json` is applied after loading, if that file exists and was saved
+for the same plugin. `onTop` (optional) sets the token's always-on-top flag.
+
+- `template.save {"name","tokens"?,"overwrite"?}`: writes the template from the currently loaded instruments (or only
+  `tokens`, in that order; `not_loaded` if one is not loaded). `state` is set for tokens that have a state file. An
+  existing template is never replaced without `overwrite:true` (`template_exists`); when replaced, the previous file is
+  kept as `<name>.template.<timestamp>.json`. Reply: `{name, path, instruments, previousBackup|null, savedAt}`.
+- `template.load {"name"}`: returns at once `{jobId, name, total}` (`template_error` if the file is missing/invalid).
+  A worker loads the instruments one by one; each load takes the message thread only for its own duration, so other
+  clients are served and audio keeps running. A token already loaded with the same plugin (format + fileOrIdentifier) is
+  skipped; a token loaded with a different plugin is reported failed. A failed entry never stops the others.
+- `template.status {"jobId"}`: `{jobId, name, state:"running"|"done", done, total, current|null, failed:[{token,reason}],
+  elapsedMs, rssBytes, instruments:[{token, status:"loaded"|"skipped"|"failed", loadMs, rssBytes, state?:"applied"|"none", reason?}]}`.
+  `loadMs` covers load plus state restore; `rssBytes` is the process resident memory right after that instrument
+  (macOS `task_info`, Linux `/proc/self/statm`; 0 if unknown). A state that cannot be applied marks the entry failed
+  (`reason` starts with "loaded, but") although the instrument stays loaded. Jobs are kept in memory (last 64).
+- `template.list`: `{templates:[{name, path, valid, instruments, savedAt}]}` (backups are not listed).
+- `delta-engine --template <name>` starts that load at startup (socket already serving); a missing template is a
+  warning on stderr, the engine keeps running.
 
 ### `engine.shutdown`
 

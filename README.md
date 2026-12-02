@@ -81,12 +81,13 @@ file; a real Unix-socket end-to-end test with the timer-driven render clock.
 ## Run
 
 ```
-delta-engine [--socket PATH] [--state-dir DIR] [--sample-rate 48000] [--buffer-size 128] [--no-audio]
+delta-engine [--socket PATH] [--state-dir DIR] [--sample-rate 48000] [--buffer-size 128] [--no-audio] [--template NAME]
 ```
 
 - Socket: `--socket`, else env `DELTA_ENGINE_SOCKET`, else `~/Library/Application Support/DELTA/engine/engine.sock` on
   macOS, `$XDG_RUNTIME_DIR/delta-engine.sock` or `/tmp/delta-engine.sock` elsewhere.
 - State dir: `--state-dir`, else `state/` next to the socket.
+- `--template NAME`: load `<state dir>/templates/NAME.template.json` in the background after start-up.
 - `--no-audio`: no device is opened; a timer-driven render clock advances the engine position (for testing / CI).
 - `SIGINT` / `SIGTERM` or the `engine.shutdown` command stop it cleanly (the socket file is removed).
 
@@ -140,6 +141,22 @@ $ctl '{"id":8,"cmd":"engine.status"}'
 
 The whole sequence with measurements is automated by `scripts/m0-trial.sh <plugin-path>`; the checklist of what to
 measure and how is in [`docs/M0_TRIAL.md`](docs/M0_TRIAL.md).
+
+## Templates (M2: "one template as data")
+
+A template (`<stateDir>/templates/<name>.template.json`) lists Registry tokens and how to load each. The engine loads it
+in the background and keeps the instruments across client sessions:
+
+```sh
+$ctl '{"id":1,"cmd":"template.save","name":"film"}'              # from the loaded instruments; never overwrites without "overwrite":true
+$ctl '{"id":2,"cmd":"template.load","name":"film"}'              # -> {"jobId":"tpl-1",...} at once
+$ctl '{"id":3,"cmd":"template.status","jobId":"tpl-1"}'          # done/total/current/failed, loadMs + rssBytes per instrument
+$ctl '{"id":4,"cmd":"template.list"}'
+delta-engine --template film                                     # same load at start-up
+```
+
+Subscribe to `template` (progress) and `windows` (shown / hidden / moved / closed, with frame and display bounds) via
+`engine.subscribe`. Details in `contracts/engine-protocol-v0.md`.
 
 ## Design notes (real-time safety)
 

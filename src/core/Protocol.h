@@ -24,6 +24,8 @@ inline constexpr const char* tooManyInstruments = "too_many_instruments";
 inline constexpr const char* queueFull = "queue_full";
 inline constexpr const char* stateError = "state_error";
 inline constexpr const char* noGui = "no_gui";
+inline constexpr const char* templateError = "template_error";
+inline constexpr const char* templateExists = "template_exists";
 inline constexpr const char* internal = "internal_error";
 } // namespace err
 

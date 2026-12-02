@@ -56,6 +56,7 @@ const char* usage = R"(delta-engine [options]
   --sample-rate <hz>     default 48000
   --buffer-size <n>      default 128
   --scanner <path>       plugin scanner executable (default: delta-engine-scan next to this executable)
+  --template <name>      load <stateDir>/templates/<name>.template.json in the background at startup
   --no-audio             do not open an audio device; run a timer-driven render clock instead
   --help
 )";
@@ -114,7 +115,8 @@ public:
         hub = std::make_unique<delta::EventHub>(*engine);
         controller = std::make_unique<delta::Controller>(*engine, *store, *loader, *scanService, runOnMessageThread, windows.get());
         controller->setEventHub(hub.get());
-        dispatcher = std::make_unique<delta::Dispatcher>(*controller, hub.get());
+        templates = std::make_unique<delta::TemplateService>(*controller, *store, hub.get());
+        dispatcher = std::make_unique<delta::Dispatcher>(*controller, hub.get(), templates.get());
 
         if (noAudio)
         {
@@ -151,6 +153,16 @@ public:
             return;
         }
 
+        if (const auto templateName = value("--template"); templateName.isNotEmpty())
+        {
+            // Background-server behaviour: the socket is already up; everything loads while clients may connect.
+            juce::String jobId;
+            if (auto err = templates->startAtLaunch(templateName, &jobId); err.isNotEmpty())
+                std::cerr << "delta-engine: warning: --template " << templateName << ": " << err << "\n";
+            else
+                std::cout << "delta-engine: loading template '" << templateName << "' (job " << jobId << ")" << std::endl;
+        }
+
         std::signal(SIGINT, onSignal);
         std::signal(SIGTERM, onSignal);
         startTimer(100);
@@ -168,6 +180,8 @@ public:
             scanService->cancelAll();
         if (server != nullptr)
             server->stop();
+        if (templates != nullptr)
+            templates->cancelAll();
         if (controller != nullptr)
             controller->unloadAll();
         if (windows != nullptr)
@@ -176,6 +190,7 @@ public:
         deviceManager.closeAudioDevice();
         clock.reset(); // stops the render thread before the engine goes away
         dispatcher.reset();
+        templates.reset();
         controller.reset();
         hub.reset();
         windows.reset();
@@ -257,6 +272,7 @@ private:
     std::unique_ptr<delta::PluginWindowHost> windows;
     std::unique_ptr<delta::EventHub> hub;
     std::unique_ptr<delta::Controller> controller;
+    std::unique_ptr<delta::TemplateService> templates;
     std::unique_ptr<delta::Dispatcher> dispatcher;
     std::unique_ptr<delta::SocketServer> server;
     std::unique_ptr<delta::RenderClock> clock;

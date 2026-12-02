@@ -85,6 +85,8 @@ juce::var EventHub::topicNames(unsigned mask)
     juce::Array<juce::var> out;
     if (mask & topic::played) out.add("played");
     if (mask & topic::instruments) out.add("instruments");
+    if (mask & topic::templates) out.add("template");
+    if (mask & topic::windows) out.add("windows");
     return juce::var(out);
 }
 
@@ -168,6 +170,25 @@ void EventHub::instrumentsChanged()
                 s.instrumentsStale = false;
             s.sink->pump();
         }
+}
+
+void EventHub::publish(unsigned topicBit, const std::string& line)
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    for (auto& s : subs)
+        if (s.topics & topicBit)
+        {
+            deliverLocked(s, line);
+            s.sink->pump();
+        }
+}
+
+void EventHub::windowEvent(const WindowEvent& ev)
+{
+    auto line = protocol::makeObject({ { "event", "window" }, { "token", ev.token }, { "visible", ev.visible },
+                                       { "onTop", ev.onTop } });
+    addGeometry(line, ev.geometry);
+    publish(topic::windows, protocol::toLine(line).toStdString());
 }
 
 void EventHub::housekeepingLocked()

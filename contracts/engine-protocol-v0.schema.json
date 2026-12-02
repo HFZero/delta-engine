@@ -10,6 +10,27 @@
   ],
   "$defs": {
     "token": { "type": "string", "pattern": "^[A-Za-z0-9_]{1,64}$" },
+    "templateName": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+    "screenRect": { "type": "object", "required": ["x", "y", "width", "height"], "properties": { "x": { "type": "integer" }, "y": { "type": "integer" }, "width": { "type": "integer" }, "height": { "type": "integer" } } },
+    "templateFile": {
+      "description": "<stateDir>/templates/<name>.template.json",
+      "type": "object",
+      "required": ["format", "version", "name", "instruments"],
+      "properties": {
+        "format": { "const": "delta-engine-template" },
+        "version": { "const": 1 },
+        "name": { "$ref": "#/$defs/templateName" },
+        "savedAt": { "type": "string" },
+        "instruments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["token", "plugin"],
+            "properties": { "token": { "$ref": "#/$defs/token" }, "plugin": { "$ref": "#/$defs/pluginRef" }, "state": { "$ref": "#/$defs/token" }, "onTop": { "type": "boolean" } }
+          }
+        }
+      }
+    },
     "id": { "description": "Any JSON value, echoed verbatim." },
     "timeoutOverrides": {
       "description": "Per-file scan timeout overrides; the first entry matching format (if given) and pathContains (if given) wins.",
@@ -53,7 +74,7 @@
         { "properties": { "cmd": { "const": "engine.status" } } },
         { "properties": { "cmd": { "const": "engine.shutdown" } } },
         { "properties": { "cmd": { "const": "instrument.list" } } },
-        { "properties": { "cmd": { "enum": ["engine.subscribe", "engine.unsubscribe"] }, "topics": { "type": "array", "items": { "enum": ["played", "instruments"] } } }, "required": ["topics"] },
+        { "properties": { "cmd": { "enum": ["engine.subscribe", "engine.unsubscribe"] }, "topics": { "type": "array", "items": { "enum": ["played", "instruments", "template", "windows"] } } }, "required": ["topics"] },
         { "properties": { "cmd": { "const": "plugins.scan" }, "formats": { "type": "array", "items": { "enum": ["VST3", "AudioUnit", "AU"] } }, "paths": { "type": "array", "items": { "type": "string" } }, "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 3600000 }, "rescanBlocked": { "type": "boolean" }, "pauseMs": { "type": "integer", "minimum": 0, "maximum": 60000 }, "scanPriority": { "enum": ["background", "normal"] }, "timeoutOverrides": { "$ref": "#/$defs/timeoutOverrides" }, "wait": { "type": "boolean" }, "waitTimeoutMs": { "type": "integer", "minimum": 100, "maximum": 86400000 } } },
         { "properties": { "cmd": { "const": "plugins.scan.status" }, "scanId": { "type": "string" } }, "required": ["scanId"] },
         { "properties": { "cmd": { "const": "plugins.describe" }, "format": { "enum": ["VST3", "AudioUnit", "AU", "internal"] }, "fileOrIdentifier": { "type": "string", "minLength": 1 }, "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 3600000 }, "timeoutOverrides": { "$ref": "#/$defs/timeoutOverrides" }, "rescanBlocked": { "type": "boolean" } }, "required": ["format", "fileOrIdentifier"] },
@@ -61,6 +82,10 @@
         { "properties": { "cmd": { "enum": ["instrument.unload", "instrument.hide", "instrument.state.save"] }, "token": { "$ref": "#/$defs/token" } }, "required": ["token"] },
         { "properties": { "cmd": { "const": "instrument.state.restore" }, "token": { "$ref": "#/$defs/token" }, "allowInProcessDescribe": { "type": "boolean" } }, "required": ["token"] },
         { "properties": { "cmd": { "const": "instrument.show" }, "token": { "$ref": "#/$defs/token" }, "onTop": { "type": "boolean" }, "x": { "type": "integer" }, "y": { "type": "integer" } }, "required": ["token"], "dependentRequired": { "x": ["y"], "y": ["x"] } },
+        { "properties": { "cmd": { "const": "template.save" }, "name": { "$ref": "#/$defs/templateName" }, "tokens": { "type": "array", "items": { "$ref": "#/$defs/token" } }, "overwrite": { "type": "boolean" } }, "required": ["name"] },
+        { "properties": { "cmd": { "const": "template.load" }, "name": { "$ref": "#/$defs/templateName" } }, "required": ["name"] },
+        { "properties": { "cmd": { "const": "template.status" }, "jobId": { "type": "string" } }, "required": ["jobId"] },
+        { "properties": { "cmd": { "const": "template.list" } } },
         { "properties": { "cmd": { "const": "events.schedule" }, "token": { "$ref": "#/$defs/token" }, "events": { "type": "array", "maxItems": 4096, "items": { "$ref": "#/$defs/event" } } }, "required": ["token", "events"] }
       ]
     },
@@ -83,6 +108,30 @@
             "value": { "type": "integer", "minimum": 0, "maximum": 16383 }
           },
           "required": ["event", "token", "at", "type", "channel"]
+        },
+        {
+          "properties": {
+            "event": { "const": "template" },
+            "jobId": { "type": "string" },
+            "state": { "enum": ["running", "done"] },
+            "done": { "type": "integer", "minimum": 0 },
+            "total": { "type": "integer", "minimum": 0 },
+            "current": { "type": ["string", "null"] },
+            "failed": { "type": "array", "items": { "type": "object", "required": ["token", "reason"], "properties": { "token": { "type": "string" }, "reason": { "type": "string" } } } }
+          },
+          "required": ["event", "jobId", "state", "done", "total", "current", "failed"]
+        },
+        {
+          "properties": {
+            "event": { "const": "window" },
+            "token": { "$ref": "#/$defs/token" },
+            "visible": { "type": "boolean" },
+            "onTop": { "type": "boolean" },
+            "x": { "type": "integer" }, "y": { "type": "integer" },
+            "width": { "type": "integer" }, "height": { "type": "integer" },
+            "screen": { "$ref": "#/$defs/screenRect" }
+          },
+          "required": ["event", "token", "visible", "onTop", "x", "y", "width", "height", "screen"]
         },
         {
           "properties": {
@@ -165,7 +214,7 @@
           "type": "object",
           "required": ["code", "message"],
           "properties": {
-            "code": { "enum": ["parse_error", "invalid_request", "unknown_command", "missing_field", "invalid_field", "invalid_token", "not_loaded", "already_loaded", "load_failed", "too_many_instruments", "queue_full", "state_error", "no_gui", "internal_error"] },
+            "code": { "enum": ["parse_error", "invalid_request", "unknown_command", "missing_field", "invalid_field", "invalid_token", "not_loaded", "already_loaded", "load_failed", "too_many_instruments", "queue_full", "state_error", "template_error", "template_exists", "no_gui", "internal_error"] },
             "message": { "type": "string" }
           }
         }

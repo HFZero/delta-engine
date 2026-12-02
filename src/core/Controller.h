@@ -6,6 +6,7 @@
 #include "PluginScanService.h"
 #include "Protocol.h"
 #include "StateStore.h"
+#include "WindowTypes.h"
 #include <functional>
 #include <map>
 #include <mutex>
@@ -28,8 +29,13 @@ public:
     virtual bool isShown(const juce::String& token) const = 0;
     /** Top-left of the window if shown, else where it was when last hidden/closed (nullopt if never shown). */
     virtual std::optional<std::pair<int, int>> lastTopLeft(const juce::String& token) const = 0;
+    /** Current frame + display of a shown window; for a hidden one the last known (nullopt if never shown). */
+    virtual std::optional<WindowGeometry> geometry(const juce::String& token) const = 0;
+    /** Receives every show / hide / user move (debounced) / user close. Called on the message thread. */
+    virtual void setListener(std::function<void(const WindowEvent&)> listener) = 0;
 };
 
+/** A plugin window was shown, hidden, moved or closed (host -> controller -> "windows" event). */
 struct DeviceInfo
 {
     juce::String name = "none";
@@ -43,6 +49,8 @@ public:
     Controller(Engine& engine, StateStore& store, PluginLoader& loader, PluginScanService& scanner,
                MainThreadRunner runner,
                IWindowHost* windows = nullptr);
+
+    ~Controller();
 
     void setDeviceInfo(const DeviceInfo& info);
     /** Optional: load/unload notifications and the played-stream token table. Call before serving requests. */
@@ -64,7 +72,13 @@ public:
     juce::var show(const juce::String& token, std::optional<bool> onTop, std::optional<std::pair<int, int>> topLeft);
     juce::var hide(const juce::String& token);
     juce::var saveState(const juce::String& token);
-    juce::var restoreState(const juce::String& token, bool allowInProcessDescribe = false);
+    /** `stateToken` (default: `token`) names the state file to apply. */
+    juce::var restoreState(const juce::String& token, bool allowInProcessDescribe = false,
+                           const juce::String& stateToken = {});
+    /** Remembers the always-on-top flag of a loaded token (applies when its window is next shown). */
+    void setOnTop(const juce::String& token, bool onTop);
+    /** The plugin a token was loaded with (nullopt if not loaded). */
+    std::optional<PluginRef> loadedPlugin(const juce::String& token) const;
     juce::var scheduleEvents(const juce::String& token, const juce::var& events);
 
     void unloadAll();

@@ -51,6 +51,8 @@ add_library(delta_engine_core STATIC
   src/core/SpawnedProcess.cpp
   src/core/StateStore.cpp
   src/core/Controller.cpp
+  src/core/ProcessMemory.cpp
+  src/core/TemplateService.cpp
   src/core/EventHub.cpp
   src/core/Dispatcher.cpp
   src/core/SocketServer.cpp
@@ -118,7 +120,8 @@ add_executable(delta-engine-tests
   tests/EngineTests.cpp
   tests/StateTests.cpp
   tests/ServerTests.cpp
-  tests/ScanTests.cpp)
+  tests/ScanTests.cpp
+  tests/TemplateTests.cpp)
 add_dependencies(delta-engine-tests delta-engine-scan)
 target_compile_definitions(delta-engine-tests PRIVATE DELTA_TEST_SCANNER="$<TARGET_FILE:delta-engine-scan>"
   DELTA_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
