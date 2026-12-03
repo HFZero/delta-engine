@@ -1,0 +1,142 @@
+{
+  "schema": "delta.library_profile/v1",
+  "profile_id": "ircam.solo2.flute.cls",
+  "revision": 1,
+  "status": "draft",
+  "kind": "sampled",
+  "key": {
+    "V": "UVI",
+    "L": "IR2",
+    "I": [
+      "Fl"
+    ],
+    "S": [
+      "Solo"
+    ],
+    "C": [
+      "Cls"
+    ]
+  },
+  "label": "IRCAM Solo Instruments 2, Flute, Classical (UVI preset '_Flute Classical KS Wheel')",
+  "roles": {
+    "standalone": true,
+    "layer_of": []
+  },
+  "provenance": {
+    "sources": [
+      "IRCAM Solo Instruments 2 manual, 'Layers & Keyswitches - Flute' (Documents/Ircam_Solo_Instruments_2_MANUAL.pdf)",
+      "UVI preset program XML read from the Owner's Cubase/VEP template (read only), 2026-12-04: MidiModeMenu=2, ModwheelCC=1, ReverbOnOff=0"
+    ],
+    "verified_by_owner": false,
+    "unverified": [
+      "Keyswitch note numbers follow the manual's names (C1 etc.) read with UVI naming (C3 = 60, so C1 = 36); to be confirmed against the instrument (see docs/PERFORMER.md, check list).",
+      "Token mapping of IRCAM names to the registry is approximate where marked 'approximated'.",
+      "Not mapped (no registry token or no way to select per note): Trill major 2 (F1), fixed durations 0.5 s and 1 s (G1, G#1)."
+    ]
+  },
+  "expression": {
+    "dynamics": {
+      "lane": "CC11",
+      "target": {
+        "type": "cc",
+        "number": 1
+      },
+      "translate": {
+        "from_cc": 11,
+        "to_cc": 1,
+        "forward_original": false
+      },
+      "note": "The script's expression mode is Modwheel (MidiModeMenu 2, ModwheelCC 1, as in the Owner's VEP template): CC1 sets note volume and timbre. CC11 would only act on the part gain, so the composer's CC11 is translated to CC1 and not forwarded."
+    },
+    "vibrato": {
+      "lane": "CC1",
+      "target": null,
+      "note": "The flute samples have no vibrato control. Composer CC1 (vibrato) is dropped for this part, because CC1 is its dynamics."
+    }
+  },
+  "techniques": [
+    {
+      "id": "ordinario",
+      "path": "Ord",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 36
+      },
+      "overlap": "global_state"
+    },
+    {
+      "id": "fortepiano",
+      "path": "sfp",
+      "support": "approximated",
+      "select": {
+        "method": "keyswitch",
+        "note": 45
+      },
+      "overlap": "global_state",
+      "note": "IRCAM 'Fortepiano'."
+    },
+    {
+      "id": "sforzando",
+      "path": "sfz",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 37
+      },
+      "overlap": "global_state"
+    },
+    {
+      "id": "staccato",
+      "path": "Stac",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 38
+      },
+      "overlap": "global_state"
+    },
+    {
+      "id": "flutter",
+      "path": "Flz",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 39
+      },
+      "overlap": "global_state"
+    },
+    {
+      "id": "trill_min2",
+      "path": "Trill",
+      "support": "approximated",
+      "select": {
+        "method": "keyswitch",
+        "note": 40
+      },
+      "overlap": "global_state",
+      "note": "Trill of a minor second. The major second (F1) has no distinct token."
+    },
+    {
+      "id": "pizzicato",
+      "path": "Pizz",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 42
+      },
+      "overlap": "global_state",
+      "note": "Flute pizzicato (key slap)."
+    }
+  ],
+  "fallback_policy": "Declared fallback first, then another part of the same performer, then ordinario with a visible report. Nothing is silent.",
+  "mics": {
+    "scheme": "acoustic_samples_109",
+    "note": "IRCAM samples are one stereo close recording with no mic positions.",
+    "channels": []
+  },
+  "load": {
+    "residency": "resident",
+    "note": "UVI streams the sample starts; RAM is measured in docs/PERFORMER.md."
+  }
+}

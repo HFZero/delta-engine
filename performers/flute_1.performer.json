@@ -1,0 +1,30 @@
+{
+  "name": "flute_1",
+  "leader": "V_Fl_1",
+  "channel": 1,
+  "default": "Ord",
+  "parts": [
+    {
+      "token": "V_Fl_1",
+      "profilePath": "../profiles/as_flute_modelled.profile.json"
+    },
+    {
+      "token": "IR_Fl_Cls",
+      "profilePath": "../profiles/ircam_solo2_flute_cls.profile.json"
+    },
+    {
+      "token": "IR_Fl_Ext",
+      "profilePath": "../profiles/ircam_solo2_flute_ext.profile.json"
+    },
+    {
+      "token": "IR_Fl_Trns",
+      "profilePath": "../profiles/ircam_solo2_flute_trns.profile.json"
+    }
+  ],
+  "init": [
+    {
+      "controller": 11,
+      "value": 80
+    }
+  ]
+}

@@ -94,7 +94,7 @@ public:
 private:
     struct Parsed { Performer performer; juce::StringArray warnings; };
     Parsed parse(const juce::var& request) const;
-    PerformerPart parsePart(const juce::var& part, juce::StringArray& warnings) const;
+    PerformerPart parsePart(const juce::var& part, const juce::File& baseDir, juce::StringArray& warnings) const;
     void syncLocked(Performer& p);
     juce::var partBody(const PerformerPart& part) const;
     juce::var describeLocked(const Performer& p) const;

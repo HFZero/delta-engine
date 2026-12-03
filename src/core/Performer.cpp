@@ -83,7 +83,7 @@ StringArray PerformerService::splitPath(const String& path)
     return out;
 }
 
-PerformerPart PerformerService::parsePart(const var& part, StringArray& warnings) const
+PerformerPart PerformerService::parsePart(const var& part, const juce::File& baseDir, StringArray& warnings) const
 {
     if (!part.isObject())
         pr::fail(pr::err::invalidField, "parts[] entries must be objects");
@@ -93,7 +93,7 @@ PerformerPart PerformerService::parsePart(const var& part, StringArray& warnings
     var profile = part["profile"];
     if (pr::has(part, "profilePath"))
     {
-        const juce::File f(part["profilePath"].toString());
+        const juce::File f = baseDir.getChildFile(part["profilePath"].toString()); // absolute paths stay as they are
         if (!f.existsAsFile())
             pr::fail(pr::err::invalidField, "profilePath not found: " + f.getFullPathName());
         profile = juce::JSON::parse(f);
@@ -186,6 +186,7 @@ PerformerService::Parsed PerformerService::parse(const var& request) const
     r.performer.name = pr::requireString(request, "name");
     if (!pr::isValidToken(r.performer.name))
         pr::fail(pr::err::invalidToken, "'name' must match ^[A-Za-z0-9_]{1,64}$");
+    const juce::File base = request["baseDir"].toString().isNotEmpty() ? juce::File(request["baseDir"].toString()) : store.directory();
     const var parts = request["parts"];
     if (!parts.isArray() || parts.getArray()->isEmpty())
         pr::fail(pr::err::missingField, "'parts' must be a non-empty array");
@@ -193,7 +194,7 @@ PerformerService::Parsed PerformerService::parse(const var& request) const
         pr::fail(pr::err::invalidField, "at most 16 parts per performer");
     for (auto& p : *parts.getArray())
     {
-        auto part = parsePart(p, r.warnings);
+        auto part = parsePart(p, base, r.warnings);
         for (auto& q : r.performer.parts)
             if (q.token == part.token)
                 pr::fail(pr::err::invalidField, "part '" + part.token + "' is listed twice");
@@ -333,6 +334,8 @@ var PerformerService::load(const String& name, const std::optional<String>& path
         pr::fail(pr::err::stateError, "performer file is not a JSON object: " + file.getFullPathName());
     if (!def.hasProperty("name"))
         def.getDynamicObject()->setProperty("name", name);
+    if (!def.hasProperty("baseDir")) // relative profilePath values are resolved against the definition file
+        def.getDynamicObject()->setProperty("baseDir", file.getParentDirectory().getFullPathName());
     return define(def);
 }
 

@@ -1,0 +1,99 @@
+{
+  "schema": "delta.library_profile/v1",
+  "profile_id": "ircam.solo2.flute.trns",
+  "revision": 1,
+  "status": "draft",
+  "kind": "sampled",
+  "key": {
+    "V": "UVI",
+    "L": "IR2",
+    "I": [
+      "Fl"
+    ],
+    "S": [
+      "Solo"
+    ],
+    "C": [
+      "Trns"
+    ]
+  },
+  "label": "IRCAM Solo Instruments 2, Flute, Transitions (UVI preset '_Flute Transitions KS Wheel')",
+  "roles": {
+    "standalone": true,
+    "layer_of": []
+  },
+  "provenance": {
+    "sources": [
+      "IRCAM Solo Instruments 2 manual, 'Layers & Keyswitches - Flute' (Documents/Ircam_Solo_Instruments_2_MANUAL.pdf)",
+      "UVI preset program XML read from the Owner's Cubase/VEP template (read only), 2026-12-04: MidiModeMenu=2, ModwheelCC=1, ReverbOnOff=0"
+    ],
+    "verified_by_owner": false,
+    "unverified": [
+      "Keyswitch note numbers follow the manual's names (C1 etc.) read with UVI naming (C3 = 60, so C1 = 36); to be confirmed against the instrument (see docs/PERFORMER.md, check list).",
+      "Token mapping of IRCAM names to the registry is approximate where marked 'approximated'.",
+      "Not mapped (no registry token or no way to select per note): Ordinario/Aeolian and Ordinario/Flatterzunge transitions (C#1-E1), chromatic scale (G#1)."
+    ]
+  },
+  "expression": {
+    "dynamics": {
+      "lane": "CC11",
+      "target": {
+        "type": "cc",
+        "number": 1
+      },
+      "translate": {
+        "from_cc": 11,
+        "to_cc": 1,
+        "forward_original": false
+      },
+      "note": "The script's expression mode is Modwheel (MidiModeMenu 2, ModwheelCC 1, as in the Owner's VEP template): CC1 sets note volume and timbre. CC11 would only act on the part gain, so the composer's CC11 is translated to CC1 and not forwarded."
+    },
+    "vibrato": {
+      "lane": "CC1",
+      "target": null,
+      "note": "The flute samples have no vibrato control. Composer CC1 (vibrato) is dropped for this part, because CC1 is its dynamics."
+    }
+  },
+  "techniques": [
+    {
+      "id": "crescendo",
+      "path": "cresc",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 41
+      },
+      "overlap": "global_state"
+    },
+    {
+      "id": "crescendo_decrescendo",
+      "path": "swell",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 42
+      },
+      "overlap": "global_state"
+    },
+    {
+      "id": "decrescendo",
+      "path": "dim",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 43
+      },
+      "overlap": "global_state"
+    }
+  ],
+  "fallback_policy": "Declared fallback first, then another part of the same performer, then ordinario with a visible report. Nothing is silent.",
+  "mics": {
+    "scheme": "acoustic_samples_109",
+    "note": "IRCAM samples are one stereo close recording with no mic positions.",
+    "channels": []
+  },
+  "load": {
+    "residency": "resident",
+    "note": "UVI streams the sample starts; RAM is measured in docs/PERFORMER.md."
+  }
+}
