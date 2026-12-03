@@ -26,9 +26,29 @@
           "items": {
             "type": "object",
             "required": ["token", "plugin"],
-            "properties": { "token": { "$ref": "#/$defs/token" }, "plugin": { "$ref": "#/$defs/pluginRef" }, "state": { "$ref": "#/$defs/token" }, "onTop": { "type": "boolean" } }
+            "properties": { "token": { "$ref": "#/$defs/token" }, "plugin": { "$ref": "#/$defs/pluginRef" }, "state": { "$ref": "#/$defs/token" }, "onTop": { "type": "boolean" }, "init": { "type": "object", "required": ["events"], "properties": { "events": { "$ref": "#/$defs/initEvents" }, "delayMs": { "type": "integer", "minimum": 0, "maximum": 60000 } } } }
           }
         }
+      }
+    },
+    "initEvent": {
+      "description": "Init event: like an event but without `at`; no notes.",
+      "type": "object",
+      "properties": { "channel": { "type": "integer", "minimum": 1, "maximum": 16 } },
+      "oneOf": [
+        { "properties": { "type": { "const": "param" }, "id": { "type": "string", "minLength": 1 }, "value": { "type": "number", "minimum": 0, "maximum": 1 } }, "required": ["type", "id", "value"], "additionalProperties": false },
+        { "properties": { "type": { "const": "cc" }, "channel": { "type": "integer", "minimum": 1, "maximum": 16 }, "controller": { "type": "integer", "minimum": 0, "maximum": 127 }, "value": { "type": "integer", "minimum": 0, "maximum": 127 } }, "required": ["type", "channel", "controller", "value"], "additionalProperties": false },
+        { "properties": { "type": { "const": "pitchBend" }, "channel": { "type": "integer", "minimum": 1, "maximum": 16 }, "value": { "type": "integer", "minimum": 0, "maximum": 16383 } }, "required": ["type", "channel", "value"], "additionalProperties": false }
+      ]
+    },
+    "initEvents": { "type": "array", "maxItems": 256, "items": { "$ref": "#/$defs/initEvent" } },
+    "initFile": {
+      "description": "<stateDir>/<token>.init.json",
+      "type": "object",
+      "required": ["format", "version", "token", "delayMs", "events"],
+      "properties": {
+        "format": { "const": "delta-engine-init" }, "version": { "const": 1 }, "token": { "$ref": "#/$defs/token" },
+        "delayMs": { "type": "integer", "minimum": 0, "maximum": 60000 }, "events": { "$ref": "#/$defs/initEvents" }, "savedAt": { "type": "string" }
       }
     },
     "id": { "description": "Any JSON value, echoed verbatim." },
@@ -92,6 +112,9 @@
         { "properties": { "cmd": { "const": "instrument.params.get" }, "token": { "$ref": "#/$defs/token" }, "ids": { "type": "array", "maxItems": 4096, "items": { "type": "string" } } }, "required": ["token", "ids"] },
         { "properties": { "cmd": { "const": "instrument.params.set" }, "token": { "$ref": "#/$defs/token" }, "values": { "type": "array", "maxItems": 4096, "items": { "type": "object", "required": ["id"], "properties": { "id": { "type": "string" }, "value": { "type": "number", "minimum": 0, "maximum": 1 }, "text": { "type": "string" } }, "anyOf": [ { "required": ["value"] }, { "required": ["text"] } ] } } }, "required": ["token", "values"] },
         { "properties": { "cmd": { "const": "instrument.params.fromText" }, "token": { "$ref": "#/$defs/token" }, "items": { "type": "array", "maxItems": 4096, "items": { "type": "object", "required": ["id", "text"], "properties": { "id": { "type": "string" }, "text": { "type": "string" } } } } }, "required": ["token", "items"] },
+        { "properties": { "cmd": { "const": "instrument.init.set" }, "token": { "$ref": "#/$defs/token" }, "events": { "$ref": "#/$defs/initEvents" }, "delayMs": { "type": "integer", "minimum": 0, "maximum": 60000 } }, "required": ["token", "events"] },
+        { "properties": { "cmd": { "enum": ["instrument.init.get", "instrument.init.clear"] }, "token": { "$ref": "#/$defs/token" } }, "required": ["token"] },
+        { "properties": { "cmd": { "const": "instrument.init.apply" }, "token": { "$ref": "#/$defs/token" }, "delayMs": { "type": "integer", "minimum": 0, "maximum": 60000 } }, "required": ["token"] },
         { "properties": { "cmd": { "const": "events.schedule" }, "token": { "$ref": "#/$defs/token" }, "events": { "type": "array", "maxItems": 4096, "items": { "$ref": "#/$defs/event" } } }, "required": ["token", "events"] }
       ]
     },
@@ -166,6 +189,16 @@
             }
           },
           "required": ["event", "tokens"]
+        },
+        {
+          "properties": {
+            "event": { "const": "initApplied" },
+            "token": { "$ref": "#/$defs/token" },
+            "source": { "enum": ["load", "restore", "template", "apply"] },
+            "applied": { "type": "integer", "minimum": 0 }, "failed": { "type": "integer", "minimum": 0 },
+            "delayMs": { "type": "integer", "minimum": 0 }
+          },
+          "required": ["event", "token", "source", "applied", "failed", "delayMs"]
         },
         {
           "properties": { "event": { "const": "dropped" }, "count": { "type": "integer", "minimum": 1 } },

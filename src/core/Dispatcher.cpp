@@ -202,6 +202,23 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
     if (cmd == "instrument.state.restore")
         return controller.restoreState(pr::requireToken(p), pr::optBool(p, "allowInProcessDescribe").value_or(false));
 
+    if (cmd == "instrument.init.set")
+    {
+        const auto token = pr::requireToken(p);
+        return controller.initSet(token, p.hasProperty("events") ? p["events"] : var(),
+                                  static_cast<int>(pr::optInt(p, "delayMs", 0, 60000).value_or(0)));
+    }
+    if (cmd == "instrument.init.get")
+        return controller.initGet(pr::requireToken(p));
+    if (cmd == "instrument.init.clear")
+        return controller.initClear(pr::requireToken(p));
+    if (cmd == "instrument.init.apply")
+    {
+        const auto delay = pr::optInt(p, "delayMs", 0, 60000);
+        return controller.initApply(pr::requireToken(p),
+                                    delay ? std::optional<int>(static_cast<int>(*delay)) : std::nullopt);
+    }
+
     if (cmd.startsWith("template."))
     {
         if (templates == nullptr)

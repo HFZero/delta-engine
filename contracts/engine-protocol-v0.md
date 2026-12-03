@@ -258,6 +258,49 @@ sounds right. The file's own checksum (corruption check) is verified separately 
 placement in the file is applied to the token. `allowInProcessDescribe` (default false) has the same meaning and risk as in
 `instrument.load` (used only when the token is not loaded yet); the reply carries `describedInProcess` (bool).
 
+### Init events (`instrument.init.*`)
+
+Some plugins (Kontakt / Samplemodeling libraries) do not reliably keep MIDI-controller values in their saved state.
+DELTA therefore stores, per Registry token, a list of **init events** that the engine sends automatically after the
+instrument is loaded or restored, so it always starts in the same configuration. The list lives in
+`<stateDir>/<token>.init.json` (independent of the state file, so it can exist before any state was saved):
+
+```json
+{"format":"delta-engine-init","version":1,"token":"SM_Vc_Solo","delayMs":0,"savedAt":"...",
+ "events":[{"type":"cc","channel":1,"controller":29,"value":0},{"type":"cc","channel":1,"controller":25,"value":127}]}
+```
+
+Events have the shape of `events.schedule` events **without `at`**: `cc`, `pitchBend` and `param` only (no notes). At most
+256 events. Validation is all-or-nothing (`invalid_field`, `events[i]: ...`).
+
+- `instrument.init.set {token, events, delayMs?}`: replaces the token's list. The token need not be loaded. `delayMs`
+  (0-60000, default 0) is how long after load/restore the events are sent; it is implemented by scheduling them at
+  `position + delayMs` (no timer thread), so with Kontakt a delay gives the sampler time to finish loading. A previous
+  file is kept as `<token>.init.<UTC timestamp>.json`. Reply `{token, count, delayMs, path, previousBackup|null, savedAt}`.
+- `instrument.init.get {token}`: `{token, exists, events, delayMs, savedAt|null}` (`exists:false` and `events:[]` if none).
+- `instrument.init.clear {token}`: moves the file to `<token>.init.<timestamp>.json` (never deleted). Reply
+  `{token, cleared, previousBackup|null}`; `cleared:false` if there was none.
+- `instrument.init.apply {token, delayMs?}`: re-sends the stored list now (`delayMs` overrides the stored delay). The
+  token must be loaded (`not_loaded`). Reply `{token, exists, applied, failed, delayMs, errors?}`; with nothing stored
+  `exists:false`, `applied:0`.
+
+**When they are sent.** After `instrument.load` returns from the plugin, after `instrument.state.restore` has applied the
+state (so init values win over the restored ones), and after a `template.load` entry (below). Both replies then carry
+`"init":{"applied","failed","delayMs"}` (only when the token has init events). Events go through the normal event path
+(`at:"now"`, or the delayed position), so they appear in the `played` stream (except `param`). Each event is sent on its
+own: a `param` whose `id` does not exist counts as `failed` and the others still go out. A broken init file never turns
+a successful load/restore into an error; it is reported as `failed:1`.
+
+**Event.** `{"event":"initApplied","token","source":"load"|"restore"|"template"|"apply","applied","failed","delayMs"}` on
+the `instruments` topic, published when the events have been scheduled (with `delayMs` > 0 that is before they are due).
+
+**Templates.** `template.save` copies each token's init events into its template entry as
+`"init":{"events":[...],"delayMs":N}` (omitted if the token has none). `template.load` applies, for every instrument it
+loads, the template's `init` if present, otherwise the token's stored list, after the state restore and exactly once
+(the load itself does not send them again). The template's copy does not overwrite the token's stored list. Instruments
+skipped because they were already loaded are left untouched. The per-instrument status of `template.status` gains
+`init: "applied"|"none"`; events that fail to send mark the entry failed (`reason` "loaded, but init events not applied ...").
+
 ### `events.schedule`
 
 ```json
@@ -414,11 +457,12 @@ A template is a named list of Registry tokens with how to load each, stored at
 ```json
 {"format":"delta-engine-template","version":1,"name":"film","savedAt":"...",
  "instruments":[{"token":"SM_Vc_Solo","plugin":{"format":"VST3","fileOrIdentifier":"/Library/Audio/Plug-Ins/VST3/SM Cello.vst3","name":"SM Cello"},
-                 "state":"SM_Vc_Solo","onTop":true}]}
+                 "state":"SM_Vc_Solo","onTop":true,
+                 "init":{"events":[{"type":"cc","channel":1,"controller":29,"value":0}],"delayMs":0}}]}
 ```
 
 `state` (optional) names a token whose `<token>.state.json` is applied after loading, if that file exists and was saved
-for the same plugin. `onTop` (optional) sets the token's always-on-top flag.
+for the same plugin. `onTop` (optional) sets the token's always-on-top flag. `init` (optional) holds init events, see "Init events".
 
 - `template.save {"name","tokens"?,"overwrite"?}`: writes the template from the currently loaded instruments (or only
   `tokens`, in that order; `not_loaded` if one is not loaded). `state` is set for tokens that have a state file. An

@@ -46,6 +46,8 @@ private:
         PluginRef plugin;
         juce::String stateToken; // empty = none
         std::optional<bool> onTop;
+        juce::var initEvents; // void = none in the template (the token's stored init events are used)
+        int initDelayMs = 0;
     };
     struct ItemResult
     {
@@ -53,6 +55,7 @@ private:
         juce::String status; // loaded | skipped | failed
         juce::String reason;
         juce::String state;  // applied | none | "" (skipped / failed before load)
+        juce::String init;   // applied | none | "" (skipped / failed before load)
         double loadMs = 0.0;
         std::int64_t rssBytes = 0;
     };

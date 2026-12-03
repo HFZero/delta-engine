@@ -97,8 +97,10 @@ struct Rig
     delta::TemplateService templates;
     delta::Dispatcher dispatcher;
 
-    explicit Rig(double sampleRate = 48000.0, int blockSize = 128, delta::IWindowHost* windows = nullptr)
-        : store(tmp.dir.getChildFile("state")),
+    /** `stateDir` (optional) reuses an existing state directory, e.g. to simulate an engine restart. */
+    explicit Rig(double sampleRate = 48000.0, int blockSize = 128, delta::IWindowHost* windows = nullptr,
+                 const juce::File& stateDir = {})
+        : store(stateDir == juce::File() ? tmp.dir.getChildFile("state") : stateDir),
           scanService(tmp.dir.getChildFile("state").getChildFile("plugin-cache.json"), juce::File(DELTA_TEST_SCANNER)),
           hub(engine),
           controller(engine, store, loader, scanService, [](const std::function<void()>& f) { f(); }, windows),

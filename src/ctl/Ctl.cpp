@@ -3,6 +3,7 @@
 //   delta-engine-ctl [--socket PATH] play <token> <note> <velocity> <durationMs>
 //   delta-engine-ctl [--socket PATH] params <token> [filter]   (compact table of the instrument's parameters)
 //   delta-engine-ctl [--socket PATH] latency [--reset]   (live-play latency table from engine.latency)
+//   delta-engine-ctl [--socket PATH] init <token> set [ch=N] [delay=MS] cc:29=0 bend:8192 param:<id>=0.5 ... | get | clear | apply [delay=MS]
 //   delta-engine-ctl [--socket PATH] watch    (subscribe to "played" + "instruments", print lines until Ctrl-C)
 #include "common/SocketPath.h"
 #include <cerrno>
@@ -168,6 +169,67 @@ static int printLatency(int fd, bool reset)
     return 0;
 }
 
+// `init <token> set|get|clear|apply ...`: per-instrument init events (instrument.init.*). Events default to channel 1;
+// `ch=N` changes the channel of the events after it; `delay=MS` is the delay before they are sent.
+static std::string buildInitCommand(const std::string& token, const std::string& verb, char** args, int count, std::string& error)
+{
+    using juce::var;
+    auto* cmd = new juce::DynamicObject();
+    var holder(cmd);
+    cmd->setProperty("id", "init");
+    cmd->setProperty("cmd", juce::String("instrument.init.") + verb);
+    cmd->setProperty("token", juce::String(token));
+    int channel = 1;
+    juce::Array<var> events;
+    for (int k = 0; k < count; ++k)
+    {
+        const juce::String a(args[k]);
+        if (a.startsWith("ch="))
+            channel = a.fromFirstOccurrenceOf("=", false, false).getIntValue();
+        else if (a.startsWith("delay="))
+            cmd->setProperty("delayMs", a.fromFirstOccurrenceOf("=", false, false).getIntValue());
+        else if (verb == "set" && (a.startsWith("cc:") || a.startsWith("bend:") || a.startsWith("param:")))
+        {
+            auto* e = new juce::DynamicObject();
+            const auto body = a.fromFirstOccurrenceOf(":", false, false);
+            if (a.startsWith("cc:") && body.contains("="))
+            {
+                e->setProperty("type", "cc");
+                e->setProperty("channel", channel);
+                e->setProperty("controller", body.upToFirstOccurrenceOf("=", false, false).getIntValue());
+                e->setProperty("value", body.fromFirstOccurrenceOf("=", false, false).getIntValue());
+            }
+            else if (a.startsWith("bend:"))
+            {
+                e->setProperty("type", "pitchBend");
+                e->setProperty("channel", channel);
+                e->setProperty("value", body.getIntValue());
+            }
+            else if (a.startsWith("param:") && body.contains("="))
+            {
+                e->setProperty("type", "param");
+                e->setProperty("id", body.upToLastOccurrenceOf("=", false, false));
+                e->setProperty("value", body.fromLastOccurrenceOf("=", false, false).getDoubleValue());
+            }
+            else
+            {
+                delete e;
+                error = "bad event '" + a.toStdString() + "' (use cc:<n>=<v>, bend:<v>, param:<id>=<0..1>)";
+                return {};
+            }
+            events.add(var(e));
+        }
+        else
+        {
+            error = "unexpected argument '" + a.toStdString() + "'";
+            return {};
+        }
+    }
+    if (verb == "set")
+        cmd->setProperty("events", var(events));
+    return juce::JSON::toString(holder, true).toStdString();
+}
+
 int main(int argc, char** argv)
 {
     std::string socketPath = delta::defaultSocketPath();
@@ -179,7 +241,7 @@ int main(int argc, char** argv)
     }
     if (i >= argc)
     {
-        std::cerr << "usage: delta-engine-ctl [--socket PATH] '<json>' | play <token> <note> <velocity> <durationMs> | params <token> [filter] | latency [--reset] | watch\n";
+        std::cerr << "usage: delta-engine-ctl [--socket PATH] '<json>' | play <token> <note> <velocity> <durationMs> | params <token> [filter] | init <token> set|get|clear|apply ... | latency [--reset] | watch\n";
         return 64;
     }
 
@@ -202,6 +264,32 @@ int main(int argc, char** argv)
         const int rc = printLatency(fd, argc - i >= 2 && std::string(argv[i + 1]) == "--reset");
         ::close(fd);
         return rc;
+    }
+
+    if (first == "init")
+    {
+        const std::string verb = argc - i >= 3 ? argv[i + 2] : "";
+        if (verb != "set" && verb != "get" && verb != "clear" && verb != "apply")
+        {
+            std::cerr << "usage: delta-engine-ctl init <token> set [ch=N] [delay=MS] cc:29=0 ... | get | clear | apply [delay=MS]\n";
+            return 64;
+        }
+        std::string error;
+        const auto cmd = buildInitCommand(argv[i + 1], verb, argv + i + 3, argc - i - 3, error);
+        if (!error.empty())
+        {
+            std::cerr << "delta-engine-ctl: " << error << "\n";
+            return 64;
+        }
+        if (!request(fd, cmd, reply))
+        {
+            std::cerr << "delta-engine-ctl: connection closed without a reply\n";
+            return 1;
+        }
+        std::cout << reply << "\n";
+        ::close(fd);
+        const auto parsed = juce::JSON::parse(juce::String(reply));
+        return parsed.isObject() && static_cast<bool>(parsed["ok"]) ? 0 : 1;
     }
 
     if (first == "params")

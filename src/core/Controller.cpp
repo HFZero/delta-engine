@@ -339,7 +339,27 @@ var Controller::doLoad(const String& token, PluginRef plugin, const juce::Plugin
     return reply;
 }
 
-var Controller::load(const String& token, PluginRef plugin, int scanTimeoutMs, bool allowInProcessDescribe)
+/** Adds `init:{applied,failed,delayMs}` to a load / restore reply when the token has init events. */
+static void addInitSummary(var& reply, const var& summary)
+{
+    if (static_cast<bool>(summary["exists"]))
+        reply.getDynamicObject()->setProperty("init", pr::makeObject({ { "applied", summary["applied"] },
+                                                                      { "failed", summary["failed"] },
+                                                                      { "delayMs", summary["delayMs"] } }));
+}
+
+/** Init events must never turn a successful load / restore into an error reply (a broken init file counts as failed). */
+var Controller::applyInitQuietly(const String& token, const String& source)
+{
+    try { return applyInitEvents(token, source); }
+    catch (const pr::ProtocolError& e)
+    {
+        return pr::makeObject({ { "exists", true }, { "applied", 0 }, { "failed", 1 }, { "delayMs", 0 }, { "errors", var(juce::Array<var>{ e.error.message }) } });
+    }
+}
+
+var Controller::load(const String& token, PluginRef plugin, int scanTimeoutMs, bool allowInProcessDescribe,
+                     bool applyInit)
 {
     plugin.format = normaliseFormat(plugin.format);
     {
@@ -350,7 +370,10 @@ var Controller::load(const String& token, PluginRef plugin, int scanTimeoutMs, b
     // An explicit load retries a previously blocked file (a failed attempt costs at most scanTimeoutMs).
     bool inProcess = false;
     const auto desc = resolveDescription(plugin, scanTimeoutMs, true, allowInProcessDescribe, &inProcess);
-    return onMain([&] { return doLoad(token, std::move(plugin), desc ? &*desc : nullptr, inProcess); });
+    auto reply = onMain([&] { return doLoad(token, std::move(plugin), desc ? &*desc : nullptr, inProcess); });
+    if (applyInit)
+        addInitSummary(reply, applyInitQuietly(token, "load"));
+    return reply;
 }
 
 var Controller::unload(const String& token)
@@ -523,7 +546,8 @@ var Controller::saveState(const String& token)
     });
 }
 
-var Controller::restoreState(const String& token, bool allowInProcessDescribe, const String& stateToken)
+var Controller::restoreState(const String& token, bool allowInProcessDescribe, const String& stateToken,
+                             bool applyInit)
 {
     StateFile file;
     if (auto err = store.load(stateToken.isNotEmpty() ? stateToken : token, file); err.isNotEmpty())
@@ -539,7 +563,7 @@ var Controller::restoreState(const String& token, bool allowInProcessDescribe, c
     if (newlyLoaded)
         desc = resolveDescription(file.plugin, defaultScanTimeoutMs, true, allowInProcessDescribe, &inProcess); // not on the message thread
 
-    return onMain([&] {
+    auto reply = onMain([&] {
         double loadMs = 0.0;
         if (newlyLoaded)
             loadMs = static_cast<double>(doLoad(token, file.plugin, desc ? &*desc : nullptr, inProcess)["loadMs"]);
@@ -570,6 +594,10 @@ var Controller::restoreState(const String& token, bool allowInProcessDescribe, c
                                 { "describedInProcess", inProcess },
                                 { "savedAt", file.savedAt } });
     });
+    // After the plugin has finished restoring (setStateInformation has returned).
+    if (applyInit)
+        addInitSummary(reply, applyInitQuietly(token, "restore"));
+    return reply;
 }
 
 // ---- events ------------------------------------------------------------------------------------
@@ -709,6 +737,152 @@ var Controller::scheduleEvents(const String& token, const var& events)
         results.add(var(o));
     }
     return pr::makeObject({ { "accepted", accepted }, { "results", var(results) } });
+}
+
+// ---- init events -------------------------------------------------------------------------------
+var Controller::normaliseInitEvents(const var& events)
+{
+    if (!events.isArray())
+        pr::fail(events.isVoid() ? pr::err::missingField : pr::err::invalidField, "'events' must be an array");
+    const auto* arr = events.getArray();
+    if (arr->size() > 256)
+        pr::fail(pr::err::invalidField, "at most 256 init events");
+
+    juce::Array<var> out;
+    int index = 0;
+    for (const auto& ev : *arr)
+    {
+        try
+        {
+            if (!ev.isObject())
+                pr::fail(pr::err::invalidField, "event must be an object");
+            if (pr::has(ev, "at"))
+                pr::fail(pr::err::invalidField, "init events have no 'at' (they are sent right after loading)");
+            const auto type = pr::requireString(ev, "type");
+            if (type == "cc")
+                out.add(pr::makeObject({ { "type", type }, { "channel", static_cast<int>(pr::requireInt(ev, "channel", 1, 16)) },
+                                         { "controller", static_cast<int>(pr::requireInt(ev, "controller", 0, 127)) },
+                                         { "value", static_cast<int>(pr::requireInt(ev, "value", 0, 127)) } }));
+            else if (type == "pitchBend")
+                out.add(pr::makeObject({ { "type", type }, { "channel", static_cast<int>(pr::requireInt(ev, "channel", 1, 16)) },
+                                         { "value", static_cast<int>(pr::requireInt(ev, "value", 0, 16383)) } }));
+            else if (type == "param")
+            {
+                const auto id = pr::requireString(ev, "id");
+                if (id.isEmpty())
+                    pr::fail(pr::err::invalidField, "'id' must not be empty");
+                out.add(pr::makeObject({ { "type", type }, { "id", id }, { "value", static_cast<double>(requireUnitValue(ev)) } }));
+            }
+            else
+                pr::fail(pr::err::invalidField, "'type' must be cc, pitchBend or param (notes are not init events)");
+        }
+        catch (pr::ProtocolError& e)
+        {
+            e.error.message = "events[" + String(index) + "]: " + e.error.message;
+            throw;
+        }
+        ++index;
+    }
+    return var(out);
+}
+
+var Controller::initSet(const String& token, const var& events, int delayMs)
+{
+    const auto normalised = normaliseInitEvents(events);
+    InitFile file;
+    juce::File backup;
+    if (auto err = store.saveInit(token, normalised, delayMs, file, &backup); err.isNotEmpty())
+        pr::fail(pr::err::stateError, err);
+    return pr::makeObject({ { "token", token }, { "count", normalised.size() }, { "delayMs", delayMs },
+                            { "path", store.initFileFor(token).getFullPathName() },
+                            { "previousBackup", backup == juce::File() ? var() : var(backup.getFullPathName()) },
+                            { "savedAt", file.savedAt } });
+}
+
+var Controller::initGet(const String& token)
+{
+    InitFile file;
+    bool exists = false;
+    if (auto err = store.loadInit(token, file, exists); err.isNotEmpty())
+        pr::fail(pr::err::stateError, err);
+    if (!exists)
+        return pr::makeObject({ { "token", token }, { "exists", false }, { "events", var(juce::Array<var>()) }, { "delayMs", 0 },
+                                { "savedAt", var() } });
+    return pr::makeObject({ { "token", token }, { "exists", true }, { "events", file.events }, { "delayMs", file.delayMs },
+                            { "savedAt", file.savedAt } });
+}
+
+var Controller::initClear(const String& token)
+{
+    bool had = false;
+    juce::File backup;
+    if (auto err = store.clearInit(token, had, &backup); err.isNotEmpty())
+        pr::fail(pr::err::stateError, err);
+    return pr::makeObject({ { "token", token }, { "cleared", had },
+                            { "previousBackup", backup == juce::File() ? var() : var(backup.getFullPathName()) } });
+}
+
+var Controller::initApply(const String& token, std::optional<int> delayMs)
+{
+    (void) requireEntry(token);
+    auto r = applyInitEvents(token, "apply", {}, delayMs);
+    r.getDynamicObject()->setProperty("token", token);
+    return r;
+}
+
+var Controller::applyInitEvents(const String& token, const String& source, const var& eventsIn,
+                                std::optional<int> delayOverride)
+{
+    var events = eventsIn;
+    int delayMs = 0;
+    if (events.isVoid())
+    {
+        InitFile file;
+        bool exists = false;
+        if (auto err = store.loadInit(token, file, exists); err.isNotEmpty())
+            pr::fail(pr::err::stateError, err);
+        if (!exists)
+            return pr::makeObject({ { "exists", false }, { "applied", 0 }, { "failed", 0 }, { "delayMs", 0 } });
+        events = file.events;
+        delayMs = file.delayMs;
+    }
+    if (delayOverride)
+        delayMs = *delayOverride;
+
+    // Delayed events are scheduled at a future engine position, so no timer or thread is needed.
+    const std::int64_t at = engine.position() + static_cast<std::int64_t>(delayMs * engine.sampleRate() / 1000.0);
+    int applied = 0, failed = 0;
+    juce::Array<var> errors;
+    for (const auto& ev : *events.getArray())
+    {
+        auto* copy = ev.getDynamicObject()->clone().release();
+        if (delayMs > 0)
+            copy->setProperty("at", static_cast<juce::int64>(at));
+        else
+            copy->setProperty("at", "now");
+        juce::Array<var> one;
+        one.add(var(copy));
+        try
+        {
+            (void) scheduleEvents(token, var(one));
+            ++applied;
+        }
+        catch (const pr::ProtocolError& e)
+        {
+            ++failed;
+            errors.add(e.error.message);
+        }
+    }
+
+    if (hub != nullptr)
+        hub->publish(topic::instruments,
+                     pr::toLine(pr::makeObject({ { "event", "initApplied" }, { "token", token }, { "source", source },
+                                                 { "applied", applied }, { "failed", failed }, { "delayMs", delayMs } }))
+                         .toStdString());
+    auto reply = pr::makeObject({ { "exists", true }, { "applied", applied }, { "failed", failed }, { "delayMs", delayMs } });
+    if (!errors.isEmpty())
+        reply.getDynamicObject()->setProperty("errors", var(errors));
+    return reply;
 }
 
 var Controller::latency(bool reset)

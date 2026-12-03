@@ -130,6 +130,10 @@ $ctl '{"id":4,"cmd":"events.schedule","token":"SM_Vc_Solo","events":[
   {"at":"now","type":"cc","channel":1,"controller":1,"value":90},
   {"at":"now","type":"noteOn","channel":1,"note":55,"velocity":96}]}'
 
+# 4b. init events: controller values re-sent after every load / restore / template load (stored under the token)
+$ctl init SM_Vc_Solo set cc:29=0 cc:34=0 cc:14=0 cc:10=64 cc:31=64 cc:25=127   # ch=N and delay=MS are optional
+$ctl init SM_Vc_Solo get        # also: clear | apply
+
 # 5. save / restore state (a second save keeps the first as <token>.state.<timestamp>.json)
 $ctl '{"id":5,"cmd":"instrument.state.save","token":"SM_Vc_Solo"}'
 $ctl '{"id":6,"cmd":"instrument.unload","token":"SM_Vc_Solo"}'

@@ -180,4 +180,102 @@ String StateStore::load(const String& token, StateFile& out) const
     return {};
 }
 
+// ---- init events -----------------------------------------------------------------------------
+static std::filesystem::path uniqueInitBackup(const juce::File& dir, const String& token)
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const String stamp = StateStore::nowIso(true);
+    fs::path backup;
+    for (int n = 0;; ++n)
+    {
+        backup = dir.getChildFile(token + ".init." + stamp + (n == 0 ? String() : "-" + String(n)) + ".json")
+                     .getFullPathName().toStdString();
+        if (!fs::exists(backup, ec))
+            return backup;
+    }
+}
+
+String StateStore::saveInit(const String& token, const juce::var& events, int delayMs, InitFile& out,
+                            juce::File* previousBackup) const
+{
+    namespace fs = std::filesystem;
+    if (!protocol::isValidToken(token))
+        return "invalid token";
+    if (auto r = dir.createDirectory(); r.failed())
+        return "cannot create state directory: " + r.getErrorMessage();
+
+    out.events = events;
+    out.delayMs = delayMs;
+    out.savedAt = nowIso(false);
+    const auto doc = protocol::makeObject({ { "format", "delta-engine-init" }, { "version", 1 }, { "token", token },
+                                            { "delayMs", delayMs }, { "events", events }, { "savedAt", out.savedAt } });
+    const std::string text = juce::JSON::toString(doc, false).toStdString() + "\n";
+
+    const fs::path finalPath = initFileFor(token).getFullPathName().toStdString();
+    const fs::path tmpPath = finalPath.string() + ".tmp";
+    if (!writeFileDurably(tmpPath, text))
+        return "cannot write temp file " + String(tmpPath.string());
+
+    std::error_code ec;
+    if (previousBackup != nullptr)
+        *previousBackup = juce::File();
+    if (fs::exists(finalPath, ec))
+    {
+        const auto backup = uniqueInitBackup(dir, token);
+        fs::copy_file(finalPath, backup, fs::copy_options::none, ec);
+        if (ec)
+        {
+            fs::remove(tmpPath, ec);
+            return "cannot back up previous init file: " + String(ec.message());
+        }
+        if (previousBackup != nullptr)
+            *previousBackup = juce::File(String(backup.string()));
+    }
+    fs::rename(tmpPath, finalPath, ec);
+    if (ec)
+        return "cannot replace init file: " + String(ec.message());
+    return {};
+}
+
+String StateStore::loadInit(const String& token, InitFile& out, bool& exists) const
+{
+    exists = false;
+    if (!protocol::isValidToken(token))
+        return "invalid token";
+    const auto file = initFileFor(token);
+    if (!file.existsAsFile())
+        return {};
+    juce::var doc;
+    if (juce::JSON::parse(file.loadFileAsString(), doc).failed() || !doc.isObject() || !doc["events"].isArray())
+        return "init file is not valid: " + file.getFullPathName();
+    out.events = doc["events"];
+    out.delayMs = doc["delayMs"].isInt() ? static_cast<int>(doc["delayMs"]) : 0;
+    out.savedAt = doc["savedAt"].toString();
+    exists = true;
+    return {};
+}
+
+String StateStore::clearInit(const String& token, bool& hadFile, juce::File* backup) const
+{
+    namespace fs = std::filesystem;
+    hadFile = false;
+    if (backup != nullptr)
+        *backup = juce::File();
+    if (!protocol::isValidToken(token))
+        return "invalid token";
+    const fs::path finalPath = initFileFor(token).getFullPathName().toStdString();
+    std::error_code ec;
+    if (!fs::exists(finalPath, ec))
+        return {};
+    hadFile = true;
+    const auto target = uniqueInitBackup(dir, token);
+    fs::rename(finalPath, target, ec);
+    if (ec)
+        return "cannot move init file aside: " + String(ec.message());
+    if (backup != nullptr)
+        *backup = juce::File(String(target.string()));
+    return {};
+}
+
 } // namespace delta
