@@ -73,6 +73,15 @@ std::optional<PluginRef> Controller::loadedPlugin(const String& token) const
     return it->second.plugin;
 }
 
+std::optional<int> Controller::slotOf(const String& token) const
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    auto it = entries.find(token);
+    if (it == entries.end())
+        return std::nullopt;
+    return it->second.slot;
+}
+
 void Controller::setDeviceInfo(const DeviceInfo& info)
 {
     std::lock_guard<std::mutex> lock(mutex);

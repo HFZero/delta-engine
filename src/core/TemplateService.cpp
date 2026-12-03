@@ -113,6 +113,12 @@ var TemplateService::save(const String& name, const std::optional<juce::StringAr
     doc->setProperty("name", name);
     doc->setProperty("savedAt", savedAt);
     doc->setProperty("instruments", var(instruments));
+    if (acoustics != nullptr)
+    {
+        const auto block = acoustics->exportConfig(tokens);
+        if (!block.isVoid())
+            doc->setProperty("acoustics", block);
+    }
     const auto text = juce::JSON::toString(var(doc), false);
 
     juce::TemporaryFile tmp(file);
@@ -124,7 +130,7 @@ var TemplateService::save(const String& name, const std::optional<juce::StringAr
 }
 
 // ---- parse ---------------------------------------------------------------------------------------
-std::vector<TemplateService::Item> TemplateService::parse(const String& name) const
+std::vector<TemplateService::Item> TemplateService::parse(const String& name, var* acousticsBlock) const
 {
     if (!isValidName(name))
         pr::fail(pr::err::invalidField, "'name' must match ^[A-Za-z0-9_-]{1,64}$");
@@ -184,6 +190,13 @@ std::vector<TemplateService::Item> TemplateService::parse(const String& name) co
         }
         items.push_back(std::move(it));
     }
+    if (doc.hasProperty("acoustics"))
+    {
+        if (auto err = AcousticsService::validateConfig(doc["acoustics"]); err.isNotEmpty())
+            bad("template '" + name + "': acoustics: " + err);
+        if (acousticsBlock != nullptr)
+            *acousticsBlock = doc["acoustics"];
+    }
     return items;
 }
 
@@ -191,7 +204,7 @@ std::vector<TemplateService::Item> TemplateService::parse(const String& name) co
 var TemplateService::load(const String& name)
 {
     auto job = std::make_shared<Job>();
-    job->items = parse(name);
+    job->items = parse(name, &job->acoustics);
     job->name = name;
     job->startMs = juce::Time::getMillisecondCounterHiRes();
     job->rssBytes = processRssBytes();
@@ -300,6 +313,16 @@ TemplateService::ItemResult TemplateService::loadOne(const Item& item)
     return stateNote.isEmpty() ? finish("loaded", {}) : finish("failed", "loaded, but " + stateNote);
 }
 
+// Applies the template's acoustics block (hall, balance, placements; enables when it says so). Never fails the job.
+void TemplateService::applyAcoustics(Job& job)
+{
+    if (job.acoustics.isVoid() || acoustics == nullptr)
+        return;
+    const auto problem = acoustics->applyConfig(job.acoustics);
+    std::lock_guard<std::mutex> lock(mutex);
+    job.acousticsResult = problem.isEmpty() ? String("applied") : "failed: " + problem;
+}
+
 void TemplateService::run(std::shared_ptr<Job> job)
 {
     std::lock_guard<std::mutex> runLock(runMutex);
@@ -316,6 +339,8 @@ void TemplateService::run(std::shared_ptr<Job> job)
             r = { job->items[static_cast<size_t>(i)].token, "failed", "cancelled (engine shutting down)", {}, {}, 0.0, 0 };
         else
             r = loadOne(job->items[static_cast<size_t>(i)]);
+        if (i + 1 == total && !cancelled)
+            applyAcoustics(*job); // before the job is reported done
 
         std::lock_guard<std::mutex> lock(mutex);
         job->results.push_back(r);
@@ -331,6 +356,8 @@ void TemplateService::run(std::shared_ptr<Job> job)
     }
     if (total == 0)
     {
+        if (!cancelled)
+            applyAcoustics(*job);
         std::lock_guard<std::mutex> lock(mutex);
         job->running = false;
         job->endMs = juce::Time::getMillisecondCounterHiRes();
@@ -371,6 +398,8 @@ var TemplateService::snapshotLocked(const Job& j, bool full) const
         o->setProperty("elapsedMs", now - j.startMs);
         o->setProperty("rssBytes", static_cast<juce::int64>(j.rssBytes));
         o->setProperty("instruments", var(per));
+        if (j.acousticsResult.isNotEmpty())
+            o->setProperty("acoustics", j.acousticsResult);
     }
     return body;
 }

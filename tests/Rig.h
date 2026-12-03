@@ -1,5 +1,6 @@
 // Shared test fixtures: a complete headless engine stack (no device, no plugins, no display).
 #pragma once
+#include "core/Acoustics.h"
 #include "core/Controller.h"
 #include "core/Dispatcher.h"
 #include "core/PluginScanService.h"
@@ -95,6 +96,7 @@ struct Rig
     delta::EventHub hub;
     delta::Controller controller;
     delta::TemplateService templates;
+    delta::AcousticsService acoustics;
     delta::Dispatcher dispatcher;
 
     /** `stateDir` (optional) reuses an existing state directory, e.g. to simulate an engine restart. */
@@ -105,8 +107,11 @@ struct Rig
           hub(engine),
           controller(engine, store, loader, scanService, [](const std::function<void()>& f) { f(); }, windows),
           templates(controller, store, &hub),
-          dispatcher(controller, &hub, &templates)
+          acoustics(engine, controller, store),
+          dispatcher(controller, &hub, &templates, &acoustics)
     {
+        templates.setAcoustics(&acoustics);
+        acoustics.configure({}); // the delta-acoustics checkout the tests were built with (if any)
         controller.setEventHub(&hub);
         engine.prepare(sampleRate, blockSize);
     }

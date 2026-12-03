@@ -31,6 +31,27 @@ FetchContent_Declare(Catch2
   GIT_SHALLOW    TRUE)
 FetchContent_MakeAvailable(JUCE Catch2)
 
+# ---- optional: DELTA Acoustics (reverb / room engine, static library, no dependencies on JUCE) ----------
+# cmake -B build -DDELTA_ACOUSTICS_DIR=/path/to/delta-acoustics   (turns DELTA_WITH_ACOUSTICS ON by default)
+# Without it the engine builds and runs exactly as before; acoustics.* commands then report "available": false.
+set(DELTA_ACOUSTICS_DIR "" CACHE PATH "Path to the delta-acoustics checkout (enables DELTA_WITH_ACOUSTICS)")
+if(DELTA_ACOUSTICS_DIR AND EXISTS "${DELTA_ACOUSTICS_DIR}/CMakeLists.txt")
+  set(_delta_acoustics_default ON)
+else()
+  set(_delta_acoustics_default OFF)
+endif()
+option(DELTA_WITH_ACOUSTICS "Link DELTA Acoustics into the engine output" ${_delta_acoustics_default})
+if(DELTA_WITH_ACOUSTICS)
+  if(NOT EXISTS "${DELTA_ACOUSTICS_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR "DELTA_WITH_ACOUSTICS=ON needs -DDELTA_ACOUSTICS_DIR=<delta-acoustics checkout> (not found: '${DELTA_ACOUSTICS_DIR}')")
+  endif()
+  # EXCLUDE_FROM_ALL: only the static target we link is built (not the shared library, tools or tests).
+  add_subdirectory("${DELTA_ACOUSTICS_DIR}" "${CMAKE_BINARY_DIR}/delta-acoustics" EXCLUDE_FROM_ALL)
+  message(STATUS "DELTA Acoustics: ON (${DELTA_ACOUSTICS_DIR})")
+else()
+  message(STATUS "DELTA Acoustics: OFF")
+endif()
+
 # Shared JUCE configuration for all of our targets.
 add_library(delta_juce_config INTERFACE)
 target_compile_definitions(delta_juce_config INTERFACE
@@ -66,7 +87,8 @@ add_library(delta_engine_core STATIC
   src/core/EventHub.cpp
   src/core/Dispatcher.cpp
   src/core/SocketServer.cpp
-  src/core/RenderClock.cpp)
+  src/core/RenderClock.cpp
+  src/core/Acoustics.cpp)
 target_include_directories(delta_engine_core PUBLIC src)
 target_link_libraries(delta_engine_core
   PUBLIC  delta_juce_config
@@ -74,6 +96,13 @@ target_link_libraries(delta_engine_core
           juce::juce_audio_processors juce::juce_cryptography
   )
 target_compile_options(delta_engine_core PRIVATE -Wall -Wextra)
+if(DELTA_WITH_ACOUSTICS)
+  target_compile_definitions(delta_engine_core PUBLIC DELTA_WITH_ACOUSTICS=1
+                             DELTA_ACOUSTICS_DEFAULT_DIR="${DELTA_ACOUSTICS_DIR}")
+  target_link_libraries(delta_engine_core PUBLIC delta_acoustics_live)
+else()
+  target_compile_definitions(delta_engine_core PUBLIC DELTA_WITH_ACOUSTICS=0)
+endif()
 if(APPLE)
   # JUCE's AudioUnit hosting (juce_AudioUnitPluginFormat.mm, AUGenericView) needs CoreAudioKit, but the
   # juce_audio_processors module does not link it (only plugin-client AU targets and juce_audio_utils do).
@@ -133,7 +162,8 @@ add_executable(delta-engine-tests
   tests/ScanTests.cpp
   tests/TemplateTests.cpp
   tests/ParamTests.cpp
-  tests/InitTests.cpp)
+  tests/InitTests.cpp
+  tests/AcousticsTests.cpp)
 add_dependencies(delta-engine-tests delta-engine-scan)
 target_compile_definitions(delta-engine-tests PRIVATE DELTA_TEST_SCANNER="$<TARGET_FILE:delta-engine-scan>"
   DELTA_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")

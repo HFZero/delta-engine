@@ -109,9 +109,12 @@ struct PendingGreater
 
 Engine::Engine()
     : fifoBuffer(new ScheduledEvent[EngineConfig::fifoCapacity]),
+      acousticsOut(new float[2 * acousticsPiece]()),
       playedBuffer(new PlayedRecord[EngineConfig::playedFifoCapacity]),
       heap(new Pending[EngineConfig::pendingCapacity])
 {
+    for (auto& a : acousticsId)
+        a.store(-1);
     for (auto& l : live)
         l.store(nullptr);
     for (auto& g : gens)
@@ -354,7 +357,16 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
         }
     }
 
-    // Render and sum to the stereo bus.
+    // Render and sum to the stereo bus. Instruments routed to an acoustics source are not mixed dry: the sink
+    // returns the whole mic mix (direct + early + late) for them.
+    AcousticsSink* const sink = acousticsSink.load();
+    const float* srcL[AcousticsSink::maxSources];
+    const float* srcR[AcousticsSink::maxSources];
+    int numSrc = 0;
+    if (sink != nullptr)
+        for (int i = 0; i < AcousticsSink::maxSources; ++i)
+            srcL[i] = srcR[i] = nullptr;
+
     for (int slotIndex = 0; slotIndex < EngineConfig::maxInstruments; ++slotIndex)
     {
         auto* p = inst[static_cast<size_t>(slotIndex)];
@@ -365,6 +377,18 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
         const float* l = buf.getReadPointer(0);
         const float* r = buf.getReadPointer(p->mainOutputChannels() > 1 ? 1 : 0);
         latencyProbe.onInstrumentBlock(slotIndex, l, r, n, blockStart, blockStartNs, sr.load(std::memory_order_relaxed));
+
+        if (sink != nullptr)
+        {
+            const int id = acousticsId[static_cast<size_t>(slotIndex)].load(std::memory_order_relaxed);
+            if (id >= 0 && id < AcousticsSink::maxSources)
+            {
+                srcL[id] = l;
+                srcR[id] = p->mainOutputChannels() > 1 ? r : nullptr;
+                numSrc = std::max(numSrc, id + 1);
+                continue;
+            }
+        }
 
         if (numChannels >= 2)
         {
@@ -379,7 +403,59 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
         }
     }
 
+    if (sink != nullptr)
+    {
+        const auto a0 = std::chrono::steady_clock::now();
+        float* const accL = acousticsOut.get();
+        float* const accR = acousticsOut.get() + acousticsPiece;
+        for (int p0 = 0; p0 < n; p0 += acousticsPiece)
+        {
+            const int m = std::min(acousticsPiece, n - p0);
+            const float* pl[AcousticsSink::maxSources];
+            const float* pr[AcousticsSink::maxSources];
+            for (int i = 0; i < numSrc; ++i)
+            {
+                pl[i] = srcL[i] != nullptr ? srcL[i] + p0 : nullptr;
+                pr[i] = srcR[i] != nullptr ? srcR[i] + p0 : nullptr;
+            }
+            sink->process(pl, pr, numSrc, accL, accR, m);
+            if (numChannels >= 2)
+            {
+                float* o0 = out[0] + offset + p0;
+                float* o1 = out[1] + offset + p0;
+                for (int i = 0; i < m; ++i) { o0[i] += accL[i]; o1[i] += accR[i]; }
+            }
+            else if (numChannels == 1)
+            {
+                float* o0 = out[0] + offset + p0;
+                for (int i = 0; i < m; ++i) o0[i] += 0.5f * (accL[i] + accR[i]);
+            }
+        }
+        const double used = std::chrono::duration<double>(std::chrono::steady_clock::now() - a0).count();
+        const float ratio = static_cast<float>(used * sr.load(std::memory_order_relaxed) / n);
+        acousticsCpu.store(0.9f * acousticsCpu.load(std::memory_order_relaxed) + 0.1f * ratio, std::memory_order_relaxed);
+    }
+    else if (acousticsCpu.load(std::memory_order_relaxed) != 0.0f)
+        acousticsCpu.store(0.0f, std::memory_order_relaxed);
+
     pos.store(blockEnd, std::memory_order_release);
+}
+
+bool Engine::setAcousticsSink(AcousticsSink* sink)
+{
+    acousticsSink.store(sink); // seq_cst
+    return waitForBlockBoundary();
+}
+
+void Engine::setAcousticsRoute(int slot, int sourceId)
+{
+    if (slot >= 0 && slot < EngineConfig::maxInstruments)
+        acousticsId[static_cast<size_t>(slot)].store(sourceId >= 0 && sourceId < AcousticsSink::maxSources ? sourceId : -1);
+}
+
+int Engine::acousticsRoute(int slot) const
+{
+    return slot >= 0 && slot < EngineConfig::maxInstruments ? acousticsId[static_cast<size_t>(slot)].load() : -1;
 }
 
 Engine::Attached Engine::attach(std::unique_ptr<Instrument> instrument)
@@ -405,6 +481,7 @@ std::unique_ptr<Instrument> Engine::detach(int slot)
         return nullptr;
     const auto idx = static_cast<size_t>(slot);
 
+    acousticsId[idx].store(-1); // back to dry; the acoustics service re-routes a slot only for a loaded token
     live[idx].store(nullptr); // new callbacks will not see it
     gens[idx].fetch_add(1);   // invalidates events still queued for it
 

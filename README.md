@@ -30,6 +30,10 @@ built-in test instrument so everything is testable on Linux without third-party 
 
 ## Build
 
+DELTA Acoustics (optional): add `-DDELTA_ACOUSTICS_DIR=/path/to/delta-acoustics` to the configure line (turns `DELTA_WITH_ACOUSTICS` on);
+start the engine with `--acoustics-dir /path/to/delta-acoustics`, then `delta-engine-ctl acoustics enable`. See
+`contracts/engine-protocol-v0.md`, "DELTA Acoustics".
+
 Dependencies (JUCE 8.0.12 and Catch2 3.5.4) are fetched by CMake `FetchContent`; the first configure needs network access.
 
 ```sh

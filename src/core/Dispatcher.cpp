@@ -1,4 +1,5 @@
 #include "Dispatcher.h"
+#include <cmath>
 
 namespace delta
 {
@@ -14,7 +15,61 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
     const auto& cmd = req.cmd;
 
     if (cmd == "engine.status")
-        return controller.status();
+    {
+        auto body = controller.status();
+        if (acoustics != nullptr)
+            body.getDynamicObject()->setProperty("acoustics", acoustics->summary());
+        return body;
+    }
+
+    if (cmd.startsWith("acoustics."))
+    {
+        if (acoustics == nullptr)
+            pr::fail(pr::err::invalidRequest, cmd + " is not available on this engine instance");
+        auto optStr = [&](const char* key) -> std::optional<String> {
+            if (!pr::has(p, key))
+                return std::nullopt;
+            if (!p[key].isString())
+                pr::fail(pr::err::invalidField, String("'") + key + "' must be a string");
+            return p[key].toString();
+        };
+        auto db = [&](const char* key) {
+            if (!pr::has(p, key))
+                pr::fail(pr::err::missingField, String("missing field '") + key + "'");
+            const auto v = pr::optNumber(p, key);
+            if (!v || !std::isfinite(*v) || *v < -200.0 || *v > 60.0)
+                pr::fail(pr::err::invalidField, String("'") + key + "' must be a number of dB (-200..60)");
+            return static_cast<float>(*v);
+        };
+        if (cmd == "acoustics.status")
+            return acoustics->status();
+        if (cmd == "acoustics.enable")
+            return acoustics->enable(optStr("hall"), optStr("mix"), optStr("mode"));
+        if (cmd == "acoustics.disable")
+            return acoustics->disable();
+        if (cmd == "acoustics.hall.set")
+            return acoustics->hallSet(pr::requireString(p, "hall"), optStr("mix"), optStr("mode"));
+        if (cmd == "acoustics.source.set")
+        {
+            const auto token = pr::requireToken(p);
+            String why;
+            const auto parsed = AcousticsPlacement::fromVar(p, why);
+            if (!parsed)
+                pr::fail(pr::err::invalidField, why);
+            return acoustics->sourceSet(token, *parsed);
+        }
+        if (cmd == "acoustics.source.remove")
+            return acoustics->sourceRemove(pr::requireToken(p));
+        if (cmd == "acoustics.balance.set")
+        {
+            const float d = db("direct_db"), e = db("early_db"), l = db("late_db");
+            std::optional<float> wet;
+            if (pr::has(p, "wet_db"))
+                wet = db("wet_db");
+            return acoustics->balanceSet(d, e, l, wet);
+        }
+        pr::fail(pr::err::unknownCommand, "unknown command '" + cmd + "'");
+    }
 
     if (cmd == "engine.latency")
         return controller.latency(pr::optBool(p, "reset").value_or(false));

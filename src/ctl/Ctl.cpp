@@ -4,6 +4,9 @@
 //   delta-engine-ctl [--socket PATH] params <token> [filter]   (compact table of the instrument's parameters)
 //   delta-engine-ctl [--socket PATH] latency [--reset]   (live-play latency table from engine.latency)
 //   delta-engine-ctl [--socket PATH] init <token> set [ch=N] [delay=MS] cc:29=0 bend:8192 param:<id>=0.5 ... | get | clear | apply [delay=MS]
+//   delta-engine-ctl [--socket PATH] acoustics status | enable [hall] [mix=M] [mode=compose|mix|render] | disable
+//                    | hall <hall> [mix=M] [mode=X] | source <token> <position> | source <token> <x> <y> <z> [az]
+//                    | remove <token> | balance <direct_db> <early_db> <late_db> [wet_db]
 //   delta-engine-ctl [--socket PATH] watch    (subscribe to "played" + "instruments", print lines until Ctrl-C)
 #include "common/SocketPath.h"
 #include <cerrno>
@@ -230,6 +233,125 @@ static std::string buildInitCommand(const std::string& token, const std::string&
     return juce::JSON::toString(holder, true).toStdString();
 }
 
+// `acoustics <verb> ...`: builds the acoustics.* request. Returns "" and sets `error` on a usage problem.
+static std::string buildAcousticsCommand(char** args, int count, std::string& error)
+{
+    using juce::var;
+    auto* cmd = new juce::DynamicObject();
+    var holder(cmd);
+    cmd->setProperty("id", "ac");
+    const std::string verb = count >= 1 ? args[0] : "";
+    auto num = [&](int k) { return juce::String(args[k]).getDoubleValue(); };
+    auto isNum = [&](int k) { return juce::String(args[k]).containsOnly("+-.0123456789eE") && juce::String(args[k]).isNotEmpty(); };
+    auto options = [&](int from) { // mix=M mode=X
+        for (int k = from; k < count; ++k)
+        {
+            const juce::String a(args[k]);
+            if (a.startsWith("mix=") || a.startsWith("mode="))
+                cmd->setProperty(a.upToFirstOccurrenceOf("=", false, false), a.fromFirstOccurrenceOf("=", false, false));
+            else
+            {
+                error = "unexpected argument '" + a.toStdString() + "'";
+                return false;
+            }
+        }
+        return true;
+    };
+    if (verb == "status" && count == 1)
+        cmd->setProperty("cmd", "acoustics.status");
+    else if (verb == "disable" && count == 1)
+        cmd->setProperty("cmd", "acoustics.disable");
+    else if (verb == "enable")
+    {
+        cmd->setProperty("cmd", "acoustics.enable");
+        int from = 1;
+        if (count >= 2 && !juce::String(args[1]).contains("="))
+            cmd->setProperty("hall", juce::String(args[from++]));
+        if (!options(from))
+            return {};
+    }
+    else if (verb == "hall" && count >= 2)
+    {
+        cmd->setProperty("cmd", "acoustics.hall.set");
+        cmd->setProperty("hall", juce::String(args[1]));
+        if (!options(2))
+            return {};
+    }
+    else if (verb == "source" && count == 3 && !isNum(2))
+    {
+        cmd->setProperty("cmd", "acoustics.source.set");
+        cmd->setProperty("token", juce::String(args[1]));
+        cmd->setProperty("position", juce::String(args[2]));
+    }
+    else if (verb == "source" && (count == 5 || count == 6) && isNum(2) && isNum(3) && isNum(4) && (count == 5 || isNum(5)))
+    {
+        cmd->setProperty("cmd", "acoustics.source.set");
+        cmd->setProperty("token", juce::String(args[1]));
+        cmd->setProperty("x", num(2));
+        cmd->setProperty("y", num(3));
+        cmd->setProperty("z", num(4));
+        if (count == 6)
+            cmd->setProperty("az", num(5));
+    }
+    else if (verb == "remove" && count == 2)
+    {
+        cmd->setProperty("cmd", "acoustics.source.remove");
+        cmd->setProperty("token", juce::String(args[1]));
+    }
+    else if (verb == "balance" && (count == 4 || count == 5) && isNum(1) && isNum(2) && isNum(3) && (count == 4 || isNum(4)))
+    {
+        cmd->setProperty("cmd", "acoustics.balance.set");
+        cmd->setProperty("direct_db", num(1));
+        cmd->setProperty("early_db", num(2));
+        cmd->setProperty("late_db", num(3));
+        if (count == 5)
+            cmd->setProperty("wet_db", num(4));
+    }
+    else
+    {
+        error = "usage: delta-engine-ctl acoustics status | enable [hall] [mix=M] [mode=X] | disable | hall <hall> [mix=M] [mode=X] "
+                "| source <token> <position> | source <token> <x> <y> <z> [az] | remove <token> | balance <direct_db> <early_db> <late_db> [wet_db]";
+        return {};
+    }
+    return juce::JSON::toString(holder, true).toStdString();
+}
+
+// Readable acoustics.status; the other acoustics verbs print the raw reply line.
+static void printAcousticsStatus(const juce::var& r)
+{
+    if (!static_cast<bool>(r["available"]))
+    {
+        std::printf("acoustics: not available (engine built without DELTA Acoustics)\n");
+        return;
+    }
+    const auto b = r["balance"];
+    std::printf("acoustics: %s, hall %s, mix %s, mode %s, %s\n", static_cast<bool>(r["enabled"]) ? "ENABLED" : "disabled",
+                r["hall"].toString().toRawUTF8(), r["mix"].toString().isEmpty() ? "(default)" : r["mix"].toString().toRawUTF8(),
+                r["mode"].toString().toRawUTF8(), r["version"].toString().toRawUTF8());
+    std::printf("balance: direct %.1f dB, early %.1f dB, late %.1f dB, wet %.1f dB; CPU %.1f%%\n", static_cast<double>(b["direct_db"]),
+                static_cast<double>(b["early_db"]), static_cast<double>(b["late_db"]), static_cast<double>(b["wet_db"]),
+                100.0 * static_cast<double>(r["cpuLoad"]));
+    for (const auto& s : *r["sources"].getArray())
+    {
+        const auto p = s["placement"];
+        const auto where = p.hasProperty("position") ? p["position"].toString()
+            : juce::String::formatted("x %.2f y %.2f z %.2f az %.1f", static_cast<double>(p["x"]), static_cast<double>(p["y"]),
+                                      static_cast<double>(p["z"]), static_cast<double>(p["az"]));
+        std::printf("  %-20s %-34s %s%s\n", s["token"].toString().toRawUTF8(), where.toRawUTF8(),
+                    static_cast<bool>(s["attached"]) ? "attached" : (static_cast<bool>(s["loaded"]) ? "waiting" : "not loaded"),
+                    static_cast<bool>(s["pendingMove"]) ? " (move pending)" : "");
+    }
+    if (r["lastError"].isString())
+        std::printf("last error: %s\n", r["lastError"].toString().toRawUTF8());
+    if (const auto* pos = r["positions"].getArray(); pos != nullptr && !pos->isEmpty())
+    {
+        std::printf("stage positions:");
+        for (const auto& n : *pos)
+            std::printf(" %s", n.toString().toRawUTF8());
+        std::printf("\n");
+    }
+}
+
 int main(int argc, char** argv)
 {
     std::string socketPath = delta::defaultSocketPath();
@@ -241,7 +363,7 @@ int main(int argc, char** argv)
     }
     if (i >= argc)
     {
-        std::cerr << "usage: delta-engine-ctl [--socket PATH] '<json>' | play <token> <note> <velocity> <durationMs> | params <token> [filter] | init <token> set|get|clear|apply ... | latency [--reset] | watch\n";
+        std::cerr << "usage: delta-engine-ctl [--socket PATH] '<json>' | play <token> <note> <velocity> <durationMs> | params <token> [filter] | init <token> set|get|clear|apply ... | latency [--reset] | acoustics <verb> ... | watch\n";
         return 64;
     }
 
@@ -257,6 +379,30 @@ int main(int argc, char** argv)
         const int rc = watch(fd);
         ::close(fd);
         return rc;
+    }
+
+    if (first == "acoustics")
+    {
+        std::string error;
+        const auto cmd = buildAcousticsCommand(argv + i + 1, argc - i - 1, error);
+        if (!error.empty())
+        {
+            std::cerr << "delta-engine-ctl: " << error << "\n";
+            return 64;
+        }
+        if (!request(fd, cmd, reply))
+        {
+            std::cerr << "delta-engine-ctl: connection closed without a reply\n";
+            return 1;
+        }
+        ::close(fd);
+        const auto parsed = juce::JSON::parse(juce::String(reply));
+        const bool ok = parsed.isObject() && static_cast<bool>(parsed["ok"]);
+        if (ok && std::string(argv[i + 1]) == "status")
+            printAcousticsStatus(parsed);
+        else
+            std::cout << reply << "\n";
+        return ok ? 0 : 1;
     }
 
     if (first == "latency")

@@ -64,6 +64,19 @@ struct PlayedRecord
     std::uint16_t data2 = 0;
 };
 
+/** Audio-thread consumer of the instrument outputs (DELTA Acoustics). Called once per render chunk, after every
+    instrument has rendered; must not allocate, lock or wait. `inL[id]` / `inR[id]` are the outputs of the instruments
+    routed to source `id` (nullptr = silent; `inR` nullptr = mono); `numIn` is one past the highest routed id. It OVERWRITES
+    outL / outR with the mix of all sources; the engine adds that to the master and mutes the routed instruments' dry signal. */
+class AcousticsSink
+{
+public:
+    virtual ~AcousticsSink() = default;
+    virtual void process(const float* const* inL, const float* const* inR, int numIn, float* outL, float* outR,
+                         int frames) noexcept = 0;
+    static constexpr int maxSources = 64;
+};
+
 /** A hosted processor plus its preallocated render scratch. Created on the message thread. */
 class Instrument
 {
@@ -175,6 +188,16 @@ public:
     /** Unpublishes, waits until the audio thread cannot be using it, returns ownership. */
     std::unique_ptr<Instrument> detach(int slot);
     int attachedCount() const;
+    // ---- acoustics routing (control thread) ---------------------------------------------------
+    /** Publishes (or, with nullptr, withdraws) the sink. Withdrawing waits until the audio thread has left any block
+        that may still use it; only then may the caller destroy the sink. False if the audio thread appears stuck. */
+    bool setAcousticsSink(AcousticsSink* sink);
+    /** Routes the instrument in `slot` to acoustics source `sourceId` (0..63); -1 = dry. Ignored while no sink is set. */
+    void setAcousticsRoute(int slot, int sourceId);
+    int acousticsRoute(int slot) const;
+    /** Share of the buffer time spent inside the sink, smoothed (0 when none). */
+    float acousticsLoad() const { return acousticsCpu.load(std::memory_order_relaxed); }
+
     /** Publishes a parameter-table snapshot for `instrument` (atomic swap), then waits until the audio thread has
         left any block that may still have used the previous snapshot, and only then releases it. */
     void publishParamTable(Instrument& instrument, std::shared_ptr<const ParamTable> table);
@@ -217,6 +240,12 @@ private:
     juce::AbstractFifo fifo { EngineConfig::fifoCapacity };
     std::unique_ptr<ScheduledEvent[]> fifoBuffer;
     std::mutex producerMutex;
+
+    static constexpr int acousticsPiece = 8192; // frames handed to the sink at once (larger chunks are split)
+    std::atomic<AcousticsSink*> acousticsSink { nullptr };
+    std::array<std::atomic<int>, EngineConfig::maxInstruments> acousticsId {};
+    std::unique_ptr<float[]> acousticsOut; // 2 * acousticsPiece, audio thread only
+    std::atomic<float> acousticsCpu { 0.0f };
 
     LatencyProbe latencyProbe;
     std::array<std::uint32_t, EngineConfig::maxInstruments> probeGen {}; // audio thread only

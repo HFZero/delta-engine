@@ -44,6 +44,8 @@ uses `id` itself; it is only for the client's correlation.
 | `too_many_instruments` | all 64 instrument slots are in use |
 | `queue_full` | event FIFO overflow, see `events.schedule` |
 | `state_error` | state file missing, unreadable, or failing its checksum |
+| `acoustics_unavailable` | an `acoustics.*` command on an engine built without DELTA Acoustics |
+| `acoustics_error` | DELTA Acoustics refused: hall / mix not found, presets missing |
 | `template_error` | template file missing, malformed, or of an unsupported version |
 | `template_exists` | `template.save` would overwrite an existing template (pass `overwrite:true`) |
 | `no_gui` | the engine runs without GUI support |
@@ -83,6 +85,7 @@ Result:
 | `anchor` | `{host_ns, position, sample_rate, speed}` | see Time model |
 | `hostNowNs` | int | now, on the anchor clock |
 | `tokens` | string[] | loaded instrument tokens |
+| `acoustics` | object | `{available, enabled, hall, mode, sources, cpuLoad}`, see "DELTA Acoustics" |
 | `counters` | object | `fifoOverflow`, `pendingOverflow`, `staleEvents`, `paramEventsStale`, `lateEvents`, `callbackOverruns` (cumulative; the last = audio callbacks that took longer than the buffer duration) |
 
 ### `engine.latency`
@@ -480,6 +483,67 @@ for the same plugin. `onTop` (optional) sets the token's always-on-top flag. `in
 - `template.list`: `{templates:[{name, path, valid, instruments, savedAt}]}` (backups are not listed).
 - `delta-engine --template <name>` starts that load at startup (socket already serving); a missing template is a
   warning on stderr, the engine keeps running.
+
+### DELTA Acoustics (`acoustics.*`)
+
+DELTA Acoustics is our own reverb / room engine (library `delta-acoustics`, live facade `dacoust_live`). It is linked into the engine
+when the engine is built with `-DDELTA_ACOUSTICS_DIR=<checkout>` (CMake option `DELTA_WITH_ACOUSTICS`, default ON when that
+directory is given, OFF otherwise). Without it the engine is unchanged and every `acoustics.*` command except `acoustics.status`
+fails with `acoustics_unavailable`.
+
+Model: one hall, one mic mix, one mode and one shared late field (tail); each loaded instrument (token) can be a **source** at a
+place in the hall. The engine renders every instrument into its own buffer; instruments that are sources are **not** mixed dry,
+the library returns the stereo mic mix (direct + early + late) of all of them, which goes to the master. Instruments that are not
+sources, and everything when acoustics is disabled, mix dry exactly as before. Zero added latency; the audio thread does not
+allocate, lock or wait (the library's `process` is single-threaded in the audio callback). Everything below runs on the socket
+thread / the engine's control side, never on the audio thread; building a hall or a source scene takes milliseconds to about a second.
+
+Engine start options: `--acoustics-dir <dir>` (the delta-acoustics checkout; presets are read from `<dir>/presets`; default = the
+directory the engine was built with) and `--acoustics-presets <dir>` (presets elsewhere).
+
+- `acoustics.status` -> `{available, enabled, version, hall, mix, mode, presetsDir, balance:{direct_db,early_db,late_db,wet_db},
+  positions:[stage position names of the current hall], sources:[{token, placement, loaded, attached, id?, pendingMove?}],
+  cpuLoad, lastError|null}`. `cpuLoad` is the share of the buffer time spent in the library (smoothed, 0 when disabled).
+  `attached` = the source is live in the library; `loaded` = the token's instrument is loaded.
+- `acoustics.enable {hall?, mix?, mode?}`: creates the hall and starts routing. Defaults: hall `abbey_road_studio1`, mix = the
+  mic file's `decca`, mode `compose` (`"compose"` FDN 16 / order 1, for playing live; `"mix"`; `"render"`, heavy). Values given
+  here (or stored earlier) are kept. Already enabled: with parameters it behaves like `acoustics.hall.set`, without it is a no-op.
+  Errors: `acoustics_error` (unknown hall / mix, presets not found), `invalid_field`. Reply: the `acoustics.status` body.
+- `acoustics.disable`: withdraws the sink and frees the library object (the tail is dropped); everything is dry again. The stored
+  placements, hall and balance are kept. Reply: status body.
+- `acoustics.hall.set {hall, mix?, mode?}`: switches hall / mix / mode. Enabled: a complete new state is built, then the audio thread
+  **cross-fades** old to new over 50 ms (about twice the CPU for 50 ms; the old tail is not cut); sources placed by a stage
+  position name move to the same-named position of the new hall, others keep their coordinates; on error (`acoustics_error`) the
+  old hall keeps running. Disabled: only stored (used at the next enable). `hall` may also be a path ending in `.json`.
+- `acoustics.source.set {token, position | x, y, z, az?}`: places the token's instrument in the hall. `position` is a stage
+  position name of the current hall (`positions` in the status, e.g. `"cellos"`, which also sets direction and directivity);
+  otherwise `x`,`y`,`z` in metres (hall coordinates: x towards the stage end, z up) and `az` degrees (0 = +x, default 0). Exactly one
+  form (else `invalid_field`; an unknown position is `invalid_field` too and nothing is stored). The placement is stored per token
+  even if the token is not loaded yet or acoustics is disabled; it takes effect when both are true (`attached` in the reply).
+  Moving an attached source hands the new scene over with a 50 ms cross-fade; if the library reports the previous hand-off still
+  pending (also right after a source was added, or while no audio runs) the reply is still `ok` with `pendingMove:true` and the
+  engine retries every 20 ms (newest target wins, up to 10 s; a failure ends up in `lastError`). Reply:
+  `{token, placement, attached, pendingMove, enabled}`.
+- `acoustics.source.remove {token}`: the instrument becomes dry again, the placement is forgotten. Reply `{token, removed}`.
+- `acoustics.balance.set {direct_db, early_db, late_db, wet_db?}`: gains in dB (-200..60; <= -120 = off) on the direct, early and
+  late buses and, optionally, on the whole acoustics output; ramped linearly per block (no zipper noise). Reply: status body.
+
+A source follows its token: unloading the instrument detaches the source, loading it again re-attaches it (within 20 ms); a changed
+sample rate (device switch) rebuilds the library object.
+
+Persistence: every change is written to `<stateDir>/acoustics.json` (`{"format":"delta-acoustics-state","version":1,"enabled","hall",
+"mix","mode","balance":{...},"sources":{"<token>":{"position"}|{"x","y","z","az"}}}`), and `delta-engine` reads it at startup, so a
+restart restores the hall, the placements, the balance and (if it was enabled) the running state. A damaged file is reported on
+stderr and in `lastError`; defaults are used. **Templates** carry the same block: `template.save` writes `"acoustics":{...}` (only
+the saved tokens' placements; omitted when acoustics is disabled and no source is placed) and `template.load` applies it after the
+instruments are loaded, before the job is `done` (`template.status.acoustics`: `"applied"` or `"failed: <reason>"`; a block that does not
+validate makes the template invalid, `template_error`).
+
+CLI: `delta-engine-ctl acoustics status | enable [hall] [mix=M] [mode=X] | disable | hall <hall> [mix=M] [mode=X] | source <token>
+<position> | source <token> <x> <y> <z> [az] | remove <token> | balance <direct_db> <early_db> <late_db> [wet_db]`.
+
+Error codes added: `acoustics_unavailable` (built without the library), `acoustics_error` (the library refused: hall / mix not found,
+presets missing).
 
 ### `engine.shutdown`
 

@@ -26,6 +26,8 @@ inline constexpr const char* stateError = "state_error";
 inline constexpr const char* noGui = "no_gui";
 inline constexpr const char* templateError = "template_error";
 inline constexpr const char* templateExists = "template_exists";
+inline constexpr const char* acousticsUnavailable = "acoustics_unavailable";
+inline constexpr const char* acousticsError = "acoustics_error";
 inline constexpr const char* internal = "internal_error";
 } // namespace err
 

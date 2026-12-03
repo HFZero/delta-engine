@@ -99,6 +99,8 @@ public:
     void setOnTop(const juce::String& token, bool onTop);
     /** The plugin a token was loaded with (nullopt if not loaded). */
     std::optional<PluginRef> loadedPlugin(const juce::String& token) const;
+    /** Engine slot of a loaded token (nullopt if not loaded). */
+    std::optional<int> slotOf(const juce::String& token) const;
     /** `engine.latency`: the live-play latency probe (see LatencyProbe.h), optionally reset afterwards. */
     juce::var latency(bool reset);
     juce::var scheduleEvents(const juce::String& token, const juce::var& events);

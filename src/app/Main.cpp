@@ -1,6 +1,7 @@
 // delta-engine: instrument server + audio engine. No main window; driven only by socket commands.
 #include "PluginWindows.h"
 #include "common/SocketPath.h"
+#include "core/Acoustics.h"
 #include "core/Controller.h"
 #include "core/Dispatcher.h"
 #include "core/PluginScanService.h"
@@ -57,6 +58,9 @@ const char* usage = R"(delta-engine [options]
   --buffer-size <n>      default 128
   --scanner <path>       plugin scanner executable (default: delta-engine-scan next to this executable)
   --template <name>      load <stateDir>/templates/<name>.template.json in the background at startup
+  --acoustics-dir <dir>  delta-acoustics checkout (DELTA Acoustics; engine built with -DDELTA_ACOUSTICS_DIR=...);
+                         presets are read from <dir>/presets (default: the directory the engine was built with)
+  --acoustics-presets <dir>  presets directory, if not <acoustics-dir>/presets
   --no-audio             do not open an audio device; run a timer-driven render clock instead
   --help
 )";
@@ -116,7 +120,14 @@ public:
         controller = std::make_unique<delta::Controller>(*engine, *store, *loader, *scanService, runOnMessageThread, windows.get());
         controller->setEventHub(hub.get());
         templates = std::make_unique<delta::TemplateService>(*controller, *store, hub.get());
-        dispatcher = std::make_unique<delta::Dispatcher>(*controller, hub.get(), templates.get());
+        acoustics = std::make_unique<delta::AcousticsService>(*engine, *controller, *store);
+        {
+            const auto cwd = juce::File::getCurrentWorkingDirectory();
+            acoustics->configure(value("--acoustics-dir").isNotEmpty() ? cwd.getChildFile(value("--acoustics-dir")) : juce::File(),
+                                 value("--acoustics-presets").isNotEmpty() ? cwd.getChildFile(value("--acoustics-presets")) : juce::File());
+        }
+        templates->setAcoustics(acoustics.get());
+        dispatcher = std::make_unique<delta::Dispatcher>(*controller, hub.get(), templates.get(), acoustics.get());
 
         if (noAudio)
         {
@@ -163,6 +174,10 @@ public:
                 std::cout << "delta-engine: loading template '" << templateName << "' (job " << jobId << ")" << std::endl;
         }
 
+        if (acoustics->available())
+            if (const auto msg = acoustics->restore(); msg.isNotEmpty())
+                std::cerr << "delta-engine: warning: " << msg << std::endl;
+
         std::signal(SIGINT, onSignal);
         std::signal(SIGTERM, onSignal);
         startTimer(100);
@@ -182,6 +197,8 @@ public:
             server->stop();
         if (templates != nullptr)
             templates->cancelAll();
+        if (acoustics != nullptr)
+            acoustics->stop(); // withdraws the sink before the instruments go; the saved "enabled" flag is kept
         if (controller != nullptr)
             controller->unloadAll();
         if (windows != nullptr)
@@ -190,6 +207,7 @@ public:
         deviceManager.closeAudioDevice();
         clock.reset(); // stops the render thread before the engine goes away
         dispatcher.reset();
+        acoustics.reset();
         templates.reset();
         controller.reset();
         hub.reset();
@@ -274,6 +292,7 @@ private:
     std::unique_ptr<delta::EventHub> hub;
     std::unique_ptr<delta::Controller> controller;
     std::unique_ptr<delta::TemplateService> templates;
+    std::unique_ptr<delta::AcousticsService> acoustics;
     std::unique_ptr<delta::Dispatcher> dispatcher;
     std::unique_ptr<delta::SocketServer> server;
     std::unique_ptr<delta::RenderClock> clock;

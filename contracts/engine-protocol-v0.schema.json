@@ -94,6 +94,17 @@
       "oneOf": [
         { "properties": { "cmd": { "const": "engine.status" } } },
         { "properties": { "cmd": { "const": "engine.latency" }, "reset": { "type": "boolean" } } },
+        { "properties": { "cmd": { "const": "acoustics.status" } } },
+        { "properties": { "cmd": { "const": "acoustics.enable" }, "hall": { "type": "string", "minLength": 1 }, "mix": { "type": "string" }, "mode": { "enum": ["compose", "mix", "render"] } } },
+        { "properties": { "cmd": { "const": "acoustics.disable" } } },
+        { "properties": { "cmd": { "const": "acoustics.hall.set" }, "hall": { "type": "string", "minLength": 1 }, "mix": { "type": "string" }, "mode": { "enum": ["compose", "mix", "render"] } }, "required": ["hall"] },
+        { "properties": { "cmd": { "const": "acoustics.source.set" }, "token": { "$ref": "#/$defs/token" } }, "required": ["token"],
+          "oneOf": [
+            { "properties": { "position": { "type": "string", "minLength": 1 } }, "required": ["position"], "not": { "anyOf": [{ "required": ["x"] }, { "required": ["y"] }, { "required": ["z"] }] } },
+            { "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" }, "az": { "type": "number" } }, "required": ["x", "y", "z"], "not": { "required": ["position"] } }
+          ] },
+        { "properties": { "cmd": { "const": "acoustics.source.remove" }, "token": { "$ref": "#/$defs/token" } }, "required": ["token"] },
+        { "properties": { "cmd": { "const": "acoustics.balance.set" }, "direct_db": { "type": "number", "minimum": -200, "maximum": 60 }, "early_db": { "type": "number", "minimum": -200, "maximum": 60 }, "late_db": { "type": "number", "minimum": -200, "maximum": 60 }, "wet_db": { "type": "number", "minimum": -200, "maximum": 60 } }, "required": ["direct_db", "early_db", "late_db"] },
         { "properties": { "cmd": { "const": "engine.shutdown" } } },
         { "properties": { "cmd": { "const": "instrument.list" } } },
         { "properties": { "cmd": { "enum": ["engine.subscribe", "engine.unsubscribe"] }, "topics": { "type": "array", "items": { "enum": ["played", "instruments", "template", "windows", "params"] } } }, "required": ["topics"] },
@@ -267,7 +278,7 @@
           "type": "object",
           "required": ["code", "message"],
           "properties": {
-            "code": { "enum": ["parse_error", "invalid_request", "unknown_command", "missing_field", "invalid_field", "invalid_token", "not_loaded", "already_loaded", "load_failed", "too_many_instruments", "queue_full", "state_error", "template_error", "template_exists", "no_gui", "internal_error"] },
+            "code": { "enum": ["parse_error", "invalid_request", "unknown_command", "missing_field", "invalid_field", "invalid_token", "not_loaded", "already_loaded", "load_failed", "too_many_instruments", "queue_full", "state_error", "template_error", "template_exists", "acoustics_unavailable", "acoustics_error", "no_gui", "internal_error"] },
             "message": { "type": "string" }
           }
         }
