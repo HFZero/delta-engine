@@ -29,7 +29,7 @@ d = call({"cmd": "performer.describe", "name": name})
 tokens = [p["token"] for p in d["parts"]]
 sr = call({"cmd": "engine.status"})["sampleRate"]
 out = f"/tmp/performer-probe-{int(time.time())}"
-cap = call({"cmd": "capture.start", "path": out, "tokens": tokens})
+cap = call({"cmd": "capture.start", "path": out, "tokens": tokens, "master": True})
 start = cap["startPosition"]
 now = call({"cmd": "engine.status"})["anchor"]["position"]
 t0 = now + int(1.0 * sr)
@@ -55,8 +55,9 @@ def rd(path):
 def db(x): return round(20 * np.log10(max(float(np.sqrt(np.mean(x ** 2))) if len(x) else 0, 1e-9)), 1)
 wins = [(0, .25), (.25, .75), (.75, 1.25), (1.25, 1.55)]
 print("\nRMS dBFS per window after note-on (A 0-.25  B .25-.75  C .75-1.25  D release .3 s)")
-print("%-8s" % "tech" + "".join("%-26s" % t for t in tokens))
-wav = {t: rd(os.path.join(out, t + ".wav")) for t in tokens}
+print("%-8s" % "tech" + "".join("%-26s" % t for t in tokens + ["master"]))
+wav = {t: rd(os.path.join(out, t + ".wav")) for t in tokens + ["master"]}
+tokens = tokens + ["master"]
 for i, t in enumerate(techs):
     on = t0 + i * span - start
     row = "%-8s" % t

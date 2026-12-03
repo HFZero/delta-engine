@@ -73,3 +73,8 @@ This is a summary for the next thread. Live details are on the Owner's Mac under
 - Is the old `:8765` scene_server still needed? The Owner or the Acoustics thread decides.
 - `master.meter` peak is max-since-reset. Should the editor reset it per poll?
 - Callback overruns occur during instrument load/restore (1–2 per restart). They are not heard during play, but worth a look.
+
+## Update 2026-12-04: flute performer
+
+`claude/flute-performer`: performers (`docs/PERFORMER.md`), flute_1 = modelled flute + IRCAM Cls/Ext/Trns, resident, one acoustics source.
+Live M1 now runs the build in `delta-engine-m0/build-performer` (start: `scripts/start-m1-performer.sh`); previous state files copied to `run/state/pre-performer-20261204/`.
