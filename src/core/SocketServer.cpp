@@ -4,6 +4,7 @@
 #include <cerrno>
 #include <csignal>
 #include <cstring>
+#include <fcntl.h>
 #include <filesystem>
 #include <poll.h>
 #include <mutex>
@@ -281,10 +282,16 @@ void SocketServer::clientLoop(int fd, Client* self)
     std::string buffer;
     char chunk[4096];
     bool open = true;
-    // macOS gives a Unix stream socket an 8 KB send buffer, Linux ~200 KB. The hub flushes a connection every
-    // few ms, so a small kernel buffer caps a fast reader's throughput below a busy event stream. Ask for room.
+    // Every write path relies on the socket never blocking (the hub must not stall on a slow client), and
+    // MSG_DONTWAIT is not honoured everywhere (observed on macOS): make the socket itself non-blocking.
+    // The connection thread only ever recv()s after poll() says readable, so this does not affect reads.
+    if (const int fl = ::fcntl(fd, F_GETFL, 0); fl >= 0)
+        ::fcntl(fd, F_SETFL, fl | O_NONBLOCK);
+    // macOS gives a Unix stream socket an 8 KB send buffer, Linux ~200 KB. Ask for room (a request, not a promise).
     {
-        const int sndbuf = static_cast<int>(std::max<size_t>(256 * 1024, std::min<size_t>(eventBufferLimit, 1024 * 1024)));
+        const int sndbuf = sendBufferOverride > 0
+            ? sendBufferOverride
+            : static_cast<int>(std::max<size_t>(256 * 1024, std::min<size_t>(eventBufferLimit, 1024 * 1024)));
         ::setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &sndbuf, sizeof(sndbuf));
     }
     auto conn = std::make_shared<Connection>(fd, eventBufferLimit, stopping);
