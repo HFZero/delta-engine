@@ -103,3 +103,39 @@ Next step for licence certainty: read the Ircam Forum licence, the CC Sampling P
 3. Name the exact modelled alto sax and flute/oboe/clarinet products in the template (SWAM or Acoustic Samples or Sample Modeling).
 4. Decide whether to chase OrchideaSOL: register with Ircam Forum and read the licence (private use only unless the licence says otherwise).
 5. Set IRCAM reverb off and expression = mod wheel in the saved state for every IRCAM instance (Mac action).
+
+## 8. Per-instrument matrix: modelling, IRCAM, and what else exists beyond IRCAM
+
+Scope rule (Owner, 2026-12-03): do not duplicate simple techniques. "Beyond IRCAM" lists only what IRCAM Solo Instruments 2 does not have, according to the technique lists in section 2.2.
+Modelling column: only what the sources in section 3 state; the unified CC tables on the Mac are authoritative and not yet merged here. **UNVERIFIED** = needs the Mac.
+
+| Instrument | Modelling gives (continuous, legato, vibrato, dynamics) | IRCAM adds (extended) | Beyond IRCAM (found so far) |
+|---|---|---|---|
+| Flute | SM Flutes / SWAM flutes (piccolo to bass), UVI AS flute: CC1/CC11, legato, vibrato | aeolian, flatterzunge, jet whistle, tongue ram, whistle tones, play-and-sing, multiphonics, key click, pizzicato | Nothing free. Geidai Flute DB (Tokyo Univ. of the Arts) techniques are all inside IRCAM's list; licence CC BY-NC-ND |
+| Oboe / English horn | SWAM double reeds (oboe, English horn, bassoon, contra): continuous, legato | multiphonics, blow without reed, kiss, lip glissando, double trills, key click | none found. IRCAM has no English horn |
+| Clarinet | SWAM clarinets (Bb, bass): continuous, glissando 18 st | aeolian, flatterzunge high register, glissando, multiphonics, key click | Elastic Sounds Clarinets (paid, technique list not read) |
+| Bassoon | SWAM double reeds | throat glissando, blow without reed, multiphonics, harmonic fingering | none found |
+| Alto sax | UVI AS / SWAM / SM sax: continuous, falls/growl/key noise (SWAM, SM) | slap (3 kinds), bell movement, bisbigliando, play-and-sing, backwards, kiss, multiphonics | Elastic Sounds tenor sax only (paid); not alto |
+| Horn | SM Horn, UVI AS horn: sforzando, falls via keyswitch | cuivre, stopped, open<->stopped, flatterzunge, slap | none found |
+| Trumpet | SM Trumpet: dynamics CC11, mod-wheel vibrato, mutes | mutes (cup/harmon/straight/wah-wah + transitions), half-valve, embouchure and harmonics glissando, pedal tone, vocalize on harmonics | T-IPT (IRCAM + Paris 8): valve noises, glissandi, trills, 25 techniques, list not read; CC BY-NC 4.0, research data, not a sampler |
+| Trombone | SM Trombone: falls, doits, growl, flutter, wah, five mutes, valve/bass variants | mutes, no mouthpiece, pedal tone, slap, glissando | none found |
+| Tuba | SM Horn and Tuba package | growl, buzz, inhaled, speak into instrument, filtered by voice, percussion embouchure, play-and-sing (5 intervals) | none found |
+| Violin | SWAM Solo Strings (arco, pizz, col legno, harmonics, tremolo, sordino, polyphonic hold); SM strings (our cello) | non-vibrato, pressured, sul pont/tasto + transitions, col legno, artificial harmonics, harmonic glissandi, behind bridge/fingerboard, on tailpiece/pegs, Bartok pizz, hit on body | **Elastic Violin ET (paid, $99.95):** spiccato, ricochet (3 speeds), seagull effect, pizzicato tremolo, guitar-pick pizzicato, artificial harmonic trills (3rds/4ths/5ths), pizzicato left-hand. **Neo Strings (paid):** extreme sul pont/tasto, pont-tasto cycles, erratic trems, erratic vibrato. Spiccato/ricochet are not in IRCAM at all |
+| Viola | SWAM strings | as violin + on the frog | Neo Strings (as above) |
+| Cello | SM cello (M0, CC11 first), SWAM | as violin + on the frog | **Elastic Cello ET (paid, $99.95):** aleatoric sounds, creak, chops, ricochet, seagull, ponticello tremolo crescendos, tremolo glissandi, rapid glissandi, long sul pont pulls, artificial harmonic fourths trills. **Sonora Poiesis Cello (paid):** 43 textures: circular bowing, flautando, octave harmonics, rhythmic "motions" reiterations |
+| Contrabass | SWAM strings | as violin | Neo Strings (as above) |
+| Harp | not IRCAM-modelled; VSL harp (and maybe Spitfire) in the Cubase template | IRCAM harp: damped, xylophonic, glissando (fingers/stick/pedal/nail), near board/pegs, harmonic in wood, tap, scratch, buzzing pedal, clusters | none found |
+| Accordion / Guitar | none modelled | bellows shake, difference tones, tap on body / dedillo, rasguado, slide, bottleneck, scratch, drum effect | none found |
+| Harpsichord | sampled library in template (not in IRCAM) | not available | none found |
+
+### 8.1 What the search found, honestly
+- **Free university data does not go beyond IRCAM.** TinySOL is ordinario only (CC BY 4.0). OrchideaSOL is the same recordings as IRCAM Solo's older source (Ircam Forum licence). Geidai Flute DB (11 techniques, all in IRCAM's flute list, CC BY-NC-ND) and T-IPT trumpet (CC BY-NC) are research datasets for recognition, not sampler libraries, and non-commercial. Recommendation: do not use them as sound sources.
+- **What actually goes beyond IRCAM is commercial and concentrated in strings:** spiccato/ricochet/jete-family bowing, seagull, creak, chops, aleatoric, guitar-pick pizzicato, artificial-harmonic trills, bow-position cycles and erratic modulation. Winds, brass, harp: IRCAM is already the broadest source I could find.
+- **No ensemble- or university-made sample library was found** in the pages I could read. This is not proof that none exists: the VI-Control thread on extended string techniques and the Nick Torretta wind pages could not be loaded. Leads still to try: that thread, and direct contact with the IRCAM Forum, Geidai (Brochec) and McGill groups, who build datasets and may share sampler material.
+- Commercial libraries here are Kontakt products. Licence terms for redistribution are not stated; assume "own use only" and no bundling in Delta.
+
+### 8.2 Candidate additions, in order of value to the Owner
+1. Elastic Sounds Cello and Violin Extended Techniques (about $100 each): the techniques IRCAM lacks, all in bowed strings. Kontakt 6.8+, runs in our Kontakt host.
+2. Insanity Neo Strings (solo violin/viola/cello/bass, 7 extended/FX articulations, 14.4 GB): bow-position modulation, erratic trems.
+3. Sonora Poiesis Cello: textures only, lower priority.
+Check before buying: our engine hosts Kontakt 8 (M0), so Kontakt-only libraries are loadable. Their articulation selection (keyswitch vs UI) is **UNVERIFIED**.
