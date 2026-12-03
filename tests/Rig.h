@@ -1,6 +1,7 @@
 // Shared test fixtures: a complete headless engine stack (no device, no plugins, no display).
 #pragma once
 #include "core/Acoustics.h"
+#include "core/AppMode.h"
 #include "core/Controller.h"
 #include "core/Dispatcher.h"
 #include "core/PluginScanService.h"
@@ -98,6 +99,8 @@ struct Rig
     delta::TemplateService templates;
     delta::AcousticsService acoustics;
     delta::MasterService master;
+    std::vector<bool> appModeCalls; // what the fake platform switch was asked for
+    delta::AppModeService appMode;
     delta::Dispatcher dispatcher;
 
     /** `stateDir` (optional) reuses an existing state directory, e.g. to simulate an engine restart. */
@@ -110,7 +113,8 @@ struct Rig
           templates(controller, store, &hub),
           acoustics(engine, controller, store),
           master(engine.master(), store),
-          dispatcher(controller, &hub, &templates, &acoustics, &master)
+          appMode([](const std::function<void()>& f) { f(); }, [this](bool regular) { appModeCalls.push_back(regular); }),
+          dispatcher(controller, &hub, &templates, &acoustics, &master, &appMode)
     {
         templates.setAcoustics(&acoustics);
         templates.setMaster(&master);

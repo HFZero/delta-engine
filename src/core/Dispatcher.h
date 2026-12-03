@@ -1,6 +1,7 @@
 // Maps protocol requests to Controller calls. Pure function of the input line (no I/O).
 #pragma once
 #include "Acoustics.h"
+#include "AppMode.h"
 #include "Master.h"
 #include "Controller.h"
 #include "EventHub.h"
@@ -20,8 +21,8 @@ class Dispatcher
 {
 public:
     explicit Dispatcher(Controller& c, EventHub* h = nullptr, TemplateService* t = nullptr,
-                        AcousticsService* a = nullptr, MasterService* m = nullptr)
-        : controller(c), hub(h), templates(t), acoustics(a), master(m) {}
+                        AcousticsService* a = nullptr, MasterService* m = nullptr, AppModeService* am = nullptr)
+        : controller(c), hub(h), templates(t), acoustics(a), master(m), appMode(am) {}
 
     /** `connection` is the sink of the socket the line arrived on (null when there is none, e.g. in unit tests). */
     HandlerResult handleLine(const juce::String& line, const std::shared_ptr<EventSink>& connection = nullptr);
@@ -36,6 +37,7 @@ private:
     TemplateService* templates;
     AcousticsService* acoustics;
     MasterService* master;
+    AppModeService* appMode;
 };
 
 } // namespace delta

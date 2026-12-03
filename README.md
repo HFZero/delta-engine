@@ -37,6 +37,8 @@ start the engine with `--acoustics-dir /path/to/delta-acoustics`, then `delta-en
 Master output: gain, zero-latency safety limiter (on, -0.3 dBFS) and meters on the final mix: `delta-engine-ctl master gain|meter|limiter`;
 see "Master output" in the contract.
 
+Setup sessions (computer-use tools cannot see a background agent): `delta-engine --regular-app` (or `DELTA_ENGINE_REGULAR_APP=1`) or at runtime `delta-engine-ctl appmode regular|accessory` (`engine.app.mode.set`) gives the engine a Dock icon and focusable windows (macOS only; no-op elsewhere; unverified on macOS).
+
 Dependencies (JUCE 8.0.12 and Catch2 3.5.4) are fetched by CMake `FetchContent`; the first configure needs network access.
 
 ```sh

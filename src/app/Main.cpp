@@ -2,6 +2,7 @@
 #include "PluginWindows.h"
 #include "common/SocketPath.h"
 #include "core/Acoustics.h"
+#include "core/AppMode.h"
 #include "core/Master.h"
 #include "core/Controller.h"
 #include "core/Dispatcher.h"
@@ -62,6 +63,8 @@ const char* usage = R"(delta-engine [options]
   --acoustics-dir <dir>  delta-acoustics checkout (DELTA Acoustics; engine built with -DDELTA_ACOUSTICS_DIR=...);
                          presets are read from <dir>/presets (default: the directory the engine was built with)
   --acoustics-presets <dir>  presets directory, if not <acoustics-dir>/presets
+  --regular-app          run as a regular app (Dock icon, windows can be focused) instead of a background agent;
+                         for setup sessions (also DELTA_ENGINE_REGULAR_APP=1). Switch at runtime: engine.app.mode.set
   --no-audio             do not open an audio device; run a timer-driven render clock instead
   --help
 )";
@@ -132,7 +135,18 @@ public:
         if (const auto msg = master->restore(); msg.isNotEmpty())
             std::cerr << "delta-engine: warning: " << msg << std::endl;
         templates->setMaster(master.get());
-        dispatcher = std::make_unique<delta::Dispatcher>(*controller, hub.get(), templates.get(), acoustics.get(), master.get());
+        appMode = std::make_unique<delta::AppModeService>(runOnMessageThread, [](bool regular) {
+            delta::AppModeService::applyPlatform(regular);
+            if (regular)
+                juce::Process::makeForegroundProcess(); // bring the (now visible) app to the front
+        });
+        {
+            const bool envRegular = juce::SystemStats::getEnvironmentVariable("DELTA_ENGINE_REGULAR_APP", {}).trim() == "1";
+            if (args.contains("--regular-app") || envRegular)
+                appMode->setFromString("regular"); // initialise() runs on the message thread
+        }
+        dispatcher = std::make_unique<delta::Dispatcher>(*controller, hub.get(), templates.get(), acoustics.get(), master.get(),
+                                                         appMode.get());
 
         if (noAudio)
         {
@@ -212,6 +226,7 @@ public:
         deviceManager.closeAudioDevice();
         clock.reset(); // stops the render thread before the engine goes away
         dispatcher.reset();
+        appMode.reset();
         acoustics.reset();
         master.reset();
         templates.reset();
@@ -300,6 +315,7 @@ private:
     std::unique_ptr<delta::TemplateService> templates;
     std::unique_ptr<delta::AcousticsService> acoustics;
     std::unique_ptr<delta::MasterService> master;
+    std::unique_ptr<delta::AppModeService> appMode;
     std::unique_ptr<delta::Dispatcher> dispatcher;
     std::unique_ptr<delta::SocketServer> server;
     std::unique_ptr<delta::RenderClock> clock;

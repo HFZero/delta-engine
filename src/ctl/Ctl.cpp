@@ -8,6 +8,7 @@
 //                    | hall <hall> [mix=M] [mode=X] [mics=/abs/mics.json] | mic list | mic set <name> <x> <y> <z> [az] [el] | mic reset
 //                    | positions | scene save|load <name> | scene list | source <token> <position> | source <token> <x> <y> <z> [az] [el]
 //                    | remove <token> | balance <direct_db> <early_db> <late_db> [wet_db]
+//   delta-engine-ctl [--socket PATH] appmode regular|accessory
 //   delta-engine-ctl [--socket PATH] master gain <db|-inf> | meter [--reset] | limiter on|off [ceilingDb]
 //   delta-engine-ctl [--socket PATH] watch    (subscribe to "played" + "instruments", print lines until Ctrl-C)
 #include "common/SocketPath.h"
@@ -433,7 +434,7 @@ int main(int argc, char** argv)
     }
     if (i >= argc)
     {
-        std::cerr << "usage: delta-engine-ctl [--socket PATH] '<json>' | play <token> <note> <velocity> <durationMs> | params <token> [filter] | init <token> set|get|clear|apply ... | latency [--reset] | acoustics <verb> ... | master <verb> ... | watch\n";
+        std::cerr << "usage: delta-engine-ctl [--socket PATH] '<json>' | play <token> <note> <velocity> <durationMs> | params <token> [filter] | init <token> set|get|clear|apply ... | latency [--reset] | acoustics <verb> ... | master <verb> ... | appmode regular|accessory | watch\n";
         return 64;
     }
 
@@ -473,6 +474,24 @@ int main(int argc, char** argv)
         else
             std::cout << reply << "\n";
         return ok ? 0 : 1;
+    }
+
+    if (first == "appmode")
+    {
+        if (argc - i != 2 || (std::string(argv[i + 1]) != "regular" && std::string(argv[i + 1]) != "accessory"))
+        {
+            std::cerr << "usage: delta-engine-ctl [--socket PATH] appmode regular|accessory\n";
+            return 64;
+        }
+        const std::string cmd = std::string(R"({"id":"am","cmd":"engine.app.mode.set","mode":")") + argv[i + 1] + "\"}";
+        if (!request(fd, cmd, reply))
+        {
+            std::cerr << "delta-engine-ctl: connection closed without a reply\n";
+            return 1;
+        }
+        std::cout << reply << "\n";
+        const auto parsed = juce::JSON::parse(juce::String(reply));
+        return parsed.isObject() && static_cast<bool>(parsed["ok"]) ? 0 : 1;
     }
 
     if (first == "master")

@@ -86,8 +86,23 @@ Result:
 | `hostNowNs` | int | now, on the anchor clock |
 | `tokens` | string[] | loaded instrument tokens |
 | `acoustics` | object | `{available, enabled, hall, mode, sources, cpuLoad}`, see "DELTA Acoustics" |
+| `appMode` | string | `"accessory"` (background agent: no Dock icon, no menu bar; the default) or `"regular"` (ordinary app: Dock icon, windows can be focused); see `engine.app.mode.set` |
 | `master` | object | `{gainDb, muted, limiter:{enabled, ceilingDb, latencySamples, grMaxDb}, meter}`, see "Master output" |
 | `counters` | object | `fifoOverflow`, `pendingOverflow`, `staleEvents`, `paramEventsStale`, `lateEvents`, `callbackOverruns` (cumulative; the last = audio callbacks that took longer than the buffer duration) |
+
+### `engine.app.mode.set`
+
+Request: `{"cmd":"engine.app.mode.set","mode":"regular"}` (`mode`: `"regular"` | `"accessory"`).
+
+Switches the application's activation policy at runtime, on the message thread (the call blocks until done). The engine
+starts as a background agent (`"accessory"`, `LSUIElement`), which computer-use tools cannot see and whose hosted plugin
+editor windows they cannot click. `"regular"` (NSApplicationActivationPolicyRegular: Dock icon, windows can be
+focused) is for setup sessions; switch back to `"accessory"` afterwards. The same switch at launch: `--regular-app` or
+`DELTA_ENGINE_REGULAR_APP=1`. CLI: `delta-engine-ctl appmode regular|accessory`.
+
+Result: `{"appMode":"regular"|"accessory","native":bool}`. `native` is true where the engine really changes the OS
+activation policy (macOS, via `Process::setDockIconVisible`); elsewhere the switch is a no-op, `native` is false and only
+the reported `appMode` changes. Errors: `missing_field`, `invalid_field` (any other `mode`, case-sensitive).
 
 ### `engine.latency`
 

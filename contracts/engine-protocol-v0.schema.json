@@ -93,6 +93,7 @@
       "properties": { "id": { "$ref": "#/$defs/id" } },
       "oneOf": [
         { "properties": { "cmd": { "const": "engine.status" } } },
+        { "properties": { "cmd": { "const": "engine.app.mode.set" }, "mode": { "enum": ["regular", "accessory"] } }, "required": ["mode"] },
         { "properties": { "cmd": { "const": "engine.latency" }, "reset": { "type": "boolean" } } },
         { "properties": { "cmd": { "const": "master.gain.set" }, "db": { "oneOf": [ { "type": "number", "minimum": -100, "maximum": 24 }, { "type": "null" }, { "const": "-inf" } ] } }, "required": ["db"] },
         { "properties": { "cmd": { "const": "master.limiter.set" }, "enabled": { "type": "boolean" }, "ceilingDb": { "type": "number", "minimum": -24, "maximum": 0 } }, "required": ["enabled"] },

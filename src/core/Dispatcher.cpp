@@ -43,7 +43,16 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
             body.getDynamicObject()->setProperty("acoustics", acoustics->summary());
         if (master != nullptr)
             body.getDynamicObject()->setProperty("master", master->summary());
+        if (appMode != nullptr)
+            body.getDynamicObject()->setProperty("appMode", appMode->mode());
         return body;
+    }
+
+    if (cmd == "engine.app.mode.set")
+    {
+        if (appMode == nullptr)
+            pr::fail(pr::err::invalidRequest, cmd + " is not available on this engine instance");
+        return appMode->set(p);
     }
 
     if (cmd.startsWith("master."))
