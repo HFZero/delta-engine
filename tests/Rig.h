@@ -4,6 +4,7 @@
 #include "core/AppMode.h"
 #include "core/Controller.h"
 #include "core/Dispatcher.h"
+#include "core/Performer.h"
 #include "core/PluginScanService.h"
 #include "core/TemplateService.h"
 #include <catch2/catch_test_macros.hpp>
@@ -101,6 +102,7 @@ struct Rig
     delta::MasterService master;
     std::vector<bool> appModeCalls; // what the fake platform switch was asked for
     delta::AppModeService appMode;
+    delta::PerformerService performers;
     delta::Dispatcher dispatcher;
 
     /** `stateDir` (optional) reuses an existing state directory, e.g. to simulate an engine restart. */
@@ -114,7 +116,8 @@ struct Rig
           acoustics(engine, controller, store),
           master(engine.master(), store),
           appMode([](const std::function<void()>& f) { f(); }, [this](bool regular) { appModeCalls.push_back(regular); }),
-          dispatcher(controller, &hub, &templates, &acoustics, &master, &appMode)
+          performers(engine, controller, store),
+          dispatcher(controller, &hub, &templates, &acoustics, &master, &appMode, &performers)
     {
         templates.setAcoustics(&acoustics);
         templates.setMaster(&master);

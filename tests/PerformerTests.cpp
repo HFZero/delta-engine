@@ -1,0 +1,187 @@
+// Performer: technique routing, profile translation of composer controllers, keyswitches, mix group.
+#include "Rig.h"
+#include <chrono>
+#include <thread>
+
+using namespace dtest;
+
+namespace
+{
+struct Sink final : delta::EventSink
+{
+    std::mutex m;
+    std::vector<juce::var> events;
+    bool offerEvent(const std::string& line) override
+    {
+        std::lock_guard<std::mutex> l(m);
+        events.push_back(juce::JSON::parse(juce::String(line)));
+        return true;
+    }
+    void pump() override {}
+    bool alive() const override { return true; }
+    std::vector<juce::var> played(const juce::String& token, size_t n)
+    {
+        for (int i = 0; i < 300; ++i)
+        {
+            std::vector<juce::var> out;
+            {
+                std::lock_guard<std::mutex> l(m);
+                for (auto& e : events)
+                    if (e["event"].toString() == "played" && e["token"].toString() == token)
+                        out.push_back(e);
+            }
+            if (out.size() >= n)
+                return out;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return {};
+    }
+};
+
+// Modelled-like part A (always + controller technique) and sampler-like part B (keyswitches, CC11 -> CC1, no vibrato/mics).
+const char* define = R"({"id":1,"cmd":"performer.define","name":"fl","leader":"A","parts":[
+ {"token":"A","profile":{"profile_id":"a","expression":{"dynamics":{"translate":{"from_cc":11,"to_cc":11,"forward_original":true}},
+    "vibrato":{"target":{"type":"cc","number":1}}},
+   "mics":{"channels":[{"composer_cc":109,"native":{"type":"cc","number":109}},{"composer_cc":110,"native":null}]},
+   "techniques":[{"id":"ord","path":"Ord","support":"native","select":{"method":"always"}},
+                 {"id":"flz","path":"Flz","support":"native","select":{"method":"controller","target":{"type":"cc","number":15},"value":127,"reset":0}}]},"x":0},
+ {"token":"B","profile":{"profile_id":"b","expression":{"dynamics":{"translate":{"from_cc":11,"to_cc":1,"forward_original":false}},
+    "vibrato":{"target":null}},
+   "techniques":[{"id":"stac","path":"Stac","support":"native","select":{"method":"keyswitch","note":38},"overlap":"global_state"},
+                 {"id":"keyc","path":"KeyC","support":"native","select":{"method":"keyswitch","note":45},"overlap":"global_state"},
+                 {"id":"ram","path":"TongueRam","support":"unsupported"}]}}
+ ]})";
+
+void two(Rig& r)
+{
+    REQUIRE(isOk(r.load("A")));
+    REQUIRE(isOk(r.load("B")));
+    auto d = r.send(define);
+    REQUIRE(isOk(d));
+}
+
+void flush(Rig& r) { std::vector<float> l, rr; r.render(128 * 4, l, rr); }
+juce::var sched(Rig& r, const juce::String& events)
+{
+    return r.send(R"({"id":2,"cmd":"performer.events.schedule","name":"fl","events":)" + events + "}");
+}
+} // namespace
+
+TEST_CASE("performer: notes go to the part that holds the technique", "[performer]")
+{
+    Rig r;
+    auto sink = std::make_shared<Sink>();
+    r.hub.subscribe(sink, delta::topic::played);
+    two(r);
+    auto reply = sched(r, R"([{"at":"now","type":"noteOn","note":60,"velocity":90},
+        {"at":"now","type":"noteOn","note":62,"velocity":90,"technique":"Stac"},
+        {"at":"now","type":"noteOff","note":60},{"at":"now","type":"noteOff","note":62}])");
+    REQUIRE(isOk(reply));
+    CHECK(reply["routed"][0]["part"].toString() == "A");
+    CHECK(reply["routed"][1]["part"].toString() == "B");
+    CHECK(static_cast<int>(reply["keyswitches"]) == 1);
+    flush(r);
+    const auto a = sink->played("A", 3); // CC15 reset (first note of the part), note on, note off
+    const auto b = sink->played("B", 4); // KS on, KS off, note on, note off
+    REQUIRE(a.size() == 3);
+    REQUIRE(b.size() == 4);
+    CHECK(static_cast<int>(b[0]["note"]) == 38);
+    CHECK(b[0]["type"].toString() == "noteOn");
+    CHECK(static_cast<int>(b[2]["note"]) == 62);
+    CHECK(b[3]["type"].toString() == "noteOff"); // the noteOff followed its noteOn to part B
+}
+
+TEST_CASE("performer: keyswitch is sent only when the part's state changes", "[performer]")
+{
+    Rig r;
+    two(r);
+    auto first = sched(r, R"([{"at":"now","type":"noteOn","note":60,"technique":"Stac"},{"at":"now","type":"noteOff","note":60}])");
+    CHECK(static_cast<int>(first["keyswitches"]) == 1);
+    auto again = sched(r, R"([{"at":"now","type":"noteOn","note":61,"technique":"Stac"},{"at":"now","type":"noteOff","note":61}])");
+    CHECK(static_cast<int>(again["keyswitches"]) == 0);
+    auto other = sched(r, R"([{"at":"now","type":"noteOn","note":61,"technique":"KeyC"},{"at":"now","type":"noteOff","note":61}])");
+    CHECK(static_cast<int>(other["keyswitches"]) == 1);
+}
+
+TEST_CASE("performer: composer CCs are translated per profile", "[performer]")
+{
+    Rig r;
+    auto sink = std::make_shared<Sink>();
+    r.hub.subscribe(sink, delta::topic::played);
+    two(r);
+    REQUIRE(isOk(sched(r, R"([{"at":"now","type":"cc","controller":11,"value":80},{"at":"now","type":"cc","controller":1,"value":30},
+        {"at":"now","type":"cc","controller":109,"value":100},{"at":"now","type":"cc","controller":110,"value":50}])")));
+    flush(r);
+    const auto a = sink->played("A", 3);
+    REQUIRE(a.size() == 3); // CC11, CC1, CC109 (CC110 has no native control and is dropped)
+    CHECK(static_cast<int>(a[0]["controller"]) == 11);
+    CHECK(static_cast<int>(a[1]["controller"]) == 1);
+    CHECK(static_cast<int>(a[2]["controller"]) == 109);
+    const auto b = sink->played("B", 1); // only the translated dynamics: 11 -> 1, original not forwarded
+    REQUIRE(b.size() == 1);
+    CHECK(static_cast<int>(b[0]["controller"]) == 1);
+    CHECK(static_cast<int>(b[0]["value"]) == 80);
+}
+
+TEST_CASE("performer: controller techniques set and reset", "[performer]")
+{
+    Rig r;
+    auto sink = std::make_shared<Sink>();
+    r.hub.subscribe(sink, delta::topic::played);
+    two(r);
+    REQUIRE(isOk(sched(r, R"([{"at":"now","type":"noteOn","note":60,"technique":"Flz"},{"at":"now","type":"noteOff","note":60},
+        {"at":"now","type":"noteOn","note":62},{"at":"now","type":"noteOff","note":62}])")));
+    flush(r);
+    const auto a = sink->played("A", 6);
+    REQUIRE(a.size() == 6); // CC15=127, on, off, CC15=0, on, off
+    CHECK(static_cast<int>(a[0]["controller"]) == 15);
+    CHECK(static_cast<int>(a[0]["value"]) == 127);
+    CHECK(static_cast<int>(a[3]["controller"]) == 15);
+    CHECK(static_cast<int>(a[3]["value"]) == 0);
+}
+
+TEST_CASE("performer: an unavailable technique falls back to the default and says so", "[performer]")
+{
+    Rig r;
+    two(r);
+    auto reply = sched(r, R"([{"at":"now","type":"noteOn","note":60,"technique":"TongueRam"},{"at":"now","type":"noteOff","note":60}])");
+    REQUIRE(isOk(reply));
+    CHECK(static_cast<bool>(reply["routed"][0]["fallback"]));
+    CHECK(reply["routed"][0]["part"].toString() == "A");
+    CHECK(reply["warnings"].isArray());
+    CHECK(errCode(r.send(R"({"id":1,"cmd":"performer.events.schedule","name":"nope","events":[]})")) == "invalid_field");
+    CHECK(errCode(sched(r, R"([{"at":"now","type":"bogus"}])")) == "invalid_field");
+}
+
+TEST_CASE("performer: parts mix into the leader without losing or doubling signal", "[performer]")
+{
+    auto peak = [](bool grouped) {
+        Rig r;
+        REQUIRE(isOk(r.load("A")));
+        REQUIRE(isOk(r.load("B")));
+        if (grouped)
+            REQUIRE(isOk(r.send(define)));
+        for (auto* t : { "A", "B" })
+            REQUIRE(isOk(r.send(juce::String(R"({"id":3,"cmd":"events.schedule","token":")") + t + R"(","events":[{"at":"now","type":"noteOn","channel":1,"note":69,"velocity":100}]})")));
+        std::vector<float> l, rr;
+        r.render(4800, l, rr);
+        float p = 0;
+        for (auto v : l) p = std::max(p, std::abs(v));
+        return p;
+    };
+    const float plain = peak(false), grouped = peak(true);
+    CHECK(plain > 0.0f);
+    CHECK(std::abs(grouped - plain) <= 0.001f * plain);
+}
+
+TEST_CASE("performer: persisted definition reloads", "[performer]")
+{
+    Rig r;
+    two(r);
+    CHECK(r.store.directory().getChildFile("fl.performer.json").existsAsFile());
+    REQUIRE(isOk(r.send(R"({"id":1,"cmd":"performer.remove","name":"fl"})")));
+    auto loaded = r.send(R"({"id":1,"cmd":"performer.load","name":"fl"})");
+    REQUIRE(isOk(loaded));
+    CHECK(loaded["parts"].getArray()->size() == 2);
+    CHECK(static_cast<int>(loaded["mixedIntoLeader"]) == 1);
+}
