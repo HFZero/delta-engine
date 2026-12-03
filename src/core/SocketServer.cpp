@@ -107,7 +107,8 @@ private:
             if (n < 0)
             {
                 if (errno == EINTR) continue;
-                if (errno == EAGAIN || errno == EWOULDBLOCK) return;
+                // macOS may report a full Unix socket buffer as ENOBUFS instead of EAGAIN: both mean "not now"
+                if (errno == EAGAIN || errno == EWOULDBLOCK || errno == ENOBUFS) return;
                 broken = true; // broken peer: the connection thread notices on its next read
                 ::shutdown(fd, SHUT_RDWR);
                 out.clear();
