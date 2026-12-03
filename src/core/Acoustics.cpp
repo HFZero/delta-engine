@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <functional>
 #include <iostream>
 #include <thread>
 
@@ -38,7 +39,10 @@ var AcousticsPlacement::toVar() const
     if (named())
         return pr::makeObject({ { "position", position } });
     auto r4 = [](float v) { return std::round(static_cast<double>(v) * 1e4) / 1e4; }; // no float noise in replies / files
-    return pr::makeObject({ { "x", r4(x) }, { "y", r4(y) }, { "z", r4(z) }, { "az", r4(az) }, { "el", r4(el) } });
+    auto o = pr::makeObject({ { "x", r4(x) }, { "y", r4(y) }, { "z", r4(z) }, { "az", r4(az) }, { "el", r4(el) } });
+    if (directivity.isNotEmpty())
+        o.getDynamicObject()->setProperty("directivity", directivity);
+    return o;
 }
 
 std::optional<AcousticsPlacement> AcousticsPlacement::fromVar(const var& v, String& error)
@@ -90,6 +94,15 @@ std::optional<AcousticsPlacement> AcousticsPlacement::fromVar(const var& v, Stri
     p.x = static_cast<float>(static_cast<double>(v["x"]));
     p.y = static_cast<float>(static_cast<double>(v["y"]));
     p.z = static_cast<float>(static_cast<double>(v["z"]));
+    if (v.hasProperty("directivity"))
+    {
+        if (!v["directivity"].isString())
+        {
+            error = "'directivity' must be a string (a name of directivity.json)";
+            return std::nullopt;
+        }
+        p.directivity = v["directivity"].toString();
+    }
     p.el = v.hasProperty("el") ? static_cast<float>(static_cast<double>(v["el"])) : 0.0f;
     p.az = v.hasProperty("az") ? static_cast<float>(static_cast<double>(v["az"])) : 0.0f;
     return p;
@@ -810,7 +823,7 @@ void AcousticsService::rebuildLocked()
 bool AcousticsService::attachLocked(const String& token, const AcousticsPlacement& p, int slot, String& error)
 {
 #if DELTA_WITH_ACOUSTICS
-    const int id = dacoust_live_add_source_ex(live->l, p.named() ? p.position.toRawUTF8() : nullptr, p.x, p.y, p.z, p.az, p.el, nullptr);
+    const int id = dacoust_live_add_source_ex(live->l, p.named() ? p.position.toRawUTF8() : nullptr, p.x, p.y, p.z, p.az, p.el, p.directivity.isNotEmpty() && !p.named() ? p.directivity.toRawUTF8() : nullptr);
     if (id < 0)
     {
         error = libMessage(dacoust_live_last_error(live->l));
@@ -1003,7 +1016,7 @@ void AcousticsService::switchHallLocked(const String& hall, const std::optional<
     AcousticsHallInfo oldH, newH;
     std::map<String, AcousticsPlacement> plan; // changed placements, per token (cfg.sources is updated after the switch succeeded)
     std::map<String, String> reasons;
-    auto makePlan = [&](bool forceDefault) {
+    std::function<void(bool)> makePlan = [&](bool forceDefault) {
         plan.clear();
         reasons.clear();
         if (!hallChanged || !newH.valid)
@@ -1024,6 +1037,92 @@ void AcousticsService::switchHallLocked(const String& hall, const std::optional<
         oldH = readHall(cur.hall);
         newH = readHall(hall);
     }
+
+    // A19: the layout relative to the mic array. Reference points of the array the sources leave and of the one they enter (the library reads
+    // the mic files; mic overrides of the old hall count, the new hall has none). Without them (library not built in, unknown hall) the
+    // older rule below applies (same-named stage position / clamped coordinates).
+    bool haveRefs = false;
+    float oldRef[3] = { 0, 0, 0 }, newRef[3] = { 0, 0, 0 };
+    std::map<String, RelEntry> newRels; // cache entries of the placements made by this switch (committed with the plan)
+#if DELTA_WITH_ACOUSTICS
+    if (hallChanged && newH.valid && oldH.valid)
+    {
+        std::vector<dacoust_mic_override> ovs;
+        std::vector<std::string> names;
+        for (auto& [n, m] : cur.mics)
+            names.push_back(n.toStdString());
+        size_t k = 0;
+        for (auto& [n, m] : cur.mics)
+            ovs.push_back({ names[k++].c_str(), m.x, m.y, m.z, m.az, m.el });
+        const auto dir = presetsDir.getFullPathName().toStdString();
+        const String mixOld = cur.mix, modeOld = cur.mode;
+        char e1[256] = { 0 }, e2[256] = { 0 };
+        haveRefs = dacoust_array_ref(dir.c_str(), cur.hall.toRawUTF8(), cur.micsFile.toRawUTF8(), mixOld.toRawUTF8(), modeOld.toRawUTF8(), ovs.data(), static_cast<int>(ovs.size()), oldRef, e1, sizeof e1) == 0
+                   && dacoust_array_ref(dir.c_str(), hall.toRawUTF8(), micsEff.toRawUTF8(), (mix ? *mix : cur.mix).toRawUTF8(), (mode ? *mode : cur.mode).toRawUTF8(), nullptr, 0, newRef, e2, sizeof e2) == 0;
+    }
+#endif
+    auto relativeFit = [&](const String& token, const AcousticsPlacement& p, AcousticsPlacement& to, String& why) -> bool {
+        // where the source stands now, in the old hall
+        float x = p.x, y = p.y, z = p.z, az = p.az, el = p.el;
+        String dir = p.directivity;
+        if (p.named())
+        {
+            const auto* seat = oldH.find(p.position);
+            if (seat == nullptr)
+                return false;
+            x = seat->x, y = seat->y, z = seat->z, az = seat->az, el = seat->el;
+            dir = seat->directivity;
+        }
+        float rel[4];
+        const auto cached = relCache.find(token);
+        const bool useCache = cached != relCache.end() && cur.mics.empty() && !p.named() && cached->second.expected.x == p.x && cached->second.expected.y == p.y
+                              && cached->second.expected.z == p.z && cached->second.expected.az == p.az && cached->second.expected.el == p.el;
+        if (useCache)
+            std::copy(cached->second.rel, cached->second.rel + 4, rel);
+        else
+            dacoust_stage_to_rel(oldRef, x, y, z, az, rel);
+        float o[4], used = 0;
+        const int pulled = dacoust_stage_from_rel(newRef, rel, newH.hasRegion ? newH.r : nullptr, o, &used);
+        to = AcousticsPlacement();
+        to.x = o[0], to.y = o[1], to.z = o[2], to.az = o[3], to.el = el;
+        to.directivity = dir == "omni" ? String() : dir;
+        why = "kept relative to the mic array (" + String(rel[0], 1) + " m at " + String(rel[1], 0) + " deg, facing " + String(rel[2], 0) + " deg off the array)";
+        if (pulled != 0)
+            why += "; pulled in to " + String(used, 1) + " m to fit the hall";
+        RelEntry e;
+        std::copy(rel, rel + 4, e.rel);
+        e.expected = to;
+        newRels[token] = e;
+        return true;
+    };
+    auto makePlanRelative = [&](bool forceDefault) {
+        plan.clear();
+        reasons.clear();
+        newRels.clear();
+        if (!hallChanged || !newH.valid)
+            return;
+        for (auto& [token, p] : cur.sources)
+        {
+            AcousticsPlacement to;
+            String why;
+            if (!forceDefault && haveRefs && relativeFit(token, p, to, why))
+            {
+                if (to.named() == p.named() && !p.named() && to.x == p.x && to.y == p.y && to.z == p.z && to.az == p.az && to.el == p.el && to.directivity == p.directivity)
+                    continue;
+                plan[token] = to;
+                reasons[token] = why;
+                continue;
+            }
+            why = {};
+            to = fitPlacement(oldH, newH, p, forceDefault, why);
+            if (why.isNotEmpty())
+            {
+                plan[token] = to;
+                reasons[token] = why;
+            }
+        }
+    };
+    makePlan = makePlanRelative;
     makePlan(false);
 
 #if DELTA_WITH_ACOUSTICS
@@ -1078,6 +1177,11 @@ void AcousticsService::switchHallLocked(const String& hall, const std::optional<
         cfg.micsFile = micsEff;
         if (hallChanged || micsChanged)
             cfg.mics.clear();
+        if (hallChanged)
+            for (auto& [token, e] : newRels)
+                if (plan.count(token) != 0)
+                    relCache[token] = e;
+            // (a token without a changed placement keeps its entry; a stale one fails the `expected` test above)
         for (auto& [token, to] : plan)
         {
             AcousticsRemap rm;
@@ -1430,10 +1534,19 @@ var AcousticsService::sceneLoad(const String& name)
     return body;
 }
 
-var AcousticsService::sourceSet(const String& token, const AcousticsPlacement& p)
+var AcousticsService::sourceSet(const String& token, const AcousticsPlacement& pIn)
 {
     if (!compiledIn)
         failUnavailable();
+    AcousticsPlacement p = pIn;
+    if (!p.named() && p.directivity.isEmpty())
+    {
+        // a move keeps the directivity the source got from a hall switch (the library keeps it for the attached source as well)
+        std::lock_guard<std::mutex> lock(stateMutex);
+        const auto it = cfg.sources.find(token);
+        if (it != cfg.sources.end() && !it->second.named())
+            p.directivity = it->second.directivity;
+    }
     bool pendingMove = false, isAttached = false;
     {
         std::lock_guard<std::mutex> opLock(opMutex);
@@ -1456,7 +1569,7 @@ var AcousticsService::sourceSet(const String& token, const AcousticsPlacement& p
             {
                 // A named position (or leaving one) is a new source: the old one is removed once the new one is routed.
                 const int oldId = it->second.id;
-                const int id = dacoust_live_add_source_ex(live->l, p.named() ? p.position.toRawUTF8() : nullptr, p.x, p.y, p.z, p.az, p.el, nullptr);
+                const int id = dacoust_live_add_source_ex(live->l, p.named() ? p.position.toRawUTF8() : nullptr, p.x, p.y, p.z, p.az, p.el, p.directivity.isNotEmpty() && !p.named() ? p.directivity.toRawUTF8() : nullptr);
                 if (id < 0)
                     pr::fail(pr::err::invalidField, "cannot place '" + token + "': " + libMessage(dacoust_live_last_error(live->l)));
                 it->second.id = id;
