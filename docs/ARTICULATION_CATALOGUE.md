@@ -154,3 +154,83 @@ Modelling column: only what the sources in section 3 state; the unified CC table
 2. Insanity Neo Strings (solo violin/viola/cello/bass, 7 extended/FX articulations, 14.4 GB): bow-position modulation, erratic trems.
 3. Sonora Poiesis Cello: textures only, lower priority.
 Check before buying: our engine hosts Kontakt 8 (M0), so Kontakt-only libraries are loadable. Their articulation selection (keyswitch vs UI) is **UNVERIFIED**.
+
+## 9. Ensemble strings (chamber and symphonic) and the vendor-neutral model
+
+Status: draft, 2026-12-03. Sources: Cubase template map (`orchestra_map_draft.tsv`, inventory only, not design), Sample Modeling product page, Pulse Audio product page. **Spitfire Frozen Strings, Intimate Strings and the VSL patches could not be read from this session; their rows are inventory from the template only.** Nothing was run on hardware.
+
+### 9.1 Design rule (Owner, 2026-12-03): the model is open, libraries are only profiles
+
+The composer works with **one vocabulary and one set of mechanics**, whatever is loaded: Sample Modeling, SWAM, IRCAM, VSL, Spitfire, a sampled solo violin with 30 keyswitch articulations, another composer's library, or a future AI-generated model. Library knowledge lives only in a **profile** (adapter), never in the score or the engine core.
+
+1. **Technique vocabulary (DELTA, vendor-free).** A small open set of tokens (ordinario, legato, staccato, spiccato, ricochet, pizzicato, col legno, tremolo, sul pont, sul tasto, harmonic, flautando, sordino, sweep, glissando, aleatoric/texture...) plus the ability to add tokens. A token says what the music asks, not which patch makes it.
+2. **Player/section unit.** A *performer* is a whole player (solo) or a whole section (chamber, symphonic). The score addresses the performer and the technique token, never a patch or channel.
+3. **Profile per instrument or library.** Declares: (a) which tokens it can play and how well (native / approximated / unsupported); (b) how a token is selected (keyswitch note, CC value, separate patch/part, parameter, none for models); (c) overlap safety: whether the selection is per-note-safe or global state (keyswitch changes everything sounding), which decides whether a note needs its own part (as IRCAM does, section 5); (d) expression mapping: lane CC1 vibrato, CC11 dynamics onto the instrument's real controls; (e) level offset and size/divisi control; (f) load cost (RAM, load time, which parts are needed).
+4. **Resolution when a profile cannot play a token:** nearest-token fallback declared in the profile, otherwise route to another layer of the same performer (the IRCAM rule of section 4), otherwise play ordinario and report it. The composer sees the fallback, nothing is silent.
+5. **A sampled solo violin with 30 keyswitches is a normal profile:** a table token -> keyswitch note (or part), nothing else. Import path: a profile can be written by hand or generated from a library's keyswitch list. An AI-generated instrument declares the same fields (tokens it can render, controls it exposes) and plugs in the same way.
+6. **Layers.** A performer may hold several profiles at once (modelled base + texture/extended layers), summed before the reverb, as already proposed for solo instruments. The token decides the layer.
+
+Open: the exact profile file format (JSON in the Registry beside the token, proposed), who owns the vocabulary (delta-midi contract, proposed), and how many tokens ship in v1.
+
+### 9.2 Inventory: what the template holds for ensemble strings
+
+| Source (template prefix) | Folder in template | What it is | Parts |
+|---|---|---|---|
+| Sample Modeling strings (`SM_`) | STRINGS_SM | Modelled strings, see 9.3 | 41 |
+| BBC Symphony Orchestra strings (`BBC_`, Spitfire) | BBC_ORCHESTRA/STRINGS_BBC | Full sections plus leaders per group. **Not mentioned by the Owner; found in the template; confirm** | 10 (Vln1, Vln2, Vla, Vc, Cb, each plus a `Ld` leader) |
+| Liikkuva Strings (`LIK_`), Pulse Audio | TEXTURES/Liikkuva \| PULSE | **This is the "Likuwa Strings"**: Scandi/Nordic string textures, Kontakt 10 GB | 29 (15 high, 14 low) |
+| Spitfire Frozen Strings (`FS_`) | TEXTURES/Frozen Strings_SFA | Textural strings | 12 |
+| Spitfire Intimate Strings (`IS_`) | TEXTURES/Intimate Strings_SFA | Small intimate section | 8 (+ `HalfSec`) |
+| VSL free strings (`EO2_` and `HFI_` prefixes, folder VSL_A) | VSL_A | Traditional patches. Names found: `EO2_ChVln`, `EO2_App_Vln`, `EO2_App_Str`, `EO2_Syn_Str1_All`, `EO2_Syn_FxStr1`, `HFI_VlnRuns`, `HFI_CelStr`. **The product behind `EO2`/`HFI` is not identified; confirm the real names** | ~7 |
+
+IRCAM strings (21-23 parts each, section 5) and VSL/Spitfire harp are covered elsewhere.
+
+### 9.3 Sample Modeling strings: chamber and symphonic
+
+Product page (Solo, Chamber & Ensemble Strings): three modes. **Solo**: one player each of violin, viola, cello, double bass. **Chamber**: violins 1st/2nd, violas, cellos, basses, "from four solo instruments up to a small section". **Ensemble**: the same five sections "from a medium size ensemble to a very large strings orchestra". A continuous CC sets group size from small (4 players) to large (up to 16) in Chamber and Ensemble. Sound is real-time modelled from anechoic recordings; techniques (pizzicato, harmonics, col legno, bichords) by keyswitch; legato, portamento and glissando follow velocity between notes; martele/staccato/spiccato via attack-type and release parameters; runs, trills and ostinatos are automatic. The page gives no CC or keyswitch numbers (the Mac files and the M0 cello experience are authoritative: CC11 before notes, **UNVERIFIED** for sections).
+
+How the template uses it (structure from track names, ~41 parts):
+- `SM_<grp>_Ens` (5): Ensemble sections, one part each. **Symphonic.**
+- `SM_<grp>_Ch_SecA/B/C` (15): three Chamber section sets, A and B in the first slot and C in the second. **Chamber**, three separate sets (probably three different section sizes or divisi groups: **ask Bartek**).
+- `SM_<grp>_p01...pNN` (21: Vln1 6, Vln2 5, Vla 4, Vc 4, Cb 2): individual players, the "solo desk" use: a solo player in turn. **Chamber/solo.**
+
+Sorting proposal (chamber vs symphonic):
+- **Symphonic (large sections):** SM Ensemble (large size), BBC Symphony strings, plus the VSL free ensemble patches. Used for the broad conventional bed.
+- **Chamber (small groups, individual players):** SM Chamber sets, SM individual players p01+, Spitfire Intimate Strings, VSL `EO2_ChVln`. Used for transparent, soloistic or divisi writing.
+- **Textures / extended (no conventional role, add to either):** Liikkuva, Frozen Strings, IRCAM string parts (section 5).
+
+### 9.4 What each gives and what is unique
+
+| Source | Gives | Unique vs SM modelling and IRCAM |
+|---|---|---|
+| SM Chamber/Ensemble | Continuous expression (CC11 dynamics, vibrato), automatic legato/portamento, size 4-16 players by CC, keyswitched techniques | Smooth legato and live gesture; size as a controller; tiny RAM |
+| BBC SO strings | Real sampled sections and leaders (Spitfire). Techniques **UNVERIFIED** (not read) | Real section ambience of a sampled orchestra; leaders for exposed lines. Reverb must be off, as everywhere |
+| Intimate Strings | Small sampled section: sustain (con sord, flautando, half-section), shorts, pizz, col legno, harmonics | Intimate sampled character modelling does not give. Names from template only |
+| Frozen Strings | Textures: flautando/sord, molto sul tasto, col legno tratto, sul tasto-to-sul pont, no-rosin, harmonic tremolo, brushed spiccato, mandolin pluck | Frozen/ambient sounds; partly overlaps IRCAM sul pont/tasto and col legno but as a section |
+| Liikkuva (Pulse Audio) | 14 textural articulations per high/low group: harmonics, molto flautando (plain and bowed vibrato), molto sul pont (bowed vibrato and tremolo), octave sweeps, alternating plucks, ricochet and spiccato "soundscape", sirens, sul pont, sul tasto, tremolo soundscape, varied tremolo. Recorded by a small string orchestra in a church in Zagreb; the page describes it as textural ("movement and evolution"), not as aleatoric | Section-wide effects (sirens, sweeps, soundscape ricochet/spiccato, varied tremolo) that neither IRCAM (solo instruments) nor SM provides as a section. Has its own church ambience, so reverb must be turned off. Selection method (keyswitch or patch) not stated |
+| VSL free strings | Traditional, high-quality sustain/staccato/pizz patches | Conventional fallback where SM is unwanted; no extended techniques |
+
+Overlap rule: SM already does sustained legato, vibrato, runs, pizzicato, harmonics and col legno by keyswitch. Sampled libraries are chosen for **timbre** (real section sound) or for **textures**, not to duplicate SM's basic techniques.
+
+### 9.5 Fit with the performer/section model
+
+- **One performer = one section or desk** ("Violin 1, symphonic", "Violin 1, chamber", "Cello solo"). Its profile lists layers: the base layer is the conventional source (SM or VSL/BBC); texture layers (Liikkuva, Frozen, IRCAM) are extra layers for tokens the base cannot play.
+- **Section size is a performer property, not a patch choice:** SM sets size by CC; sampled libraries have fixed sizes, so "Intimate" and "BBC" are separate performers, and the composer chooses the performer, not the library.
+- **Expression lane:** same CC1 vibrato / CC11 dynamics lane as the modelled solos. For sampled layers the profile maps it to that library's dynamic control (Liikkuva exposes a Dynamic slider and mic position; **CC numbers unknown, read from the Kontakt instrument on the Mac**). A one-time level offset per layer is calibrated at equal CC value.
+- **Extended-technique parts keep the "send the note to the part that holds its technique" rule** (section 5.3): Liikkuva/Frozen patches are separate parts, so each texture note goes to its part; no keyswitch conflicts.
+- **RAM:** the Owner's decision stands: the whole template stays in RAM; reverbs off in all instruments. Per-part RAM for the string libraries was not measured. **UNVERIFIED.**
+
+### 9.6 To verify before it becomes contract
+
+1. Real names and licences of the `EO2_`/`HFI_` VSL patches; Spitfire Frozen/Intimate technique lists (pages not readable from here).
+2. SM section CC/keyswitch numbers and whether the CC11-before-notes behaviour holds for Ens/Ch.
+3. Liikkuva selection method and CC list (open the Kontakt instrument).
+4. What SecA/B/C mean (sizes, divisi, or different mic/room?).
+5. Whether the BBC strings are meant to be used in Delta.
+
+### 9.7 Decisions needed from Bartek
+
+1. Approve section 9.1 as the model: open technique vocabulary + per-instrument profile (adapter), library-neutral; vocabulary owned by the delta-midi contract.
+2. Approve the chamber/symphonic sort in 9.3 (note the BBC strings).
+3. Tell what SM `Ch_SecA/B/C` are and what `EO2_`/`HFI_` products are.
+4. Decide whether texture libraries (Liikkuva, Frozen, IRCAM strings) are layers of every string performer or of a separate "textures" performer.
