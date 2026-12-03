@@ -266,3 +266,7 @@ Source: Mac `Orchestral_Taxonomy_System/registry/master_registry_taxonomy.yaml` 
 | `BBC_` | V `BBC` | Dropped by the Owner, not carried into Delta |
 
 Consequences: (1) the `EO2_`/`HFI_` "VSL free strings" are Epic Orchestra and Hello Free Instruments; the Owner's "free VSL" claim and these vendors' licences still need confirming. (2) Registry tokens (vendor, library, instrument, section size) are the keys for profiles; a profile is addressed as vendor + library + instrument + section. (3) `SA_` should be normalised to `SFA` when the template becomes data. (4) Techniques for these libraries are not in the registry sources read here beyond names; unchanged.
+
+### 9.10 Decision (Owner, 2026-12-03): textures are both a layer and a standalone player
+
+Texture libraries (Liikkuva, Frozen Strings, IRCAM string extended parts, swarms) can be (a) an extra layer of any string performer, used for tokens the base cannot play, and (b) a **standalone texture performer** that plays on its own with no conventional base. A profile must therefore not assume it has a base layer. Still open: acceptance of the vocabulary + profile model of 9.1 (the Owner asked for it to be explained; awaiting his yes or no).
