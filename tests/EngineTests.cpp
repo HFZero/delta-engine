@@ -2,6 +2,7 @@
 #include "Rig.h"
 #include "core/RenderClock.h"
 #include <atomic>
+#include <chrono>
 #include <thread>
 
 using namespace dtest;
@@ -273,6 +274,75 @@ TEST_CASE("the render path does not allocate", "[engine][realtime]")
     }
     CHECK(rig.engine.position() > 4000);
     CHECK(firstNonZero(l) != -1);
+}
+
+TEST_CASE("latency probe measures live notes with non-negative segments", "[engine][latency]")
+{
+    Rig rig(48000.0, 128);
+    REQUIRE(isOk(rig.load("T")));
+    std::vector<float> L, R;
+    rig.render(512, L, R);
+
+    for (int k = 0; k < 5; ++k)
+    {
+        REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"events.schedule","token":"T","events":[
+            {"at":"now","type":"noteOn","channel":1,"note":60,"velocity":100}]})")));
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        rig.render(4800, L, R);
+        REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"events.schedule","token":"T","events":[
+            {"at":"now","type":"noteOff","channel":1,"note":60}]})")));
+        rig.render(9600, L, R); // release tail dies out (20 ms release) so the next note is measurable
+    }
+
+    auto r = rig.send(R"({"id":2,"cmd":"engine.latency"})");
+    REQUIRE(isOk(r));
+    CHECK(static_cast<int>(r["measured"]) == 5);
+    for (auto* seg : { "receiveToEnqueue", "enqueueToRender", "renderToOnset", "total" })
+    {
+        CHECK(static_cast<int>(r["segments"][seg]["count"]) == 5);
+        CHECK(static_cast<double>(r["segments"][seg]["medianMs"]) >= 0.0);
+        CHECK(static_cast<double>(r["segments"][seg]["maxMs"]) >= static_cast<double>(r["segments"][seg]["p95Ms"]));
+    }
+    // 2 ms attack to -50 dBFS (sine at gain 0.5 * velocity): onset is within a few hundred microseconds of render.
+    const double onset = static_cast<double>(r["segments"]["renderToOnset"]["medianMs"]);
+    CHECK(onset < 1.0);
+    CHECK(static_cast<double>(r["segments"]["total"]["maxMs"]) >= onset);
+    CHECK(static_cast<int>(r["device"]["bufferSamples"]) == 128);
+    CHECK(r["instruments"].getArray()->size() == 1);
+
+    // reset clears
+    CHECK(isOk(rig.send(R"({"id":3,"cmd":"engine.latency","reset":true})")));
+    auto after = rig.send(R"({"id":4,"cmd":"engine.latency"})");
+    CHECK(static_cast<int>(after["notes"]) == 0);
+    CHECK(rig.send(R"({"id":5,"cmd":"engine.latency","reset":"x"})")["ok"] == juce::var(false));
+}
+
+TEST_CASE("latency probe marks a retriggered note as masked and stays allocation free", "[engine][latency][realtime]")
+{
+    Rig rig(48000.0, 128);
+    REQUIRE(isOk(rig.load("T")));
+    std::vector<float> l(128), r(128);
+    float* ch[2] = { l.data(), r.data() };
+    for (int i = 0; i < 4; ++i) rig.engine.process(ch, 2, 128);
+
+    const juce::String two = R"({"id":1,"cmd":"events.schedule","token":"T","events":[
+        {"at":"now","type":"noteOn","channel":1,"note":60,"velocity":100},
+        {"at":"now","type":"noteOn","channel":1,"note":64,"velocity":100},
+        {"at":"now","type":"cc","channel":1,"controller":7,"value":90}]})";
+    REQUIRE(isOk(rig.send(two)));
+    {
+        ScopedAllocTracking guard;
+        for (int i = 0; i < 60; ++i)
+            rig.engine.process(ch, 2, 128);
+        CHECK(guard.count() == 0);
+    }
+    REQUIRE(isOk(rig.send(two))); // while still sounding
+    for (int i = 0; i < 4; ++i) rig.engine.process(ch, 2, 128);
+
+    auto s = rig.send(R"({"id":2,"cmd":"engine.latency"})");
+    CHECK(static_cast<int>(s["notes"]) == 4);
+    CHECK(static_cast<int>(s["measured"]) == 1);
+    CHECK(static_cast<int>(s["masked"]) == 3);
 }
 
 TEST_CASE("the render path does not allocate for oversized blocks", "[engine][realtime]")

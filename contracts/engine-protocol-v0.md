@@ -44,6 +44,8 @@ uses `id` itself; it is only for the client's correlation.
 | `too_many_instruments` | all 64 instrument slots are in use |
 | `queue_full` | event FIFO overflow, see `events.schedule` |
 | `state_error` | state file missing, unreadable, or failing its checksum |
+| `acoustics_unavailable` | an `acoustics.*` command on an engine built without DELTA Acoustics |
+| `acoustics_error` | DELTA Acoustics refused: hall / mix not found, presets missing |
 | `template_error` | template file missing, malformed, or of an unsupported version |
 | `template_exists` | `template.save` would overwrite an existing template (pass `overwrite:true`) |
 | `file_exists` | `capture.start` target file already exists (captures never overwrite) |
@@ -87,7 +89,50 @@ Result:
 | `anchor` | `{host_ns, position, sample_rate, speed}` | see Time model |
 | `hostNowNs` | int | now, on the anchor clock |
 | `tokens` | string[] | loaded instrument tokens |
+| `acoustics` | object | `{available, enabled, hall, mode, sources, cpuLoad}`, see "DELTA Acoustics" |
+| `appMode` | string | `"accessory"` (background agent: no Dock icon, no menu bar; the default) or `"regular"` (ordinary app: Dock icon, windows can be focused); see `engine.app.mode.set` |
+| `master` | object | `{gainDb, muted, limiter:{enabled, ceilingDb, latencySamples, grMaxDb}, meter}`, see "Master output" |
 | `counters` | object | `fifoOverflow`, `pendingOverflow`, `staleEvents`, `paramEventsStale`, `lateEvents`, `callbackOverruns` (cumulative; the last = audio callbacks that took longer than the buffer duration) |
+
+### `engine.app.mode.set`
+
+Request: `{"cmd":"engine.app.mode.set","mode":"regular"}` (`mode`: `"regular"` | `"accessory"`).
+
+Switches the application's activation policy at runtime, on the message thread (the call blocks until done). The engine
+starts as a background agent (`"accessory"`, `LSUIElement`), which computer-use tools cannot see and whose hosted plugin
+editor windows they cannot click. `"regular"` (NSApplicationActivationPolicyRegular: Dock icon, windows can be
+focused) is for setup sessions; switch back to `"accessory"` afterwards. The same switch at launch: `--regular-app` or
+`DELTA_ENGINE_REGULAR_APP=1`. CLI: `delta-engine-ctl appmode regular|accessory`.
+
+Result: `{"appMode":"regular"|"accessory","native":bool}`. `native` is true where the engine really changes the OS
+activation policy (macOS, via `Process::setDockIconVisible`); elsewhere the switch is a no-op, `native` is false and only
+the reported `appMode` changes. Errors: `missing_field`, `invalid_field` (any other `mode`, case-sensitive).
+
+### `engine.latency`
+
+Request: `{"cmd":"engine.latency","reset":false}` (`reset` optional: clear the probe after this reply).
+
+Live-play latency probe. Every live `noteOn` (`events.schedule`, `velocity` > 0, `at` not in the future, e.g.
+`"now"`) is followed through four host-clock stamps (the engine's steady clock, same as `hostNowNs`):
+**receive** (the socket thread read the line), **enqueue** (written to the lock-free socket -> audio FIFO),
+**render** (host time of the start of the audio block that rendered it plus its sample offset) and **onset**
+(first sample after the note where that instrument's output exceeds -50 dBFS, so the plugin's own attack and
+lookahead are included). The audio thread only writes atomics into a fixed ring (2048 notes, newest kept); nothing
+allocates or locks there. A note is *masked* (not measured) when the instrument was already sounding in the
+previous block or has an earlier unresolved note, and *noOnset* when it stayed below -50 dBFS for 1 s.
+
+Result:
+
+| field | type | note |
+|---|---|---|
+| `segments` | object | `receiveToEnqueue`, `enqueueToRender`, `renderToOnset`, `total` (receive -> onset); each `{count, medianMs, p95Ms, maxMs}`. Segments are clamped to be >= 0. |
+| `notes`, `measured`, `masked`, `noOnset`, `pending` | int | notes recorded since the last reset and how they ended |
+| `onsetThresholdDbfs` | int | `-50` |
+| `device` | object | `name`, `sampleRate`, `bufferSamples`, `bufferMs`, `outputLatencySamples`, `outputLatencyMs`, `inputLatencySamples`, `inputLatencyMs` (device driver, e.g. CoreAudio; 0 without a device) |
+| `instruments` | `[{token, latencySamples}]` | each plugin's `getLatencySamples()` |
+
+`total` ends at the moment the block is handed to the driver; the sound reaches the DAC `device.outputLatencyMs`
+later (not included in `total`). `delta-engine-ctl latency [--reset]` prints this as a short table.
 
 ### `plugins.scan`
 
@@ -236,6 +281,49 @@ sounds right. The file's own checksum (corruption check) is verified separately 
 placement in the file is applied to the token. `allowInProcessDescribe` (default false) has the same meaning and risk as in
 `instrument.load` (used only when the token is not loaded yet); the reply carries `describedInProcess` (bool).
 
+### Init events (`instrument.init.*`)
+
+Some plugins (Kontakt / Samplemodeling libraries) do not reliably keep MIDI-controller values in their saved state.
+DELTA therefore stores, per Registry token, a list of **init events** that the engine sends automatically after the
+instrument is loaded or restored, so it always starts in the same configuration. The list lives in
+`<stateDir>/<token>.init.json` (independent of the state file, so it can exist before any state was saved):
+
+```json
+{"format":"delta-engine-init","version":1,"token":"SM_Vc_Solo","delayMs":0,"savedAt":"...",
+ "events":[{"type":"cc","channel":1,"controller":29,"value":0},{"type":"cc","channel":1,"controller":25,"value":127}]}
+```
+
+Events have the shape of `events.schedule` events **without `at`**: `cc`, `pitchBend` and `param` only (no notes). At most
+256 events. Validation is all-or-nothing (`invalid_field`, `events[i]: ...`).
+
+- `instrument.init.set {token, events, delayMs?}`: replaces the token's list. The token need not be loaded. `delayMs`
+  (0-60000, default 0) is how long after load/restore the events are sent; it is implemented by scheduling them at
+  `position + delayMs` (no timer thread), so with Kontakt a delay gives the sampler time to finish loading. A previous
+  file is kept as `<token>.init.<UTC timestamp>.json`. Reply `{token, count, delayMs, path, previousBackup|null, savedAt}`.
+- `instrument.init.get {token}`: `{token, exists, events, delayMs, savedAt|null}` (`exists:false` and `events:[]` if none).
+- `instrument.init.clear {token}`: moves the file to `<token>.init.<timestamp>.json` (never deleted). Reply
+  `{token, cleared, previousBackup|null}`; `cleared:false` if there was none.
+- `instrument.init.apply {token, delayMs?}`: re-sends the stored list now (`delayMs` overrides the stored delay). The
+  token must be loaded (`not_loaded`). Reply `{token, exists, applied, failed, delayMs, errors?}`; with nothing stored
+  `exists:false`, `applied:0`.
+
+**When they are sent.** After `instrument.load` returns from the plugin, after `instrument.state.restore` has applied the
+state (so init values win over the restored ones), and after a `template.load` entry (below). Both replies then carry
+`"init":{"applied","failed","delayMs"}` (only when the token has init events). Events go through the normal event path
+(`at:"now"`, or the delayed position), so they appear in the `played` stream (except `param`). Each event is sent on its
+own: a `param` whose `id` does not exist counts as `failed` and the others still go out. A broken init file never turns
+a successful load/restore into an error; it is reported as `failed:1`.
+
+**Event.** `{"event":"initApplied","token","source":"load"|"restore"|"template"|"apply","applied","failed","delayMs"}` on
+the `instruments` topic, published when the events have been scheduled (with `delayMs` > 0 that is before they are due).
+
+**Templates.** `template.save` copies each token's init events into its template entry as
+`"init":{"events":[...],"delayMs":N}` (omitted if the token has none). `template.load` applies, for every instrument it
+loads, the template's `init` if present, otherwise the token's stored list, after the state restore and exactly once
+(the load itself does not send them again). The template's copy does not overwrite the token's stored list. Instruments
+skipped because they were already loaded are left untouched. The per-instrument status of `template.status` gains
+`init: "applied"|"none"`; events that fail to send mark the entry failed (`reason` "loaded, but init events not applied ...").
+
 ### `events.schedule`
 
 ```json
@@ -252,6 +340,7 @@ placement in the file is applied to the token. `allowInProcessDescribe` (default
   `cc` (`controller` 0-127, `value` 0-127), `pitchBend` (`value` 0-16383, 8192 = centre),
   `param` (`id` = parameter id as in `instrument.params.list`, `value` 0..1 normalised; no `channel`), see below.
 - `channel` 1-16 (required for every type except `param`).
+- Thread path: the socket connection thread parses the line and pushes straight into the lock-free audio FIFO; `noteOn`/`noteOff`/`cc`/`pitchBend` never touch the JUCE message thread, so a busy plugin GUI cannot delay them. A `param` event reads the parameter table published for the audio thread, and only hops to the message thread when the plugin reported a parameter-info change that has not been rebuilt yet.
 - Validation is all-or-nothing: if any event is invalid nothing is queued and the error names `events[i]`.
 - The event is placed at sample offset `at - blockStart` inside the block it falls into. Events with the same
   `at` are applied in arrival order. Events with `at` already in the past are **still played**, at the start of the
@@ -348,10 +437,11 @@ playable files. The audio thread only copies frames into preallocated rings; a w
 
 - `path` (required, absolute): with exactly one source it is the WAV file. With several sources it is a directory
   (created if missing) that receives `master.wav` and `<token>.wav` per token.
-- `master` (optional bool): the stereo master sum (taken after all instruments are summed). Default `true` when `tokens`
+- `master` (optional bool): the stereo master output exactly as the device receives it (after acoustics and the
+  master bus: gain, mute, limiter; see "Master output"). Default `true` when `tokens`
   is absent, `false` when it is present.
-- `tokens` (optional): instruments to capture separately (each its own stereo file, the instrument's output as it is
-  summed into the master); each must be loaded (`not_loaded`). If an instrument is unloaded during the capture, its file
+- `tokens` (optional): instruments to capture separately (each its own stereo file, the instrument's dry output, before
+  acoustics and the master bus); each must be loaded (`not_loaded`). If an instrument is unloaded during the capture, its file
   continues as silence. Nothing to capture (`master:false`, no tokens) is `invalid_field`.
 - `at` (optional, int64 >= 0): engine position where the capture starts (mid-block is exact). Default: the start of the
   next block. An `at` already in the past starts at the next block.
@@ -382,7 +472,7 @@ has been captured so far, and per-file `frames` omitted. The engine also stops a
 → {"id":1,"ok":true,"topics":["played","instruments"]}
 ```
 
-Topics: `played`, `instruments`, `template`, `windows`, `params`. Replies carry the connection's resulting topic list (`engine.unsubscribe` takes the
+Topics: `played`, `instruments`, `template`, `windows`, `params`, `meter`, `acoustics`. Replies carry the connection's resulting topic list (`engine.unsubscribe` takes the
 same `topics` array and removes them). Subscriptions belong to the socket connection; closing it ends them.
 An unknown topic is `invalid_field`.
 
@@ -398,6 +488,19 @@ After subscribing, the connection also receives **unsolicited event lines**: obj
 - `{"event":"instruments","tokens":[{"token":"SM_Vc_Solo","name":"Delta Test Sine","format":"internal"}]}`
   Sent once right after the subscribe reply and whenever an instrument is loaded, unloaded or restored (the list is
   always the full current set).
+- `{"event":"acoustics","version":12,"change":"source.set","status":{...},"master":{...}}`
+  Topic `acoustics`. Sent after every successful `acoustics.enable`, `disable`, `hall.set` (including the remapping it does),
+  `source.set`, `source.remove`, `balance.set`, `mic.set`, `mic.reset`, `scene.load` and after `master.gain.set` /
+  `master.limiter.set`, whoever sent the command (chat, ctl, a GUI). `change` names the command (`"hall.set"`, `"master.gain.set"`, ...).
+  The event carries the **full state**, not a delta: `status` is the whole `acoustics.status` body taken right after the change
+  (without `remapped`, which stays in the command's own reply) and `master`
+  is the master summary of `engine.status`. A client applies it as "replace what I know". `version` is the same counter as
+  `acoustics.status.version`: it increases by 1 per announced change within one engine run (it restarts at 0 when the engine starts),
+  events reach one connection in version order, and `status.version` of the event equals `version`. A client that sees a gap
+  (or, on a bounded buffer overflow, a `dropped` line) calls `acoustics.status` and continues from its `version`. A command that
+  changes nothing still counts (e.g. `balance.set` with the same values). Not announced: changes that are not acoustics / master
+  commands (instrument load / unload re-attaching a source, `template.load`, a library hand-over finishing); use the `instruments` and
+  `template` topics and re-read `acoustics.status` for those.
 - `{"event":"dropped","count":N}`: `N` `played` lines were lost for this connection (the audio-to-hub FIFO of 16384
   records overflowed, or this client's bounded outgoing buffer, 1 MiB, was full because it reads too slowly). Sent when
   the connection can take it, before later events. A slow client never delays the audio thread, the engine or other clients.
@@ -433,11 +536,12 @@ A template is a named list of Registry tokens with how to load each, stored at
 ```json
 {"format":"delta-engine-template","version":1,"name":"film","savedAt":"...",
  "instruments":[{"token":"SM_Vc_Solo","plugin":{"format":"VST3","fileOrIdentifier":"/Library/Audio/Plug-Ins/VST3/SM Cello.vst3","name":"SM Cello"},
-                 "state":"SM_Vc_Solo","onTop":true}]}
+                 "state":"SM_Vc_Solo","onTop":true,
+                 "init":{"events":[{"type":"cc","channel":1,"controller":29,"value":0}],"delayMs":0}}]}
 ```
 
 `state` (optional) names a token whose `<token>.state.json` is applied after loading, if that file exists and was saved
-for the same plugin. `onTop` (optional) sets the token's always-on-top flag.
+for the same plugin. `onTop` (optional) sets the token's always-on-top flag. `init` (optional) holds init events, see "Init events".
 
 - `template.save {"name","tokens"?,"overwrite"?}`: writes the template from the currently loaded instruments (or only
   `tokens`, in that order; `not_loaded` if one is not loaded). `state` is set for tokens that have a state file. An
@@ -455,6 +559,134 @@ for the same plugin. `onTop` (optional) sets the token's always-on-top flag.
 - `template.list`: `{templates:[{name, path, valid, instruments, savedAt}]}` (backups are not listed).
 - `delta-engine --template <name>` starts that load at startup (socket already serving); a missing template is a
   warning on stderr, the engine keeps running.
+
+### DELTA Acoustics (`acoustics.*`)
+
+DELTA Acoustics is our own reverb / room engine (library `delta-acoustics`, live facade `dacoust_live`). It is linked into the engine
+when the engine is built with `-DDELTA_ACOUSTICS_DIR=<checkout>` (CMake option `DELTA_WITH_ACOUSTICS`, default ON when that
+directory is given, OFF otherwise). Without it the engine is unchanged and every `acoustics.*` command except `acoustics.status`
+fails with `acoustics_unavailable`.
+
+Model: one hall, one mic mix, one mode and one shared late field (tail); each loaded instrument (token) can be a **source** at a
+place in the hall. The engine renders every instrument into its own buffer; instruments that are sources are **not** mixed dry,
+the library returns the stereo mic mix (direct + early + late) of all of them, which goes to the master. Instruments that are not
+sources, and everything when acoustics is disabled, mix dry exactly as before. Zero added latency; the audio thread does not
+allocate, lock or wait (the library's `process` is single-threaded in the audio callback). Everything below runs on the socket
+thread / the engine's control side, never on the audio thread; building a hall or a source scene takes milliseconds to about a second.
+
+Engine start options: `--acoustics-dir <dir>` (the delta-acoustics checkout; presets are read from `<dir>/presets`; default = the
+directory the engine was built with) and `--acoustics-presets <dir>` (presets elsewhere).
+
+- `acoustics.status` -> `{available, enabled, version, libVersion, hall, mix, mode, presetsDir, balance:{direct_db,early_db,late_db,wet_db},
+  micsFile, mics:{<name>:{x,y,z,az,el}} (the mic overrides), positions:[stage position names of the current hall],
+  sources:[{token, placement, loaded, attached, id?, pendingMove?}], cpuLoad, lastError|null}`. `cpuLoad` is the share of the buffer time spent in the library (smoothed, 0 when disabled).
+  `attached` = the source is live in the library; `loaded` = the token's instrument is loaded. `version` is the change counter of the
+  `acoustics` event (0 until the first announced change after the engine starts); `libVersion` is the library's version string
+  (this was `version` before the counter was added: renamed).
+- `acoustics.enable {hall?, mix?, mode?}`: creates the hall and starts routing. Defaults: hall `abbey_road_studio1`, mix = the
+  mic file's `decca`, mode `compose` (`"compose"` FDN 16 / order 1, for playing live; `"mix"`; `"render"`, heavy). Values given
+  here (or stored earlier) are kept. Already enabled: with parameters it behaves like `acoustics.hall.set`, without it is a no-op.
+  Errors: `acoustics_error` (unknown hall / mix, presets not found), `invalid_field`. Reply: the `acoustics.status` body.
+- `acoustics.disable`: withdraws the sink and frees the library object (the tail is dropped); everything is dry again. The stored
+  placements, hall and balance are kept. Reply: status body.
+- `acoustics.hall.set {hall, mix?, mode?, micsFile?}`: switches hall / mix / mode. Enabled: a complete new state is built, then the audio
+  thread **cross-fades** old to new over 50 ms (about twice the CPU for 50 ms; the old tail is not cut); on error (`acoustics_error`) the
+  old hall keeps running. Disabled: only stored (used at the next enable). `hall` may also be a path ending in `.json`.
+  `micsFile` is an **absolute** path of a mic file used instead of the hall's own (`""` = the hall's own; omitted = keep the current
+  one while the hall stays the same, drop it on a hall change); a relative path is `invalid_field`. The mic overrides (`acoustics.mic.set`)
+  survive a switch only while hall and mic file stay the same; otherwise they are dropped (as the library does). A hand-over the library
+  reports as still pending is retried inside the command (every 20 ms, for at most 5 s) instead of failing.
+  **Sources are never the reason a switch fails.** Each stored placement is fitted to the new hall (hall file: `event_region` and
+  `stage_positions`): a source placed by a named position keeps the name when the new hall has it, otherwise it moves to the new hall's
+  *nearest* position (to the old position's coordinates; the hall's default position, the one nearest the middle of the source region,
+  if the old coordinates are unknown); a source with coordinates stays when inside the new hall's source region, otherwise its x, y, z are
+  **clamped** into the region (`az` kept). The stored placement is replaced by the remapped one, and the reply carries it:
+  `remapped:[{token, from:<placement>, to:<placement>, reason}]` (empty array when every source fitted) next to the status body.
+  If the library still refuses a source ("outside the hall") every source is put on the default position and the switch is retried once.
+  While a switch is built, sources that do not fit are briefly taken out of the library (dry for up to a second) and re-attached at
+  their remapped placement.
+- `acoustics.mic.list` -> `{hall, mix, micsFile, mics:[{name, x, y, z, az, el, pattern, overridden}]}`: the mics of the current mix (in
+  `compose` only the main layer), metres / degrees in hall coordinates, overrides shown. Needs acoustics enabled (`acoustics_error`).
+- `acoustics.mic.set {name, x, y, z, az?, el?}`: moves / turns one mic (the pattern is unchanged); `az`, `el` omitted = its current values
+  (`el` -90..90). A complete new state is built and cross-faded like a hall switch (up to a second or more with many sources); on error
+  the old mic set keeps running. Unknown mic: `invalid_field`. Not enabled: `acoustics_error`. Reply: the `acoustics.mic.list` body.
+- `acoustics.mic.reset`: drops all mic overrides (also stored ones when acoustics is disabled). Reply: the `acoustics.mic.list` body
+  (`mics:[]` when disabled).
+- `acoustics.positions.list` -> `{hall, sourceRegion:{min:{x,y,z}, max:{x,y,z}}|null, positions:[{name, x, y, z, az, el, instrument,
+  directivity}]}`: the stage positions of the current hall, read from the hall file (works while disabled).
+- `acoustics.scene.save {name}` / `acoustics.scene.load {name}` / `acoustics.scene.list`: named snapshots of the sound of the room: hall,
+  mix, mode, micsFile, mic overrides, balance (with wet) and the source placements (not the enabled state). `name`: 1..64 characters of
+  `A-Z a-z 0-9 _ -`. Stored as `<stateDir>/acoustics-scenes/<name>.json` (`{"format":"delta-acoustics-scene","version":1,"name","savedAt",
+  ...}`, written atomically). Saving over an existing scene never loses it: the old file is first copied to
+  `<name>.<YYYYMMDDTHHMMSS>[-N].bak` in the same directory; scenes are never deleted. Save reply: `{name, path, savedAt, overwritten,
+  backup|null, sources}`. List reply: `{scenes:[{name, savedAt, hall, mode, sources}]}` (backups are not listed). Load: switches hall (with
+  the remapping above) and applies mic overrides, balance and placements; placements the scene does not contain are dropped
+  (the instrument plays dry; the scene is a snapshot). Reply: the status body plus `scene`, `remapped`, `removed:[tokens]`,
+  `problems:[strings]` (a part that could not be applied; the rest is). Unknown / damaged scene: `acoustics_error`.
+- `acoustics.source.set {token, position | x, y, z, az?, el?}`: places the token's instrument in the hall. `position` is a stage
+  position name of the current hall (`positions` in the status, e.g. `"cellos"`, which also sets direction and directivity);
+  otherwise `x`,`y`,`z` in metres (hall coordinates: x towards the stage end, z up) and `az` degrees (0 = +x, default 0). Exactly one
+  form (else `invalid_field`; an unknown position is `invalid_field` too and nothing is stored). The placement is stored per token
+  even if the token is not loaded yet or acoustics is disabled; it takes effect when both are true (`attached` in the reply).
+  Moving an attached source hands the new scene over with a 50 ms cross-fade; if the library reports the previous hand-off still
+  pending (also right after a source was added, or while no audio runs) the reply is still `ok` with `pendingMove:true` and the
+  engine retries every 20 ms (newest target wins, up to 10 s; a failure ends up in `lastError`). Reply:
+  `{token, placement, attached, pendingMove, enabled, elApplied}`.
+  Optional `el` (elevation, degrees, -90..90, default 0) for the `x,y,z` form only (`invalid_field` together with `position`, or out
+  of range): stored, persisted (state file, scenes, templates), returned in `placement` and the status. **The library
+  (dacoust_live) has no source elevation yet** (`dacoust_live_add_source` / `move_source` take x, y, z and an azimuth; free sources
+  have elevation 0), so a non-zero `el` is NOT yet rendered: `elApplied` is `false` then (`true` for `el` 0 and for named positions,
+  whose elevation comes from the hall file). The engine will pass it on as soon as the library supports it.
+- `acoustics.source.remove {token}`: the instrument becomes dry again, the placement is forgotten. Reply `{token, removed}`.
+- `acoustics.balance.set {direct_db, early_db, late_db, wet_db?}`: gains in dB (-200..60; <= -120 = off) on the direct, early and
+  late buses and, optionally, on the whole acoustics output; ramped linearly per block (no zipper noise). Reply: status body.
+
+A source follows its token: unloading the instrument detaches the source, loading it again re-attaches it (within 20 ms); a changed
+sample rate (device switch) rebuilds the library object.
+
+Persistence: every change is written to `<stateDir>/acoustics.json` (`{"format":"delta-acoustics-state","version":1,"enabled","hall",
+"mix","mode","micsFile","mics":{"<name>":{"x","y","z","az","el"}},"balance":{...},"sources":{"<token>":{"position"}|{"x","y","z","az","el"}}}`), and `delta-engine` reads it at startup, so a
+restart restores the hall, the placements, the balance and (if it was enabled) the running state. A damaged file is reported on
+stderr and in `lastError`; defaults are used. **Templates** carry the same block: `template.save` writes `"acoustics":{...}` (only
+the saved tokens' placements; omitted when acoustics is disabled and no source is placed) and `template.load` applies it after the
+instruments are loaded, before the job is `done` (`template.status.acoustics`: `"applied"` or `"failed: <reason>"`; a block that does not
+validate makes the template invalid, `template_error`).
+
+CLI: `delta-engine-ctl acoustics status | enable [hall] [mix=M] [mode=X] | disable | hall <hall> [mix=M] [mode=X] | source <token>
+<position> | source <token> <x> <y> <z> [az] [el] | remove <token> | balance <direct_db> <early_db> <late_db> [wet_db]
+| mic list | mic set <name> <x> <y> <z> [az] [el] | mic reset | positions | scene save <name> | scene load <name> | scene list`
+(`hall` also takes `mics=/absolute/mics.json`).
+
+Error codes added: `acoustics_unavailable` (built without the library), `acoustics_error` (the library refused: hall / mix not found,
+presets missing).
+
+### Master output (`master.*`)
+
+The last stage of the engine output, after the instruments and DELTA Acoustics have been summed: gain, then the safety limiter, with
+meters. Real-time safe (lock-free atomics, no allocation, no locks). The meter and clip counter work with or without acoustics.
+
+- `master.gain.set {db}`: master gain, `db` a number in -100..+24, or `null` / `"-inf"` for silence. Smoothed linearly across each
+  audio block (no zipper noise). Default 0 dB. Reply: the `engine.status.master` body.
+- `master.limiter.set {enabled, ceilingDb?}`: safety limiter, **on by default**, ceiling default **-0.3 dBFS** (range -24..0; omitted
+  = keep). Reply: the `engine.status.master` body.
+- `master.meter {reset?}`: `{channels, peakDb[], rmsDb[], clipCount, limiterGrMaxDb}`. Levels are dBFS of the master output (after
+  the limiter), per channel, floored at -150, covering everything since the last `reset:true` (peak = hold, RMS over the whole
+  interval). `clipCount` = samples (counted per channel) above 0 dBFS after the gain and **before** the limiter, cumulative since the
+  last reset. `limiterGrMaxDb` = largest limiter gain reduction (dB, >= 0) since the last reset. `reset:true` returns the
+  values and starts a new interval (zeroes all of them). `engine.status` reads the same accumulators without resetting.
+- Topic `meter`: about 10 Hz `{"event":"meter","channels":2,"peakDb":[..],"rmsDb":[..],"clipCount":N,"limiterGrMaxDb":x}` with the peak /
+  RMS / gain reduction **of the last ~100 ms** (its own window; independent of `master.meter` resets), `clipCount` cumulative.
+- Limiter: **zero latency** (`latencySamples` = 0 in `engine.status.master.limiter`; nothing is added to live playing). Without
+  lookahead it is a peak limiter with instant attack and a 50 ms exponential release, linked across channels: the gain drops at once to
+  `ceiling / |peak|` of the current sample, so the output never exceeds the ceiling. It is a safety net: a signal far above the
+  ceiling is audibly distorted by the instant gain change; mix to leave headroom. Non-finite samples are replaced by silence while
+  it is on. Disabled: nothing is limited or clamped (the clip counter still counts).
+- Persistence: every change is written to `<stateDir>/master.json` (`{"format":"delta-engine-master-state","version":1,"gainDb",
+  "limiter":{"enabled","ceilingDb"}}`) and restored at start. Templates carry the same block: `template.save` writes `"master":{gainDb,
+  limiter}`, `template.load` applies it before the job is `done` (`template.status.master`: `"applied"` or `"failed: <reason>"`; an
+  invalid block makes the template invalid, `template_error`). Templates saved before this have no block and leave the master unchanged.
+
+CLI: `delta-engine-ctl master gain <db|-inf> | meter [--reset] | limiter on|off [ceilingDb]`.
 
 ### `engine.shutdown`
 

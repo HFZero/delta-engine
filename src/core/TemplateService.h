@@ -3,6 +3,8 @@
 // instruments one by one (each load hops to the message thread on its own, so other socket clients and
 // the audio thread are never blocked for the whole template).
 #pragma once
+#include "Acoustics.h"
+#include "Master.h"
 #include "Controller.h"
 #include "EventHub.h"
 #include <atomic>
@@ -20,6 +22,11 @@ class TemplateService
 public:
     TemplateService(Controller& controller, StateStore& store, EventHub* hub = nullptr);
     ~TemplateService();
+
+    /** Optional: templates then carry the "acoustics" block (hall, mix, mode, balance, source placements). */
+    void setAcoustics(AcousticsService* a) { acoustics = a; }
+    /** Optional: templates then also carry the "master" block (gain, limiter). */
+    void setMaster(MasterService* m) { master = m; }
 
     juce::File directory() const { return store.directory().getChildFile("templates"); }
     juce::File fileFor(const juce::String& name) const { return directory().getChildFile(name + ".template.json"); }
@@ -46,6 +53,8 @@ private:
         PluginRef plugin;
         juce::String stateToken; // empty = none
         std::optional<bool> onTop;
+        juce::var initEvents; // void = none in the template (the token's stored init events are used)
+        int initDelayMs = 0;
     };
     struct ItemResult
     {
@@ -53,6 +62,7 @@ private:
         juce::String status; // loaded | skipped | failed
         juce::String reason;
         juce::String state;  // applied | none | "" (skipped / failed before load)
+        juce::String init;   // applied | none | "" (skipped / failed before load)
         double loadMs = 0.0;
         std::int64_t rssBytes = 0;
     };
@@ -64,11 +74,17 @@ private:
         int done = 0;
         juce::String current;
         std::vector<ItemResult> results;
+        juce::var acoustics;           // the template's "acoustics" block (void = none)
+        juce::String acousticsResult;  // "" = none, "applied", or "failed: ..."
+        juce::var master;              // the template's "master" block (void = none)
+        juce::String masterResult;     // "" = none, "applied", or "failed: ..."
         double startMs = 0.0, endMs = 0.0;
         std::int64_t rssBytes = 0;
     };
 
-    std::vector<Item> parse(const juce::String& name) const; // throws template_error
+    std::vector<Item> parse(const juce::String& name, juce::var* acousticsBlock = nullptr, juce::var* masterBlock = nullptr) const; // throws template_error
+    void applyAcoustics(Job& job);
+    void applyMaster(Job& job);
     juce::var snapshotLocked(const Job& j, bool full) const;
     void publishLocked(const Job& j);
     void run(std::shared_ptr<Job> job);
@@ -77,6 +93,8 @@ private:
     Controller& controller;
     StateStore& store;
     EventHub* hub;
+    AcousticsService* acoustics = nullptr;
+    MasterService* master = nullptr;
 
     mutable std::mutex mutex;
     std::map<juce::String, std::shared_ptr<Job>> jobs;

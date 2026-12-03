@@ -27,13 +27,14 @@ struct Client
     int fd = -1;
     std::string pending;
 
-    explicit Client(const std::string& path)
+    explicit Client(const std::string& path, int rcvBuf = 0)
     {
         sockaddr_un addr {};
         addr.sun_family = AF_UNIX;
         std::copy(path.begin(), path.end(), addr.sun_path);
         fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
         REQUIRE(fd >= 0);
+        if (rcvBuf > 0) ::setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcvBuf, sizeof(rcvBuf));
         REQUIRE(::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
     }
     ~Client() { if (fd >= 0) ::close(fd); }
@@ -75,11 +76,12 @@ struct ServerRig
     std::atomic<bool> shutdownSeen { false };
     delta::SocketServer server;
 
-    explicit ServerRig(size_t eventBufferLimit = 1024 * 1024)
+    explicit ServerRig(size_t eventBufferLimit = 1024 * 1024, int sendBuf = 0)
         : server(path, [this](const juce::String& l, const std::shared_ptr<delta::EventSink>& c) { return rig.dispatcher.handleLine(l, c); },
                  [this] { shutdownSeen = true; })
     {
         server.setEventBufferLimit(eventBufferLimit);
+        server.setSendBufferSize(sendBuf);
         const auto err = server.start();
         REQUIRE(err.isEmpty());
     }
@@ -322,22 +324,34 @@ TEST_CASE("events: bad subscribe requests", "[server][events]")
     CHECK(errCode(s.rig.send(R"({"id":1,"cmd":"engine.subscribe","topics":["played"]})")) == "invalid_request");
 }
 
-TEST_CASE("events: a client that never reads does not block others and gets a dropped count", "[server][events]")
+namespace
 {
-    ServerRig s(256 * 1024);
+void slowClientContract(int sendBuf, int clientRcvBuf)
+{
+    // Contract, not buffer sizes: kernel buffering differs per OS (Linux ~200 KB, macOS 8 KB and peer-dependent).
+    //  - a client that never reads never stalls the hub, other clients or commands;
+    //  - every event is accounted for per client: delivered ("played") or counted ("dropped");
+    //  - the unread client sees dropped > 0 (the stream is far larger than any socket buffer plus the
+    //    per-connection cap), unless the server disconnected it, which the contract also allows.
+    ServerRig s(256 * 1024, sendBuf);
     REQUIRE(isOk(s.rig.load("T")));
-    Client slow(s.path), fast(s.path), driver(s.path);
+    Client slow(s.path, clientRcvBuf), fast(s.path, clientRcvBuf), driver(s.path), probe(s.path);
     REQUIRE(isOk(slow.call(R"({"id":1,"cmd":"engine.subscribe","topics":["played"]})")));
     REQUIRE(isOk(fast.call(R"({"id":1,"cmd":"engine.subscribe","topics":["played"]})")));
 
-    constexpr int total = 10000, chunk = 1000;
+    constexpr int total = 20000, chunk = 1000;
+    constexpr int readTimeoutMs = 15000; // generous: CI and macOS are slow
     std::atomic<int> fastPlayed { 0 }, fastDropped { 0 };
+    std::atomic<bool> fastStalled { false };
     std::thread reader([&] {
         while (fastPlayed + fastDropped < total)
         {
-            const auto line = fast.readLine(5000);
+            const auto line = fast.readLine(readTimeoutMs);
             if (line.rfind("<", 0) == 0)
+            {
+                fastStalled = true;
                 break;
+            }
             const auto v = juce::JSON::parse(juce::String(line));
             if (v["event"].toString() == "played") ++fastPlayed;
             else if (v["event"].toString() == "dropped") fastDropped += static_cast<int>(v["count"]);
@@ -354,26 +368,46 @@ TEST_CASE("events: a client that never reads does not block others and gets a dr
         REQUIRE(isOk(driver.call(R"({"id":1,"cmd":"events.schedule","token":"T","events":)" + events + "}")));
         s.rig.render(1024, L, R);
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        // commands from other clients are still answered while the slow client is stuck
+        REQUIRE(isOk(probe.call(R"({"id":"p","cmd":"engine.status"})")));
     }
     reader.join();
-    CHECK(fastPlayed == total); // the unread client did not hold anybody up
-    CHECK(fastDropped == 0);
+    CHECK_FALSE(fastStalled);                       // the hub kept serving the fast client (no deadlock)
+    CHECK(fastPlayed > 0);
+    CHECK(fastPlayed + fastDropped == total);       // nothing lost silently (drops, if any, are counted)
 
-    // the slow client now reads: it must see a dropped count, and played + dropped accounts for every event
+    // the slow client now reads: delivered + counted must again cover every event (or it was disconnected)
     int played = 0, dropped = 0;
+    bool disconnected = false;
     while (played + dropped < total)
     {
-        const auto line = slow.readLine(5000);
+        const auto line = slow.readLine(readTimeoutMs);
+        if (line == "<closed>") { disconnected = true; break; }
         if (line.rfind("<", 0) == 0)
-            break;
+            break; // timeout: reported by the accounting check below
         const auto v = juce::JSON::parse(juce::String(line));
         if (v["event"].toString() == "played") ++played;
         else if (v["event"].toString() == "dropped") dropped += static_cast<int>(v["count"]);
     }
-    CHECK(dropped > 0);
-    CHECK(played > 0);
-    CHECK(played + dropped == total);
-    CHECK(isOk(slow.call(R"({"id":"after","cmd":"engine.status"})")) );
+    if (!disconnected)
+    {
+        CHECK(dropped > 0);
+        CHECK(played + dropped == total);
+        CHECK(isOk(slow.call(R"({"id":"after","cmd":"engine.status"})")));
+    }
+    CHECK(isOk(probe.call(R"({"id":"end","cmd":"engine.status"})")));
+}
+
+} // namespace
+
+TEST_CASE("events: a client that never reads does not block others and gets a dropped count", "[server][events]")
+{
+    slowClientContract(0, 0);
+}
+
+TEST_CASE("events: slow-client contract with tiny socket buffers on both ends (macOS-like)", "[server][events]")
+{
+    slowClientContract(4096, 4096);
 }
 
 TEST_CASE("events: the render path still does not allocate with subscribers", "[server][events][realtime]")

@@ -45,6 +45,8 @@ struct DeviceInfo
     juce::String name = "none";
     int outputLatencySamples = 0;
     int blockSize = 0;
+    int inputLatencySamples = 0;
+    double sampleRate = 0.0;
 };
 
 class Controller
@@ -70,7 +72,7 @@ public:
     /** The plugin description is resolved on the calling thread (cache or scanner process); only the
         instantiation runs on the message thread. */
     juce::var load(const juce::String& token, PluginRef plugin, int scanTimeoutMs = defaultScanTimeoutMs,
-                   bool allowInProcessDescribe = false);
+                   bool allowInProcessDescribe = false, bool applyInit = true);
     juce::var unload(const juce::String& token);
     juce::var list();
     juce::var show(const juce::String& token, std::optional<bool> onTop, std::optional<std::pair<int, int>> topLeft);
@@ -78,11 +80,30 @@ public:
     juce::var saveState(const juce::String& token);
     /** `stateToken` (default: `token`) names the state file to apply. */
     juce::var restoreState(const juce::String& token, bool allowInProcessDescribe = false,
-                           const juce::String& stateToken = {});
+                           const juce::String& stateToken = {}, bool applyInit = true);
+    // ---- init events (instrument.init.*) ----------------------------------------------------
+    /** Validates and normalises init events (cc / pitchBend / param, no `at`); throws invalid_field. */
+    static juce::var normaliseInitEvents(const juce::var& events);
+    juce::var initSet(const juce::String& token, const juce::var& events, int delayMs);
+    juce::var initGet(const juce::String& token);
+    juce::var initClear(const juce::String& token);
+    /** Re-sends the stored init events (`delayMs` overrides the stored delay). The token must be loaded. */
+    juce::var initApply(const juce::String& token, std::optional<int> delayMs = std::nullopt);
+    /** Sends `events` (already normalised) -- or, with a void `events`, the token's stored ones -- to a loaded token
+        and publishes "initApplied". Returns {exists, applied, failed, delayMs, errors?}; applied is 0 and nothing is
+        published when there is nothing to send. `source`: load | restore | template | apply. */
+    juce::var applyInitEvents(const juce::String& token, const juce::String& source, const juce::var& events = {},
+                              std::optional<int> delayMs = std::nullopt);
+    /** Same, but a broken init file is reported as failed instead of thrown (used after load / restore). */
+    juce::var applyInitQuietly(const juce::String& token, const juce::String& source);
     /** Remembers the always-on-top flag of a loaded token (applies when its window is next shown). */
     void setOnTop(const juce::String& token, bool onTop);
     /** The plugin a token was loaded with (nullopt if not loaded). */
     std::optional<PluginRef> loadedPlugin(const juce::String& token) const;
+    /** Engine slot of a loaded token (nullopt if not loaded). */
+    std::optional<int> slotOf(const juce::String& token) const;
+    /** `engine.latency`: the live-play latency probe (see LatencyProbe.h), optionally reset afterwards. */
+    juce::var latency(bool reset);
     juce::var scheduleEvents(const juce::String& token, const juce::var& events);
 
     // ---- deep parameters (instrument.params.*) ----------------------------------------------

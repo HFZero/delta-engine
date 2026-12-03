@@ -29,6 +29,8 @@ inline constexpr const char* templateExists = "template_exists";
 inline constexpr const char* fileExists = "file_exists";
 inline constexpr const char* captureActive = "capture_active";
 inline constexpr const char* captureError = "capture_error";
+inline constexpr const char* acousticsUnavailable = "acoustics_unavailable";
+inline constexpr const char* acousticsError = "acoustics_error";
 inline constexpr const char* internal = "internal_error";
 } // namespace err
 

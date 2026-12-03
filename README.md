@@ -30,6 +30,15 @@ built-in test instrument so everything is testable on Linux without third-party 
 
 ## Build
 
+DELTA Acoustics (optional): add `-DDELTA_ACOUSTICS_DIR=/path/to/delta-acoustics` to the configure line (turns `DELTA_WITH_ACOUSTICS` on);
+start the engine with `--acoustics-dir /path/to/delta-acoustics`, then `delta-engine-ctl acoustics enable`. See
+`contracts/engine-protocol-v0.md`, "DELTA Acoustics".
+
+Master output: gain, zero-latency safety limiter (on, -0.3 dBFS) and meters on the final mix: `delta-engine-ctl master gain|meter|limiter`;
+see "Master output" in the contract.
+
+Setup sessions (computer-use tools cannot see a background agent): `delta-engine --regular-app` (or `DELTA_ENGINE_REGULAR_APP=1`) or at runtime `delta-engine-ctl appmode regular|accessory` (`engine.app.mode.set`) gives the engine a Dock icon and focusable windows (macOS only; no-op elsewhere; unverified on macOS).
+
 Dependencies (JUCE 8.0.12 and Catch2 3.5.4) are fetched by CMake `FetchContent`; the first configure needs network access.
 
 ```sh
@@ -129,6 +138,10 @@ $ctl play SM_Vc_Solo 48 100 1500
 $ctl '{"id":4,"cmd":"events.schedule","token":"SM_Vc_Solo","events":[
   {"at":"now","type":"cc","channel":1,"controller":1,"value":90},
   {"at":"now","type":"noteOn","channel":1,"note":55,"velocity":96}]}'
+
+# 4b. init events: controller values re-sent after every load / restore / template load (stored under the token)
+$ctl init SM_Vc_Solo set cc:29=0 cc:34=0 cc:14=0 cc:10=64 cc:31=64 cc:25=127   # ch=N and delay=MS are optional
+$ctl init SM_Vc_Solo get        # also: clear | apply
 
 # 5. save / restore state (a second save keeps the first as <token>.state.<timestamp>.json)
 $ctl '{"id":5,"cmd":"instrument.state.save","token":"SM_Vc_Solo"}'

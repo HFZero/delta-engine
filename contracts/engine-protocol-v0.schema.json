@@ -26,9 +26,29 @@
           "items": {
             "type": "object",
             "required": ["token", "plugin"],
-            "properties": { "token": { "$ref": "#/$defs/token" }, "plugin": { "$ref": "#/$defs/pluginRef" }, "state": { "$ref": "#/$defs/token" }, "onTop": { "type": "boolean" } }
+            "properties": { "token": { "$ref": "#/$defs/token" }, "plugin": { "$ref": "#/$defs/pluginRef" }, "state": { "$ref": "#/$defs/token" }, "onTop": { "type": "boolean" }, "init": { "type": "object", "required": ["events"], "properties": { "events": { "$ref": "#/$defs/initEvents" }, "delayMs": { "type": "integer", "minimum": 0, "maximum": 60000 } } } }
           }
         }
+      }
+    },
+    "initEvent": {
+      "description": "Init event: like an event but without `at`; no notes.",
+      "type": "object",
+      "properties": { "channel": { "type": "integer", "minimum": 1, "maximum": 16 } },
+      "oneOf": [
+        { "properties": { "type": { "const": "param" }, "id": { "type": "string", "minLength": 1 }, "value": { "type": "number", "minimum": 0, "maximum": 1 } }, "required": ["type", "id", "value"], "additionalProperties": false },
+        { "properties": { "type": { "const": "cc" }, "channel": { "type": "integer", "minimum": 1, "maximum": 16 }, "controller": { "type": "integer", "minimum": 0, "maximum": 127 }, "value": { "type": "integer", "minimum": 0, "maximum": 127 } }, "required": ["type", "channel", "controller", "value"], "additionalProperties": false },
+        { "properties": { "type": { "const": "pitchBend" }, "channel": { "type": "integer", "minimum": 1, "maximum": 16 }, "value": { "type": "integer", "minimum": 0, "maximum": 16383 } }, "required": ["type", "channel", "value"], "additionalProperties": false }
+      ]
+    },
+    "initEvents": { "type": "array", "maxItems": 256, "items": { "$ref": "#/$defs/initEvent" } },
+    "initFile": {
+      "description": "<stateDir>/<token>.init.json",
+      "type": "object",
+      "required": ["format", "version", "token", "delayMs", "events"],
+      "properties": {
+        "format": { "const": "delta-engine-init" }, "version": { "const": 1 }, "token": { "$ref": "#/$defs/token" },
+        "delayMs": { "type": "integer", "minimum": 0, "maximum": 60000 }, "events": { "$ref": "#/$defs/initEvents" }, "savedAt": { "type": "string" }
       }
     },
     "id": { "description": "Any JSON value, echoed verbatim." },
@@ -73,9 +93,31 @@
       "properties": { "id": { "$ref": "#/$defs/id" } },
       "oneOf": [
         { "properties": { "cmd": { "const": "engine.status" } } },
+        { "properties": { "cmd": { "const": "engine.app.mode.set" }, "mode": { "enum": ["regular", "accessory"] } }, "required": ["mode"] },
+        { "properties": { "cmd": { "const": "engine.latency" }, "reset": { "type": "boolean" } } },
+        { "properties": { "cmd": { "const": "master.gain.set" }, "db": { "oneOf": [ { "type": "number", "minimum": -100, "maximum": 24 }, { "type": "null" }, { "const": "-inf" } ] } }, "required": ["db"] },
+        { "properties": { "cmd": { "const": "master.limiter.set" }, "enabled": { "type": "boolean" }, "ceilingDb": { "type": "number", "minimum": -24, "maximum": 0 } }, "required": ["enabled"] },
+        { "properties": { "cmd": { "const": "master.meter" }, "reset": { "type": "boolean" } } },
+        { "properties": { "cmd": { "const": "acoustics.status" } } },
+        { "properties": { "cmd": { "const": "acoustics.enable" }, "hall": { "type": "string", "minLength": 1 }, "mix": { "type": "string" }, "mode": { "enum": ["compose", "mix", "render"] } } },
+        { "properties": { "cmd": { "const": "acoustics.disable" } } },
+        { "properties": { "cmd": { "const": "acoustics.hall.set" }, "hall": { "type": "string", "minLength": 1 }, "mix": { "type": "string" }, "mode": { "enum": ["compose", "mix", "render"] }, "micsFile": { "type": "string", "pattern": "^(/.*|[A-Za-z]:[\\\\/].*|)$" } }, "required": ["hall"] },
+        { "properties": { "cmd": { "const": "acoustics.mic.list" } } },
+        { "properties": { "cmd": { "const": "acoustics.mic.set" }, "name": { "type": "string", "minLength": 1 }, "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" }, "az": { "type": "number" }, "el": { "type": "number", "minimum": -90, "maximum": 90 } }, "required": ["name", "x", "y", "z"] },
+        { "properties": { "cmd": { "const": "acoustics.mic.reset" } } },
+        { "properties": { "cmd": { "const": "acoustics.positions.list" } } },
+        { "properties": { "cmd": { "enum": ["acoustics.scene.save", "acoustics.scene.load"] }, "name": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" } }, "required": ["name"] },
+        { "properties": { "cmd": { "const": "acoustics.scene.list" } } },
+        { "properties": { "cmd": { "const": "acoustics.source.set" }, "token": { "$ref": "#/$defs/token" } }, "required": ["token"],
+          "oneOf": [
+            { "properties": { "position": { "type": "string", "minLength": 1 } }, "required": ["position"], "not": { "anyOf": [{ "required": ["x"] }, { "required": ["y"] }, { "required": ["z"] }] } },
+            { "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" }, "az": { "type": "number" }, "el": { "type": "number", "minimum": -90, "maximum": 90 } }, "required": ["x", "y", "z"], "not": { "required": ["position"] } }
+          ] },
+        { "properties": { "cmd": { "const": "acoustics.source.remove" }, "token": { "$ref": "#/$defs/token" } }, "required": ["token"] },
+        { "properties": { "cmd": { "const": "acoustics.balance.set" }, "direct_db": { "type": "number", "minimum": -200, "maximum": 60 }, "early_db": { "type": "number", "minimum": -200, "maximum": 60 }, "late_db": { "type": "number", "minimum": -200, "maximum": 60 }, "wet_db": { "type": "number", "minimum": -200, "maximum": 60 } }, "required": ["direct_db", "early_db", "late_db"] },
         { "properties": { "cmd": { "const": "engine.shutdown" } } },
         { "properties": { "cmd": { "const": "instrument.list" } } },
-        { "properties": { "cmd": { "enum": ["engine.subscribe", "engine.unsubscribe"] }, "topics": { "type": "array", "items": { "enum": ["played", "instruments", "template", "windows", "params"] } } }, "required": ["topics"] },
+        { "properties": { "cmd": { "enum": ["engine.subscribe", "engine.unsubscribe"] }, "topics": { "type": "array", "items": { "enum": ["played", "instruments", "template", "windows", "params", "meter", "acoustics"] } } }, "required": ["topics"] },
         { "properties": { "cmd": { "const": "plugins.scan" }, "formats": { "type": "array", "items": { "enum": ["VST3", "AudioUnit", "AU"] } }, "paths": { "type": "array", "items": { "type": "string" } }, "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 3600000 }, "rescanBlocked": { "type": "boolean" }, "pauseMs": { "type": "integer", "minimum": 0, "maximum": 60000 }, "scanPriority": { "enum": ["background", "normal"] }, "timeoutOverrides": { "$ref": "#/$defs/timeoutOverrides" }, "wait": { "type": "boolean" }, "waitTimeoutMs": { "type": "integer", "minimum": 100, "maximum": 86400000 } } },
         { "properties": { "cmd": { "const": "plugins.scan.status" }, "scanId": { "type": "string" } }, "required": ["scanId"] },
         { "properties": { "cmd": { "const": "plugins.describe" }, "format": { "enum": ["VST3", "AudioUnit", "AU", "internal"] }, "fileOrIdentifier": { "type": "string", "minLength": 1 }, "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 3600000 }, "timeoutOverrides": { "$ref": "#/$defs/timeoutOverrides" }, "rescanBlocked": { "type": "boolean" } }, "required": ["format", "fileOrIdentifier"] },
@@ -93,6 +135,9 @@
         { "properties": { "cmd": { "const": "instrument.params.fromText" }, "token": { "$ref": "#/$defs/token" }, "items": { "type": "array", "maxItems": 4096, "items": { "type": "object", "required": ["id", "text"], "properties": { "id": { "type": "string" }, "text": { "type": "string" } } } } }, "required": ["token", "items"] },
         { "properties": { "cmd": { "const": "capture.start" }, "path": { "type": "string", "minLength": 1 }, "master": { "type": "boolean" }, "tokens": { "type": "array", "items": { "$ref": "#/$defs/token" } }, "at": { "type": "integer", "minimum": 0 } }, "required": ["path"] },
         { "properties": { "cmd": { "enum": ["capture.stop", "capture.status"] } } },
+        { "properties": { "cmd": { "const": "instrument.init.set" }, "token": { "$ref": "#/$defs/token" }, "events": { "$ref": "#/$defs/initEvents" }, "delayMs": { "type": "integer", "minimum": 0, "maximum": 60000 } }, "required": ["token", "events"] },
+        { "properties": { "cmd": { "enum": ["instrument.init.get", "instrument.init.clear"] }, "token": { "$ref": "#/$defs/token" } }, "required": ["token"] },
+        { "properties": { "cmd": { "const": "instrument.init.apply" }, "token": { "$ref": "#/$defs/token" }, "delayMs": { "type": "integer", "minimum": 0, "maximum": 60000 } }, "required": ["token"] },
         { "properties": { "cmd": { "const": "events.schedule" }, "token": { "$ref": "#/$defs/token" }, "events": { "type": "array", "maxItems": 4096, "items": { "$ref": "#/$defs/event" } } }, "required": ["token", "events"] }
       ]
     },
@@ -169,6 +214,28 @@
           "required": ["event", "tokens"]
         },
         {
+          "properties": {
+            "event": { "const": "initApplied" },
+            "token": { "$ref": "#/$defs/token" },
+            "source": { "enum": ["load", "restore", "template", "apply"] },
+            "applied": { "type": "integer", "minimum": 0 }, "failed": { "type": "integer", "minimum": 0 },
+            "delayMs": { "type": "integer", "minimum": 0 }
+          },
+          "required": ["event", "token", "source", "applied", "failed", "delayMs"]
+        },
+        {
+          "properties": { "event": { "const": "meter" }, "channels": { "type": "integer", "minimum": 1 },
+                          "peakDb": { "type": "array", "items": { "type": "number" } }, "rmsDb": { "type": "array", "items": { "type": "number" } },
+                          "clipCount": { "type": "integer", "minimum": 0 }, "limiterGrMaxDb": { "type": "number", "minimum": 0 } },
+          "required": ["event", "channels", "peakDb", "rmsDb", "clipCount", "limiterGrMaxDb"]
+        },
+        {
+          "properties": { "event": { "const": "acoustics" }, "version": { "type": "integer", "minimum": 1 }, "change": { "type": "string" },
+                          "status": { "type": "object", "description": "the full acoustics.status body (its version equals this event's)" },
+                          "master": { "type": "object", "description": "the master summary (as in engine.status), when the engine has a master bus" } },
+          "required": ["event", "version", "change", "status"]
+        },
+        {
           "properties": { "event": { "const": "dropped" }, "count": { "type": "integer", "minimum": 1 } },
           "required": ["event", "count"]
         }
@@ -236,7 +303,7 @@
           "type": "object",
           "required": ["code", "message"],
           "properties": {
-            "code": { "enum": ["parse_error", "invalid_request", "unknown_command", "missing_field", "invalid_field", "invalid_token", "not_loaded", "already_loaded", "load_failed", "too_many_instruments", "queue_full", "state_error", "template_error", "template_exists", "file_exists", "capture_active", "capture_error", "no_gui", "internal_error"] },
+            "code": { "enum": ["parse_error", "invalid_request", "unknown_command", "missing_field", "invalid_field", "invalid_token", "not_loaded", "already_loaded", "load_failed", "too_many_instruments", "queue_full", "state_error", "template_error", "template_exists", "acoustics_unavailable", "acoustics_error", "file_exists", "capture_active", "capture_error", "no_gui", "internal_error"] },
             "message": { "type": "string" }
           }
         }

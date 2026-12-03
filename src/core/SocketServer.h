@@ -29,6 +29,9 @@ public:
     /** Per-connection bound for queued unsolicited event lines (bytes). Default 1 MiB. Set before start(). */
     void setEventBufferLimit(size_t bytes) { eventBufferLimit = bytes; }
 
+    /** Test hook: fixed SO_SNDBUF for accepted sockets (0 = engine default). Set before start(). */
+    void setSendBufferSize(int bytes) { sendBufferOverride = bytes; }
+
     const std::string& path() const { return socketPath; }
 
 private:
@@ -47,6 +50,7 @@ private:
     std::function<void()> onShutdown;
 
     size_t eventBufferLimit = 1024 * 1024;
+    int sendBufferOverride = 0;
     int listenFd = -1;
     int wakeRead = -1, wakeWrite = -1;
     std::atomic<bool> stopping { false };

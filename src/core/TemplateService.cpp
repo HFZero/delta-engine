@@ -82,6 +82,12 @@ var TemplateService::save(const String& name, const std::optional<juce::StringAr
         o->setProperty("plugin", var(p));
         if (store.fileFor(token).existsAsFile())
             o->setProperty("state", token);
+        InitFile init;
+        bool hasInit = false;
+        if (auto err = store.loadInit(token, init, hasInit); err.isNotEmpty())
+            pr::fail(pr::err::templateError, err);
+        if (hasInit)
+            o->setProperty("init", pr::makeObject({ { "events", init.events }, { "delayMs", init.delayMs } }));
         instruments.add(var(o));
     }
 
@@ -107,6 +113,14 @@ var TemplateService::save(const String& name, const std::optional<juce::StringAr
     doc->setProperty("name", name);
     doc->setProperty("savedAt", savedAt);
     doc->setProperty("instruments", var(instruments));
+    if (acoustics != nullptr)
+    {
+        const auto block = acoustics->exportConfig(tokens);
+        if (!block.isVoid())
+            doc->setProperty("acoustics", block);
+    }
+    if (master != nullptr)
+        doc->setProperty("master", master->exportConfig());
     const auto text = juce::JSON::toString(var(doc), false);
 
     juce::TemporaryFile tmp(file);
@@ -118,7 +132,7 @@ var TemplateService::save(const String& name, const std::optional<juce::StringAr
 }
 
 // ---- parse ---------------------------------------------------------------------------------------
-std::vector<TemplateService::Item> TemplateService::parse(const String& name) const
+std::vector<TemplateService::Item> TemplateService::parse(const String& name, var* acousticsBlock, var* masterBlock) const
 {
     if (!isValidName(name))
         pr::fail(pr::err::invalidField, "'name' must match ^[A-Za-z0-9_-]{1,64}$");
@@ -163,7 +177,34 @@ std::vector<TemplateService::Item> TemplateService::parse(const String& name) co
                 bad(where + "'onTop' must be a boolean");
             it.onTop = static_cast<bool>(v["onTop"]);
         }
+        if (v.hasProperty("init"))
+        {
+            const var init = v["init"];
+            if (!init.isObject())
+                bad(where + "'init' must be an object {events, delayMs?}");
+            try
+            {
+                it.initEvents = Controller::normaliseInitEvents(init["events"]);
+                if (const auto d = pr::optInt(init, "delayMs", 0, 60000))
+                    it.initDelayMs = static_cast<int>(*d);
+            }
+            catch (const pr::ProtocolError& e) { bad(where + "'init': " + e.error.message); }
+        }
         items.push_back(std::move(it));
+    }
+    if (doc.hasProperty("acoustics"))
+    {
+        if (auto err = AcousticsService::validateConfig(doc["acoustics"]); err.isNotEmpty())
+            bad("template '" + name + "': acoustics: " + err);
+        if (acousticsBlock != nullptr)
+            *acousticsBlock = doc["acoustics"];
+    }
+    if (doc.hasProperty("master"))
+    {
+        if (auto err = MasterService::validateConfig(doc["master"]); err.isNotEmpty())
+            bad("template '" + name + "': master: " + err);
+        if (masterBlock != nullptr)
+            *masterBlock = doc["master"];
     }
     return items;
 }
@@ -172,7 +213,7 @@ std::vector<TemplateService::Item> TemplateService::parse(const String& name) co
 var TemplateService::load(const String& name)
 {
     auto job = std::make_shared<Job>();
-    job->items = parse(name);
+    job->items = parse(name, &job->acoustics, &job->master);
     job->name = name;
     job->startMs = juce::Time::getMillisecondCounterHiRes();
     job->rssBytes = processRssBytes();
@@ -235,7 +276,7 @@ TemplateService::ItemResult TemplateService::loadOne(const Item& item)
         return finish("failed", "token is already loaded with a different plugin (" + have->fileOrIdentifier + ")");
     }
 
-    try { controller.load(item.token, item.plugin); }
+    try { controller.load(item.token, item.plugin, defaultScanTimeoutMs, false, false); }
     catch (const pr::ProtocolError& e) { return finish("failed", e.error.message); }
     catch (const std::exception& e) { return finish("failed", e.what()); }
 
@@ -252,7 +293,7 @@ TemplateService::ItemResult TemplateService::loadOne(const Item& item)
                 stateNote = "state not applied: state file '" + item.stateToken + "' belongs to a different plugin";
             else
             {
-                controller.restoreState(item.token, false, item.stateToken);
+                controller.restoreState(item.token, false, item.stateToken, false);
                 r.state = "applied";
             }
         }
@@ -262,8 +303,43 @@ TemplateService::ItemResult TemplateService::loadOne(const Item& item)
     if (item.onTop)
         controller.setOnTop(item.token, *item.onTop);
 
+    // Init events go last, after the state: the template's own, else the ones stored for the token.
+    r.init = "none";
+    try
+    {
+        const auto summary = item.initEvents.isVoid()
+            ? controller.applyInitEvents(item.token, "template")
+            : controller.applyInitEvents(item.token, "template", item.initEvents, item.initDelayMs);
+        if (static_cast<bool>(summary["exists"]))
+            r.init = "applied";
+        if (static_cast<int>(summary["failed"]) > 0)
+            stateNote += String(stateNote.isEmpty() ? "" : "; ") + "init events not applied: "
+                         + String(static_cast<int>(summary["failed"])) + " failed";
+    }
+    catch (const pr::ProtocolError& e) { stateNote += String(stateNote.isEmpty() ? "" : "; ") + "init events not applied: " + e.error.message; }
+
     // The instrument stays loaded when only its state failed; the entry is still reported as failed.
     return stateNote.isEmpty() ? finish("loaded", {}) : finish("failed", "loaded, but " + stateNote);
+}
+
+// Applies the template's acoustics block (hall, balance, placements; enables when it says so). Never fails the job.
+void TemplateService::applyAcoustics(Job& job)
+{
+    if (job.acoustics.isVoid() || acoustics == nullptr)
+        return;
+    const auto problem = acoustics->applyConfig(job.acoustics);
+    std::lock_guard<std::mutex> lock(mutex);
+    job.acousticsResult = problem.isEmpty() ? String("applied") : "failed: " + problem;
+}
+
+// Applies the template's master block (gain, limiter). Never fails the job.
+void TemplateService::applyMaster(Job& job)
+{
+    if (job.master.isVoid() || master == nullptr)
+        return;
+    const auto problem = master->applyConfig(job.master);
+    std::lock_guard<std::mutex> lock(mutex);
+    job.masterResult = problem.isEmpty() ? String("applied") : "failed: " + problem;
 }
 
 void TemplateService::run(std::shared_ptr<Job> job)
@@ -279,9 +355,11 @@ void TemplateService::run(std::shared_ptr<Job> job)
     {
         ItemResult r;
         if (cancelled)
-            r = { job->items[static_cast<size_t>(i)].token, "failed", "cancelled (engine shutting down)", {}, 0.0, 0 };
+            r = { job->items[static_cast<size_t>(i)].token, "failed", "cancelled (engine shutting down)", {}, {}, 0.0, 0 };
         else
             r = loadOne(job->items[static_cast<size_t>(i)]);
+        if (i + 1 == total && !cancelled)
+            { applyAcoustics(*job); applyMaster(*job); } // before the job is reported done
 
         std::lock_guard<std::mutex> lock(mutex);
         job->results.push_back(r);
@@ -297,6 +375,11 @@ void TemplateService::run(std::shared_ptr<Job> job)
     }
     if (total == 0)
     {
+        if (!cancelled)
+        {
+            applyAcoustics(*job);
+            applyMaster(*job);
+        }
         std::lock_guard<std::mutex> lock(mutex);
         job->running = false;
         job->endMs = juce::Time::getMillisecondCounterHiRes();
@@ -320,6 +403,8 @@ var TemplateService::snapshotLocked(const Job& j, bool full) const
                 o.getDynamicObject()->setProperty("reason", r.reason);
             if (r.state.isNotEmpty())
                 o.getDynamicObject()->setProperty("state", r.state);
+            if (r.init.isNotEmpty())
+                o.getDynamicObject()->setProperty("init", r.init);
             per.add(o);
         }
     }
@@ -335,6 +420,10 @@ var TemplateService::snapshotLocked(const Job& j, bool full) const
         o->setProperty("elapsedMs", now - j.startMs);
         o->setProperty("rssBytes", static_cast<juce::int64>(j.rssBytes));
         o->setProperty("instruments", var(per));
+        if (j.acousticsResult.isNotEmpty())
+            o->setProperty("acoustics", j.acousticsResult);
+        if (j.masterResult.isNotEmpty())
+            o->setProperty("master", j.masterResult);
     }
     return body;
 }

@@ -1,5 +1,6 @@
 #include "Dispatcher.h"
 #include <limits>
+#include <cmath>
 
 namespace delta
 {
@@ -8,6 +9,28 @@ using juce::String;
 using juce::var;
 namespace pr = protocol;
 
+/** After a successful change: counts it and tells the "acoustics" subscribers (full status snapshot + master summary).
+    One mutex keeps version, snapshot and delivery in order across connections. The reply body (when it is a status body
+    carrying `version`) is stamped with the new version. */
+var Dispatcher::announce(const char* change, var result)
+{
+    if (acoustics == nullptr)
+        return result;
+    std::lock_guard<std::mutex> lock(eventMutex);
+    const auto version = static_cast<juce::int64>(acoustics->bumpVersion());
+    if (hub != nullptr)
+    {
+        auto ev = pr::makeObject({ { "event", "acoustics" }, { "version", version }, { "change", change },
+                                   { "status", acoustics->status() } });
+        if (master != nullptr)
+            ev.getDynamicObject()->setProperty("master", master->summary());
+        hub->publish(topic::acoustics, pr::toLine(ev).toStdString());
+    }
+    if (auto* d = result.getDynamicObject(); d != nullptr && d->hasProperty("version") && d->hasProperty("hall"))
+        d->setProperty("version", version);
+    return result;
+}
+
 var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shared_ptr<EventSink>& connection,
                          std::function<void()>& afterReply)
 {
@@ -15,7 +38,119 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
     const auto& cmd = req.cmd;
 
     if (cmd == "engine.status")
-        return controller.status();
+    {
+        auto body = controller.status();
+        if (acoustics != nullptr)
+            body.getDynamicObject()->setProperty("acoustics", acoustics->summary());
+        if (master != nullptr)
+            body.getDynamicObject()->setProperty("master", master->summary());
+        if (appMode != nullptr)
+            body.getDynamicObject()->setProperty("appMode", appMode->mode());
+        return body;
+    }
+
+    if (cmd == "engine.app.mode.set")
+    {
+        if (appMode == nullptr)
+            pr::fail(pr::err::invalidRequest, cmd + " is not available on this engine instance");
+        return appMode->set(p);
+    }
+
+    if (cmd.startsWith("master."))
+    {
+        if (master == nullptr)
+            pr::fail(pr::err::invalidRequest, cmd + " is not available on this engine instance");
+        if (cmd == "master.gain.set")
+            return announce("master.gain.set", master->gainSet(p));
+        if (cmd == "master.limiter.set")
+            return announce("master.limiter.set", master->limiterSet(p));
+        if (cmd == "master.meter")
+            return master->meter(pr::optBool(p, "reset").value_or(false));
+        pr::fail(pr::err::unknownCommand, "unknown command '" + cmd + "'");
+    }
+
+    if (cmd.startsWith("acoustics."))
+    {
+        if (acoustics == nullptr)
+            pr::fail(pr::err::invalidRequest, cmd + " is not available on this engine instance");
+        auto optStr = [&](const char* key) -> std::optional<String> {
+            if (!pr::has(p, key))
+                return std::nullopt;
+            if (!p[key].isString())
+                pr::fail(pr::err::invalidField, String("'") + key + "' must be a string");
+            return p[key].toString();
+        };
+        auto db = [&](const char* key) {
+            if (!pr::has(p, key))
+                pr::fail(pr::err::missingField, String("missing field '") + key + "'");
+            const auto v = pr::optNumber(p, key);
+            if (!v || !std::isfinite(*v) || *v < -200.0 || *v > 60.0)
+                pr::fail(pr::err::invalidField, String("'") + key + "' must be a number of dB (-200..60)");
+            return static_cast<float>(*v);
+        };
+        if (cmd == "acoustics.status")
+            return acoustics->status();
+        if (cmd == "acoustics.enable")
+            return announce("enable", acoustics->enable(optStr("hall"), optStr("mix"), optStr("mode")));
+        if (cmd == "acoustics.disable")
+            return announce("disable", acoustics->disable());
+        if (cmd == "acoustics.hall.set")
+            return announce("hall.set", acoustics->hallSet(pr::requireString(p, "hall"), optStr("mix"), optStr("mode"), optStr("micsFile")));
+        if (cmd == "acoustics.mic.list")
+            return acoustics->micList();
+        if (cmd == "acoustics.mic.set")
+        {
+            const auto name = pr::requireString(p, "name");
+            auto num = [&](const char* key, double lo, double hi, bool required) -> std::optional<float> {
+                if (!pr::has(p, key))
+                {
+                    if (required)
+                        pr::fail(pr::err::missingField, String("missing field '") + key + "'");
+                    return std::nullopt;
+                }
+                const auto v = pr::optNumber(p, key);
+                if (!v || !std::isfinite(*v) || *v < lo || *v > hi)
+                    pr::fail(pr::err::invalidField, String("'") + key + "' must be a number in " + String(lo) + ".." + String(hi));
+                return static_cast<float>(*v);
+            };
+            const auto x = num("x", -10000, 10000, true), y = num("y", -10000, 10000, true), z = num("z", -10000, 10000, true);
+            const auto az = num("az", -100000, 100000, false), el = num("el", -90, 90, false);
+            return announce("mic.set", acoustics->micSet(name, *x, *y, *z, az, el));
+        }
+        if (cmd == "acoustics.mic.reset")
+            return announce("mic.reset", acoustics->micReset());
+        if (cmd == "acoustics.positions.list")
+            return acoustics->positionsList();
+        if (cmd == "acoustics.scene.save")
+            return acoustics->sceneSave(pr::requireString(p, "name"));
+        if (cmd == "acoustics.scene.load")
+            return announce("scene.load", acoustics->sceneLoad(pr::requireString(p, "name")));
+        if (cmd == "acoustics.scene.list")
+            return acoustics->sceneList();
+        if (cmd == "acoustics.source.set")
+        {
+            const auto token = pr::requireToken(p);
+            String why;
+            const auto parsed = AcousticsPlacement::fromVar(p, why);
+            if (!parsed)
+                pr::fail(pr::err::invalidField, why);
+            return announce("source.set", acoustics->sourceSet(token, *parsed));
+        }
+        if (cmd == "acoustics.source.remove")
+            return announce("source.remove", acoustics->sourceRemove(pr::requireToken(p)));
+        if (cmd == "acoustics.balance.set")
+        {
+            const float d = db("direct_db"), e = db("early_db"), l = db("late_db");
+            std::optional<float> wet;
+            if (pr::has(p, "wet_db"))
+                wet = db("wet_db");
+            return announce("balance.set", acoustics->balanceSet(d, e, l, wet));
+        }
+        pr::fail(pr::err::unknownCommand, "unknown command '" + cmd + "'");
+    }
+
+    if (cmd == "engine.latency")
+        return controller.latency(pr::optBool(p, "reset").value_or(false));
 
     if (cmd == "engine.shutdown")
     {
@@ -40,7 +175,9 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
             else if (item == var("template")) mask |= topic::templates;
             else if (item == var("windows")) mask |= topic::windows;
             else if (item == var("params")) mask |= topic::params;
-            else pr::fail(pr::err::invalidField, "unknown topic (known: \"played\", \"instruments\", \"template\", \"windows\", \"params\")");
+            else if (item == var("meter")) mask |= topic::meter;
+            else if (item == var("acoustics")) mask |= topic::acoustics;
+            else pr::fail(pr::err::invalidField, "unknown topic (known: \"played\", \"instruments\", \"template\", \"windows\", \"params\", \"meter\", \"acoustics\")");
         }
         unsigned result = 0;
         if (cmd == "engine.subscribe")
@@ -199,6 +336,23 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
 
     if (cmd == "instrument.state.restore")
         return controller.restoreState(pr::requireToken(p), pr::optBool(p, "allowInProcessDescribe").value_or(false));
+
+    if (cmd == "instrument.init.set")
+    {
+        const auto token = pr::requireToken(p);
+        return controller.initSet(token, p.hasProperty("events") ? p["events"] : var(),
+                                  static_cast<int>(pr::optInt(p, "delayMs", 0, 60000).value_or(0)));
+    }
+    if (cmd == "instrument.init.get")
+        return controller.initGet(pr::requireToken(p));
+    if (cmd == "instrument.init.clear")
+        return controller.initClear(pr::requireToken(p));
+    if (cmd == "instrument.init.apply")
+    {
+        const auto delay = pr::optInt(p, "delayMs", 0, 60000);
+        return controller.initApply(pr::requireToken(p),
+                                    delay ? std::optional<int>(static_cast<int>(*delay)) : std::nullopt);
+    }
 
     if (cmd.startsWith("template."))
     {
