@@ -594,6 +594,9 @@ var Controller::scheduleEvents(const String& token, const var& events)
     if (arr->size() > 4096)
         pr::fail(pr::err::invalidField, "at most 4096 events per call");
 
+    // The line was read by this (socket) thread; notes, cc and pitch bend go straight from here into the audio FIFO
+    // without touching the message thread. Only a "param" event may hop to it (and only if the table is stale).
+    const std::int64_t receivedNs = LatencyProbe::lastReceive() != 0 ? LatencyProbe::lastReceive() : Engine::hostNowNs();
     const auto entry = requireEntry(token);
     const std::int64_t now = engine.position();
 
@@ -634,6 +637,8 @@ var Controller::scheduleEvents(const String& token, const var& events)
                 se.type = EventType::noteOn;
                 se.data1 = static_cast<std::uint8_t>(pr::requireInt(ev, "note", 0, 127));
                 se.data2 = static_cast<std::uint16_t>(pr::optInt(ev, "velocity", 0, 127).value_or(100));
+                if (se.data2 > 0 && se.at <= now) // live note: follow it through the engine
+                    se.probeTicket = engine.probe().begin(receivedNs);
             }
             else if (type == "noteOff")
             {
@@ -656,7 +661,10 @@ var Controller::scheduleEvents(const String& token, const var& events)
             {
                 se.type = EventType::param;
                 if (table == nullptr)
-                    table = onMain([&] { return requireWatcher(token)->table(); });
+                {
+                    const auto watcher = requireWatcher(token);
+                    table = watcher->tableStale() ? onMain([&] { return watcher->table(); }) : watcher->currentTable();
+                }
                 const auto id = pr::requireString(ev, "id");
                 const int index = table->find(id);
                 if (index < 0)
@@ -701,6 +709,57 @@ var Controller::scheduleEvents(const String& token, const var& events)
         results.add(var(o));
     }
     return pr::makeObject({ { "accepted", accepted }, { "results", var(results) } });
+}
+
+var Controller::latency(bool reset)
+{
+    DeviceInfo dev;
+    juce::Array<var> instruments;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        dev = device;
+        for (auto& [token, e] : entries)
+            instruments.add(pr::makeObject({ { "token", token },
+                                             { "latencySamples", e.instrument != nullptr ? e.instrument->processor().getLatencySamples() : 0 } }));
+    }
+    const auto snap = engine.probe().snapshot();
+    const double sr = dev.sampleRate > 0.0 ? dev.sampleRate : engine.sampleRate();
+    const int block = dev.blockSize > 0 ? dev.blockSize : engine.maxBlockSize();
+
+    using Sample = LatencyProbe::Sample;
+    auto stats = [&](double Sample::*field) {
+        std::vector<double> v;
+        v.reserve(snap.samples.size());
+        for (auto& s : snap.samples)
+            v.push_back(s.*field);
+        std::sort(v.begin(), v.end());
+        auto pct = [&](double q) { return v.empty() ? 0.0 : v[std::min(v.size() - 1, static_cast<size_t>(q * static_cast<double>(v.size())))]; };
+        return pr::makeObject({ { "count", static_cast<int>(v.size()) }, { "medianMs", pct(0.5) }, { "p95Ms", pct(0.95) },
+                                { "maxMs", v.empty() ? 0.0 : v.back() } });
+    };
+    auto body = pr::makeObject({
+        { "segments", pr::makeObject({ { "receiveToEnqueue", stats(&Sample::receiveToEnqueueMs) },
+                                       { "enqueueToRender", stats(&Sample::enqueueToRenderMs) },
+                                       { "renderToOnset", stats(&Sample::renderToOnsetMs) },
+                                       { "total", stats(&Sample::totalMs) } }) },
+        { "notes", static_cast<juce::int64>(snap.notes) },
+        { "measured", static_cast<int>(snap.samples.size()) },
+        { "masked", static_cast<juce::int64>(snap.masked) },
+        { "noOnset", static_cast<juce::int64>(snap.noOnset) },
+        { "pending", static_cast<juce::int64>(snap.pending) },
+        { "onsetThresholdDbfs", -50 },
+        { "device", pr::makeObject({ { "name", dev.name },
+                                     { "sampleRate", sr },
+                                     { "bufferSamples", block },
+                                     { "bufferMs", sr > 0.0 ? 1000.0 * block / sr : 0.0 },
+                                     { "outputLatencySamples", dev.outputLatencySamples },
+                                     { "outputLatencyMs", sr > 0.0 ? 1000.0 * dev.outputLatencySamples / sr : 0.0 },
+                                     { "inputLatencySamples", dev.inputLatencySamples },
+                                     { "inputLatencyMs", sr > 0.0 ? 1000.0 * dev.inputLatencySamples / sr : 0.0 } }) },
+        { "instruments", var(instruments) } });
+    if (reset)
+        engine.probe().reset();
+    return body;
 }
 
 // ---- deep parameters ------------------------------------------------------------------------------

@@ -16,6 +16,9 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
     if (cmd == "engine.status")
         return controller.status();
 
+    if (cmd == "engine.latency")
+        return controller.latency(pr::optBool(p, "reset").value_or(false));
+
     if (cmd == "engine.shutdown")
     {
         shutdown = true;

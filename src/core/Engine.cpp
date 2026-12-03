@@ -183,6 +183,8 @@ int Engine::pushEvents(const ScheduledEvent* events, int count)
             break;
         }
         fifoBuffer[static_cast<size_t>(s1)] = events[accepted];
+        if (events[accepted].probeTicket != 0)
+            latencyProbe.markEnqueue(events[accepted].probeTicket, hostNowNs());
         fifo.finishedWrite(1);
     }
     return accepted;
@@ -264,7 +266,8 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
 {
     const std::int64_t blockStart = pos.load(std::memory_order_relaxed);
     const std::int64_t blockEnd = blockStart + n;
-    publishAnchor(blockStart, hostNowNs());
+    const std::int64_t blockStartNs = hostNowNs();
+    publishAnchor(blockStart, blockStartNs);
 
     drainFifo();
 
@@ -272,6 +275,12 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
     for (int i = 0; i < EngineConfig::maxInstruments; ++i)
     {
         inst[static_cast<size_t>(i)] = live[static_cast<size_t>(i)].load(); // seq_cst, see detach()
+        const auto gen = gens[static_cast<size_t>(i)].load(std::memory_order_relaxed);
+        if (inst[static_cast<size_t>(i)] == nullptr || gen != probeGen[static_cast<size_t>(i)])
+        {
+            latencyProbe.forgetSlot(i); // detached or replaced: drop its onset tracking
+            probeGen[static_cast<size_t>(i)] = gen;
+        }
         if (auto* p = inst[static_cast<size_t>(i)])
         {
             p->midi.clear();
@@ -328,6 +337,8 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
         }
         target->midi.addEvent(bytes, 3, offsetInBlock);
         ++target->midiCount;
+        if (ev.probeTicket != 0 && ev.type == EventType::noteOn && ev.data2 > 0)
+            latencyProbe.arm(ev.probeTicket, ev.slot, blockStart, blockStartNs, offsetInBlock, sr.load(std::memory_order_relaxed));
 
         if (playedCapture.load(std::memory_order_relaxed))
         {
@@ -344,14 +355,16 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
     }
 
     // Render and sum to the stereo bus.
-    for (auto* p : inst)
+    for (int slotIndex = 0; slotIndex < EngineConfig::maxInstruments; ++slotIndex)
     {
+        auto* p = inst[static_cast<size_t>(slotIndex)];
         if (p == nullptr)
             continue;
         p->renderBlock(n, staleParamEvents);
         const auto& buf = p->output();
         const float* l = buf.getReadPointer(0);
         const float* r = buf.getReadPointer(p->mainOutputChannels() > 1 ? 1 : 0);
+        latencyProbe.onInstrumentBlock(slotIndex, l, r, n, blockStart, blockStartNs, sr.load(std::memory_order_relaxed));
 
         if (numChannels >= 2)
         {

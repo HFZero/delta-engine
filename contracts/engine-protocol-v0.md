@@ -85,6 +85,32 @@ Result:
 | `tokens` | string[] | loaded instrument tokens |
 | `counters` | object | `fifoOverflow`, `pendingOverflow`, `staleEvents`, `paramEventsStale`, `lateEvents`, `callbackOverruns` (cumulative; the last = audio callbacks that took longer than the buffer duration) |
 
+### `engine.latency`
+
+Request: `{"cmd":"engine.latency","reset":false}` (`reset` optional: clear the probe after this reply).
+
+Live-play latency probe. Every live `noteOn` (`events.schedule`, `velocity` > 0, `at` not in the future, e.g.
+`"now"`) is followed through four host-clock stamps (the engine's steady clock, same as `hostNowNs`):
+**receive** (the socket thread read the line), **enqueue** (written to the lock-free socket -> audio FIFO),
+**render** (host time of the start of the audio block that rendered it plus its sample offset) and **onset**
+(first sample after the note where that instrument's output exceeds -50 dBFS, so the plugin's own attack and
+lookahead are included). The audio thread only writes atomics into a fixed ring (2048 notes, newest kept); nothing
+allocates or locks there. A note is *masked* (not measured) when the instrument was already sounding in the
+previous block or has an earlier unresolved note, and *noOnset* when it stayed below -50 dBFS for 1 s.
+
+Result:
+
+| field | type | note |
+|---|---|---|
+| `segments` | object | `receiveToEnqueue`, `enqueueToRender`, `renderToOnset`, `total` (receive -> onset); each `{count, medianMs, p95Ms, maxMs}`. Segments are clamped to be >= 0. |
+| `notes`, `measured`, `masked`, `noOnset`, `pending` | int | notes recorded since the last reset and how they ended |
+| `onsetThresholdDbfs` | int | `-50` |
+| `device` | object | `name`, `sampleRate`, `bufferSamples`, `bufferMs`, `outputLatencySamples`, `outputLatencyMs`, `inputLatencySamples`, `inputLatencyMs` (device driver, e.g. CoreAudio; 0 without a device) |
+| `instruments` | `[{token, latencySamples}]` | each plugin's `getLatencySamples()` |
+
+`total` ends at the moment the block is handed to the driver; the sound reaches the DAC `device.outputLatencyMs`
+later (not included in `total`). `delta-engine-ctl latency [--reset]` prints this as a short table.
+
 ### `plugins.scan`
 
 Request: `{"cmd":"plugins.scan","formats":["VST3"],"paths":["/Library/Audio/Plug-Ins/VST3", "/path/to/X.vst3"],"timeoutMs":60000,"rescanBlocked":false,"pauseMs":50,"scanPriority":"background","timeoutOverrides":[{"pathContains":"Vienna","timeoutMs":120000}],"wait":false}`
@@ -248,6 +274,7 @@ placement in the file is applied to the token. `allowInProcessDescribe` (default
   `cc` (`controller` 0-127, `value` 0-127), `pitchBend` (`value` 0-16383, 8192 = centre),
   `param` (`id` = parameter id as in `instrument.params.list`, `value` 0..1 normalised; no `channel`), see below.
 - `channel` 1-16 (required for every type except `param`).
+- Thread path: the socket connection thread parses the line and pushes straight into the lock-free audio FIFO; `noteOn`/`noteOff`/`cc`/`pitchBend` never touch the JUCE message thread, so a busy plugin GUI cannot delay them. A `param` event reads the parameter table published for the audio thread, and only hops to the message thread when the plugin reported a parameter-info change that has not been rebuilt yet.
 - Validation is all-or-nothing: if any event is invalid nothing is queued and the error names `events[i]`.
 - The event is placed at sample offset `at - blockStart` inside the block it falls into. Events with the same
   `at` are applied in arrival order. Events with `at` already in the past are **still played**, at the start of the

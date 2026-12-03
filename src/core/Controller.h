@@ -44,6 +44,8 @@ struct DeviceInfo
     juce::String name = "none";
     int outputLatencySamples = 0;
     int blockSize = 0;
+    int inputLatencySamples = 0;
+    double sampleRate = 0.0;
 };
 
 class Controller
@@ -82,6 +84,8 @@ public:
     void setOnTop(const juce::String& token, bool onTop);
     /** The plugin a token was loaded with (nullopt if not loaded). */
     std::optional<PluginRef> loadedPlugin(const juce::String& token) const;
+    /** `engine.latency`: the live-play latency probe (see LatencyProbe.h), optionally reset afterwards. */
+    juce::var latency(bool reset);
     juce::var scheduleEvents(const juce::String& token, const juce::var& events);
 
     // ---- deep parameters (instrument.params.*) ----------------------------------------------

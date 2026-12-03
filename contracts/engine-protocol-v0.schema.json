@@ -73,6 +73,7 @@
       "properties": { "id": { "$ref": "#/$defs/id" } },
       "oneOf": [
         { "properties": { "cmd": { "const": "engine.status" } } },
+        { "properties": { "cmd": { "const": "engine.latency" }, "reset": { "type": "boolean" } } },
         { "properties": { "cmd": { "const": "engine.shutdown" } } },
         { "properties": { "cmd": { "const": "instrument.list" } } },
         { "properties": { "cmd": { "enum": ["engine.subscribe", "engine.unsubscribe"] }, "topics": { "type": "array", "items": { "enum": ["played", "instruments", "template", "windows", "params"] } } }, "required": ["topics"] },

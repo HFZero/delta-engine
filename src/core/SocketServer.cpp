@@ -1,4 +1,5 @@
 #include "SocketServer.h"
+#include "Engine.h"
 #include <algorithm>
 #include <cerrno>
 #include <csignal>
@@ -305,6 +306,7 @@ void SocketServer::clientLoop(int fd, Client* self)
             continue;
         if (n <= 0)
             break;
+        LatencyProbe::markReceive(Engine::hostNowNs()); // latency probe: receipt time of the lines in this chunk
         buffer.append(chunk, static_cast<size_t>(n));
 
         size_t nl;

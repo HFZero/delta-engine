@@ -2,6 +2,7 @@
 //   delta-engine-ctl [--socket PATH] '<json command>'
 //   delta-engine-ctl [--socket PATH] play <token> <note> <velocity> <durationMs>
 //   delta-engine-ctl [--socket PATH] params <token> [filter]   (compact table of the instrument's parameters)
+//   delta-engine-ctl [--socket PATH] latency [--reset]   (live-play latency table from engine.latency)
 //   delta-engine-ctl [--socket PATH] watch    (subscribe to "played" + "instruments", print lines until Ctrl-C)
 #include "common/SocketPath.h"
 #include <cerrno>
@@ -129,6 +130,44 @@ static int printParams(int fd, const std::string& token, const juce::String& fil
     return 0;
 }
 
+// Short table of the engine.latency reply; --reset clears the probe after reading.
+static int printLatency(int fd, bool reset)
+{
+    std::string reply;
+    const std::string cmd = std::string(R"({"id":"l","cmd":"engine.latency","reset":)") + (reset ? "true" : "false") + "}";
+    if (!request(fd, cmd, reply))
+    {
+        std::cerr << "delta-engine-ctl: connection closed without a reply\n";
+        return 1;
+    }
+    const auto r = juce::JSON::parse(juce::String(reply));
+    if (!r.isObject() || !static_cast<bool>(r["ok"]))
+    {
+        std::cout << reply << "\n";
+        return 1;
+    }
+    std::printf("%-20s %6s %9s %9s %9s\n", "segment (ms)", "count", "median", "p95", "max");
+    const std::pair<const char*, const char*> rows[] = { { "receiveToEnqueue", "receive->enqueue" }, { "enqueueToRender", "enqueue->render" },
+                                                         { "renderToOnset", "render->onset" }, { "total", "total receive->onset" } };
+    for (auto& [key, label] : rows)
+    {
+        const auto s = r["segments"][key];
+        std::printf("%-20s %6d %9.3f %9.3f %9.3f\n", label, static_cast<int>(s["count"]), static_cast<double>(s["medianMs"]),
+                    static_cast<double>(s["p95Ms"]), static_cast<double>(s["maxMs"]));
+    }
+    std::printf("notes %d, measured %d, masked %d, no onset %d, pending %d (onset = output above %d dBFS)\n",
+                static_cast<int>(r["notes"]), static_cast<int>(r["measured"]), static_cast<int>(r["masked"]),
+                static_cast<int>(r["noOnset"]), static_cast<int>(r["pending"]), static_cast<int>(r["onsetThresholdDbfs"]));
+    const auto d = r["device"];
+    std::printf("device %s: %.0f Hz, buffer %d samples = %.3f ms, output latency %d samples = %.3f ms, input latency %.3f ms\n",
+                d["name"].toString().toRawUTF8(), static_cast<double>(d["sampleRate"]), static_cast<int>(d["bufferSamples"]),
+                static_cast<double>(d["bufferMs"]), static_cast<int>(d["outputLatencySamples"]), static_cast<double>(d["outputLatencyMs"]),
+                static_cast<double>(d["inputLatencyMs"]));
+    for (const auto& i : *r["instruments"].getArray())
+        std::printf("instrument %-20s plugin latency %d samples\n", i["token"].toString().toRawUTF8(), static_cast<int>(i["latencySamples"]));
+    return 0;
+}
+
 int main(int argc, char** argv)
 {
     std::string socketPath = delta::defaultSocketPath();
@@ -140,7 +179,7 @@ int main(int argc, char** argv)
     }
     if (i >= argc)
     {
-        std::cerr << "usage: delta-engine-ctl [--socket PATH] '<json>' | play <token> <note> <velocity> <durationMs> | params <token> [filter] | watch\n";
+        std::cerr << "usage: delta-engine-ctl [--socket PATH] '<json>' | play <token> <note> <velocity> <durationMs> | params <token> [filter] | latency [--reset] | watch\n";
         return 64;
     }
 
@@ -154,6 +193,13 @@ int main(int argc, char** argv)
     if (first == "watch")
     {
         const int rc = watch(fd);
+        ::close(fd);
+        return rc;
+    }
+
+    if (first == "latency")
+    {
+        const int rc = printLatency(fd, argc - i >= 2 && std::string(argv[i + 1]) == "--reset");
         ::close(fd);
         return rc;
     }

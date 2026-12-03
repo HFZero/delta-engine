@@ -53,6 +53,7 @@ target_compile_definitions(delta_juce_config INTERFACE
 add_library(delta_engine_core STATIC
   src/core/Protocol.cpp
   src/core/Engine.cpp
+  src/core/LatencyProbe.cpp
   src/core/Params.cpp
   src/core/TestSineProcessor.cpp
   src/core/PluginLoader.cpp

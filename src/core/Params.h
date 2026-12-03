@@ -65,6 +65,8 @@ public:
     std::shared_ptr<const ParamTable> refresh();
     /** Message thread. Rebuilds and publishes if the plugin reported a parameter-info change (cheap no-op otherwise). */
     void rebuildIfChanged();
+    /** Any thread: the plugin changed its parameter info since the table was built (table() would rebuild). */
+    bool tableStale() const { return infoGen.load() != builtGen.load(); }
     /** Any thread: the table as last published (never null). */
     std::shared_ptr<const ParamTable> currentTable() const;
 
@@ -95,7 +97,7 @@ private:
     std::recursive_mutex rebuildMutex; // serialises refresh/rebuild (one thread in production; tests run inline)
     mutable std::mutex tableMutex;
     std::shared_ptr<const ParamTable> cached;
-    std::uint64_t builtGen = 0;
+    std::atomic<std::uint64_t> builtGen { 0 };
 
     std::atomic<std::uint64_t> infoGen { 1 };
     std::atomic<bool> infoPending { false };

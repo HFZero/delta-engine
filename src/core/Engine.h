@@ -8,6 +8,7 @@
 //                      thread with an atomic pointer store and retired (waited for, then
 //                      destroyed) on the message thread, never in the callback.
 #pragma once
+#include "LatencyProbe.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <array>
 #include <atomic>
@@ -48,6 +49,7 @@ struct ScheduledEvent
     std::uint32_t param = 0;    // EventType::param: index into the parameter-table snapshot it was resolved against
     std::uint32_t paramGen = 0; // EventType::param: generation of that snapshot (dropped if no longer current)
     float value = 0.0f;         // EventType::param: normalised value 0..1
+    std::uint32_t probeTicket = 0; // latency probe record of a live noteOn (0 = not probed)
 };
 
 /** What the audio thread actually delivered to an instrument. Compact POD, travels in a lock-free FIFO. */
@@ -140,6 +142,10 @@ public:
     /** Pushes events (in order). Returns how many were accepted; the rest hit a full FIFO. */
     int pushEvents(const ScheduledEvent* events, int count);
 
+    /** Live-play latency probe (see LatencyProbe.h). */
+    LatencyProbe& probe() { return latencyProbe; }
+    const LatencyProbe& probe() const { return latencyProbe; }
+
     std::uint64_t fifoOverflowCount() const { return fifoOverflow.load(); }
     std::uint64_t pendingOverflowCount() const { return pendingOverflow.load(); }
     std::uint64_t staleEventCount() const { return staleEvents.load(); }
@@ -211,6 +217,9 @@ private:
     juce::AbstractFifo fifo { EngineConfig::fifoCapacity };
     std::unique_ptr<ScheduledEvent[]> fifoBuffer;
     std::mutex producerMutex;
+
+    LatencyProbe latencyProbe;
+    std::array<std::uint32_t, EngineConfig::maxInstruments> probeGen {}; // audio thread only
 
     // audio -> hub played FIFO (SPSC)
     juce::AbstractFifo playedFifo { EngineConfig::playedFifoCapacity };

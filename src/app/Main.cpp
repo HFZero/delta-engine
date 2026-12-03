@@ -120,7 +120,7 @@ public:
 
         if (noAudio)
         {
-            controller->setDeviceInfo({ "none (--no-audio)", 0, bufferSize });
+            controller->setDeviceInfo({ "none (--no-audio)", 0, bufferSize, 0, engine->sampleRate() });
             clock = std::make_unique<delta::RenderClock>(*engine, bufferSize);
             clock->start();
         }
@@ -254,7 +254,8 @@ private:
         const int oldBlock = engine->maxBlockSize();
         engine->prepare(device->getCurrentSampleRate(), device->getCurrentBufferSizeSamples());
         controller->setDeviceInfo({ device->getName(), device->getOutputLatencyInSamples(),
-                                    device->getCurrentBufferSizeSamples() });
+                                    device->getCurrentBufferSizeSamples(), device->getInputLatencyInSamples(),
+                                    device->getCurrentSampleRate() });
         engine->setRunning(true);
 
         if (oldRate != engine->sampleRate() || oldBlock != engine->maxBlockSize())
