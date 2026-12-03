@@ -18,11 +18,13 @@
 #include "Engine.h"
 #include "StateStore.h"
 #include <condition_variable>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <vector>
 
 namespace delta
 {
@@ -35,6 +37,26 @@ struct AcousticsPlacement
     bool named() const { return position.isNotEmpty(); }
     juce::var toVar() const;
     static std::optional<AcousticsPlacement> fromVar(const juce::var& v, juce::String& error);
+};
+
+/** A mic override of the current mix (metres / degrees, hall coordinates). The pattern of the mic never changes. */
+struct AcousticsMic
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f, az = 0.0f, el = 0.0f;
+    bool operator==(const AcousticsMic& o) const { return x == o.x && y == o.y && z == o.z && az == o.az && el == o.el; }
+    juce::var toVar() const;
+    static std::optional<AcousticsMic> fromVar(const juce::var& v, juce::String& error);
+};
+
+struct AcousticsHallInfo; // what the engine reads from a hall file (source region, stage positions); defined in the .cpp
+
+/** What the hall switch did to a source whose placement did not fit the new hall. */
+struct AcousticsRemap
+{
+    juce::String token;
+    AcousticsPlacement from, to;
+    juce::String reason;
+    juce::var toVar() const;
 };
 
 class AcousticsService
@@ -71,8 +93,26 @@ public:
     juce::var disable();
     /** Engine shutdown: withdraws the sink and frees the library object WITHOUT touching the saved state. */
     void stop();
+    /** `micsFile`: absolute path of a mic file replacing the hall's own (empty string = the hall's own; nullopt = keep it
+        while the hall stays the same, drop it on a hall change). Reply: the status body plus `remapped` (see the contract). */
     juce::var hallSet(const juce::String& hall, const std::optional<juce::String>& mix,
-                      const std::optional<juce::String>& mode);
+                      const std::optional<juce::String>& mode, const std::optional<juce::String>& micsFile = std::nullopt);
+    juce::var micList();
+    /** az / el not given = the mic's current values. */
+    juce::var micSet(const juce::String& name, float x, float y, float z, std::optional<float> az, std::optional<float> el);
+    juce::var micReset();
+    juce::var positionsList();
+    juce::var sceneSave(const juce::String& name);
+    juce::var sceneLoad(const juce::String& name);
+    juce::var sceneList();
+    static bool validSceneName(const juce::String& name);
+
+    /** How long a library hand-over that reports "pending" is retried (default 5000 ms, step 20 ms). Tests lower it. */
+    void setHandoffBudgetMs(int ms) { handoffBudgetMs = ms; }
+    /** Runs `call` (returns 0 = ok, else fills `message`) again while the message says the previous hand-off is pending,
+        for at most `budgetMs`. Returns the last result. Public so the retry itself can be tested without a library. */
+    static int retryWhilePending(int budgetMs, int stepMs, const std::function<int(juce::String& message)>& call,
+                                 juce::String& message);
     juce::var sourceSet(const juce::String& token, const AcousticsPlacement& placement);
     juce::var sourceRemove(const juce::String& token);
     juce::var balanceSet(float directDb, float earlyDb, float lateDb, std::optional<float> wetDb);
@@ -95,6 +135,8 @@ private:
         juce::String hall = defaultHall;
         juce::String mix; // empty = the library default (decca)
         juce::String mode = defaultMode;
+        juce::String micsFile;                   // empty = the hall's own mic file
+        std::map<juce::String, AcousticsMic> mics; // overrides of the current mix, by mic name
         float directDb = 0.0f, earlyDb = 0.0f, lateDb = 0.0f, wetDb = 0.0f;
         std::map<juce::String, AcousticsPlacement> sources;
     };
@@ -109,6 +151,17 @@ private:
     struct Live; // library object + sink (defined in the .cpp)
 
     juce::var statusLocked() const;
+    AcousticsHallInfo readHall(const juce::String& hall) const; // presetsDir must not change meanwhile (set once at start-up)
+    /** Switches the live hall (or only stores when disabled) with the remapping of the sources. opMutex held. */
+    void switchHallLocked(const juce::String& hall, const std::optional<juce::String>& mix, const std::optional<juce::String>& mode,
+                          const std::optional<juce::String>& micsFile, std::vector<AcousticsRemap>& remaps);
+    juce::var micListLocked();
+    void micSetLocked(const juce::String& name, float x, float y, float z, std::optional<float> az, std::optional<float> el);
+    void micResetLocked();
+    /** Makes the mic overrides equal to `target` (reset + set, only when they differ). Returns "" or the problems. */
+    juce::String applyMics(const std::map<juce::String, AcousticsMic>& target);
+    juce::var statusBodyWithRemaps(const std::vector<AcousticsRemap>& remaps);
+    juce::File sceneDir() const { return store.directory().getChildFile("acoustics-scenes"); }
     void persist() const; // stateMutex NOT held
     juce::File stateFile() const { return store.directory().getChildFile("acoustics.json"); }
     // all *Locked functions: opMutex held
@@ -147,6 +200,7 @@ private:
     std::mutex wakeMutex;
     std::condition_variable wake;
     bool stopping = false;
+    int handoffBudgetMs = 5000;        // opMutex
 };
 
 } // namespace delta

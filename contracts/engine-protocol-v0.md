@@ -503,8 +503,8 @@ Engine start options: `--acoustics-dir <dir>` (the delta-acoustics checkout; pre
 directory the engine was built with) and `--acoustics-presets <dir>` (presets elsewhere).
 
 - `acoustics.status` -> `{available, enabled, version, hall, mix, mode, presetsDir, balance:{direct_db,early_db,late_db,wet_db},
-  positions:[stage position names of the current hall], sources:[{token, placement, loaded, attached, id?, pendingMove?}],
-  cpuLoad, lastError|null}`. `cpuLoad` is the share of the buffer time spent in the library (smoothed, 0 when disabled).
+  micsFile, mics:{<name>:{x,y,z,az,el}} (the mic overrides), positions:[stage position names of the current hall],
+  sources:[{token, placement, loaded, attached, id?, pendingMove?}], cpuLoad, lastError|null}`. `cpuLoad` is the share of the buffer time spent in the library (smoothed, 0 when disabled).
   `attached` = the source is live in the library; `loaded` = the token's instrument is loaded.
 - `acoustics.enable {hall?, mix?, mode?}`: creates the hall and starts routing. Defaults: hall `abbey_road_studio1`, mix = the
   mic file's `decca`, mode `compose` (`"compose"` FDN 16 / order 1, for playing live; `"mix"`; `"render"`, heavy). Values given
@@ -512,10 +512,40 @@ directory the engine was built with) and `--acoustics-presets <dir>` (presets el
   Errors: `acoustics_error` (unknown hall / mix, presets not found), `invalid_field`. Reply: the `acoustics.status` body.
 - `acoustics.disable`: withdraws the sink and frees the library object (the tail is dropped); everything is dry again. The stored
   placements, hall and balance are kept. Reply: status body.
-- `acoustics.hall.set {hall, mix?, mode?}`: switches hall / mix / mode. Enabled: a complete new state is built, then the audio thread
-  **cross-fades** old to new over 50 ms (about twice the CPU for 50 ms; the old tail is not cut); sources placed by a stage
-  position name move to the same-named position of the new hall, others keep their coordinates; on error (`acoustics_error`) the
+- `acoustics.hall.set {hall, mix?, mode?, micsFile?}`: switches hall / mix / mode. Enabled: a complete new state is built, then the audio
+  thread **cross-fades** old to new over 50 ms (about twice the CPU for 50 ms; the old tail is not cut); on error (`acoustics_error`) the
   old hall keeps running. Disabled: only stored (used at the next enable). `hall` may also be a path ending in `.json`.
+  `micsFile` is an **absolute** path of a mic file used instead of the hall's own (`""` = the hall's own; omitted = keep the current
+  one while the hall stays the same, drop it on a hall change); a relative path is `invalid_field`. The mic overrides (`acoustics.mic.set`)
+  survive a switch only while hall and mic file stay the same; otherwise they are dropped (as the library does). A hand-over the library
+  reports as still pending is retried inside the command (every 20 ms, for at most 5 s) instead of failing.
+  **Sources are never the reason a switch fails.** Each stored placement is fitted to the new hall (hall file: `event_region` and
+  `stage_positions`): a source placed by a named position keeps the name when the new hall has it, otherwise it moves to the new hall's
+  *nearest* position (to the old position's coordinates; the hall's default position, the one nearest the middle of the source region,
+  if the old coordinates are unknown); a source with coordinates stays when inside the new hall's source region, otherwise its x, y, z are
+  **clamped** into the region (`az` kept). The stored placement is replaced by the remapped one, and the reply carries it:
+  `remapped:[{token, from:<placement>, to:<placement>, reason}]` (empty array when every source fitted) next to the status body.
+  If the library still refuses a source ("outside the hall") every source is put on the default position and the switch is retried once.
+  While a switch is built, sources that do not fit are briefly taken out of the library (dry for up to a second) and re-attached at
+  their remapped placement.
+- `acoustics.mic.list` -> `{hall, mix, micsFile, mics:[{name, x, y, z, az, el, pattern, overridden}]}`: the mics of the current mix (in
+  `compose` only the main layer), metres / degrees in hall coordinates, overrides shown. Needs acoustics enabled (`acoustics_error`).
+- `acoustics.mic.set {name, x, y, z, az?, el?}`: moves / turns one mic (the pattern is unchanged); `az`, `el` omitted = its current values
+  (`el` -90..90). A complete new state is built and cross-faded like a hall switch (up to a second or more with many sources); on error
+  the old mic set keeps running. Unknown mic: `invalid_field`. Not enabled: `acoustics_error`. Reply: the `acoustics.mic.list` body.
+- `acoustics.mic.reset`: drops all mic overrides (also stored ones when acoustics is disabled). Reply: the `acoustics.mic.list` body
+  (`mics:[]` when disabled).
+- `acoustics.positions.list` -> `{hall, sourceRegion:{min:{x,y,z}, max:{x,y,z}}|null, positions:[{name, x, y, z, az, el, instrument,
+  directivity}]}`: the stage positions of the current hall, read from the hall file (works while disabled).
+- `acoustics.scene.save {name}` / `acoustics.scene.load {name}` / `acoustics.scene.list`: named snapshots of the sound of the room: hall,
+  mix, mode, micsFile, mic overrides, balance (with wet) and the source placements (not the enabled state). `name`: 1..64 characters of
+  `A-Z a-z 0-9 _ -`. Stored as `<stateDir>/acoustics-scenes/<name>.json` (`{"format":"delta-acoustics-scene","version":1,"name","savedAt",
+  ...}`, written atomically). Saving over an existing scene never loses it: the old file is first copied to
+  `<name>.<YYYYMMDDTHHMMSS>[-N].bak` in the same directory; scenes are never deleted. Save reply: `{name, path, savedAt, overwritten,
+  backup|null, sources}`. List reply: `{scenes:[{name, savedAt, hall, mode, sources}]}` (backups are not listed). Load: switches hall (with
+  the remapping above) and applies mic overrides, balance and placements; placements the scene does not contain are dropped
+  (the instrument plays dry; the scene is a snapshot). Reply: the status body plus `scene`, `remapped`, `removed:[tokens]`,
+  `problems:[strings]` (a part that could not be applied; the rest is). Unknown / damaged scene: `acoustics_error`.
 - `acoustics.source.set {token, position | x, y, z, az?}`: places the token's instrument in the hall. `position` is a stage
   position name of the current hall (`positions` in the status, e.g. `"cellos"`, which also sets direction and directivity);
   otherwise `x`,`y`,`z` in metres (hall coordinates: x towards the stage end, z up) and `az` degrees (0 = +x, default 0). Exactly one
@@ -533,7 +563,7 @@ A source follows its token: unloading the instrument detaches the source, loadin
 sample rate (device switch) rebuilds the library object.
 
 Persistence: every change is written to `<stateDir>/acoustics.json` (`{"format":"delta-acoustics-state","version":1,"enabled","hall",
-"mix","mode","balance":{...},"sources":{"<token>":{"position"}|{"x","y","z","az"}}}`), and `delta-engine` reads it at startup, so a
+"mix","mode","micsFile","mics":{"<name>":{"x","y","z","az","el"}},"balance":{...},"sources":{"<token>":{"position"}|{"x","y","z","az"}}}`), and `delta-engine` reads it at startup, so a
 restart restores the hall, the placements, the balance and (if it was enabled) the running state. A damaged file is reported on
 stderr and in `lastError`; defaults are used. **Templates** carry the same block: `template.save` writes `"acoustics":{...}` (only
 the saved tokens' placements; omitted when acoustics is disabled and no source is placed) and `template.load` applies it after the
@@ -541,7 +571,9 @@ instruments are loaded, before the job is `done` (`template.status.acoustics`: `
 validate makes the template invalid, `template_error`).
 
 CLI: `delta-engine-ctl acoustics status | enable [hall] [mix=M] [mode=X] | disable | hall <hall> [mix=M] [mode=X] | source <token>
-<position> | source <token> <x> <y> <z> [az] | remove <token> | balance <direct_db> <early_db> <late_db> [wet_db]`.
+<position> | source <token> <x> <y> <z> [az] | remove <token> | balance <direct_db> <early_db> <late_db> [wet_db]
+| mic list | mic set <name> <x> <y> <z> [az] [el] | mic reset | positions | scene save <name> | scene load <name> | scene list`
+(`hall` also takes `mics=/absolute/mics.json`).
 
 Error codes added: `acoustics_unavailable` (built without the library), `acoustics_error` (the library refused: hall / mix not found,
 presets missing).

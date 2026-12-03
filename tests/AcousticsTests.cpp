@@ -2,6 +2,7 @@
 // "unavailable" behaviour is tested.
 #include "AllocCounter.h"
 #include "Rig.h"
+#include <catch2/catch_approx.hpp>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -56,6 +57,11 @@ TEST_CASE("acoustics commands report unavailable when the library is not built i
     CHECK(errCode(rig.send(R"({"id":1,"cmd":"acoustics.enable"})")) == "acoustics_unavailable");
     CHECK(errCode(rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"T","position":"cellos"})")) == "acoustics_unavailable");
     CHECK_FALSE(static_cast<bool>(rig.send(R"({"id":1,"cmd":"engine.status"})")["acoustics"]["available"]));
+    for (const char* c : { R"({"id":1,"cmd":"acoustics.mic.list"})", R"({"id":1,"cmd":"acoustics.mic.reset"})",
+                           R"({"id":1,"cmd":"acoustics.mic.set","name":"m","x":1,"y":1,"z":1})", R"({"id":1,"cmd":"acoustics.positions.list"})",
+                           R"({"id":1,"cmd":"acoustics.scene.save","name":"a"})", R"({"id":1,"cmd":"acoustics.scene.load","name":"a"})",
+                           R"({"id":1,"cmd":"acoustics.scene.list"})", R"({"id":1,"cmd":"acoustics.hall.set","hall":"foyer","micsFile":"/x/m.json"})" })
+        CHECK(errCode(rig.send(c)) == "acoustics_unavailable");
 }
 
 #else
@@ -426,5 +432,383 @@ TEST_CASE("acoustics: an invalid acoustics block makes the template invalid", "[
         R"({"format":"delta-engine-template","version":1,"name":"bad","instruments":[],"acoustics":{"mode":"loud"}})");
     CHECK(errCode(rig.send(R"({"id":1,"cmd":"template.load","name":"bad"})")) == "template_error");
 }
+
+
+namespace
+{
+juce::var statusOf(Rig& rig) { return rig.send(R"({"id":1,"cmd":"acoustics.status"})"); }
+
+juce::var sourceOf(const juce::var& st, const char* token)
+{
+    for (auto& s : *st["sources"].getArray())
+        if (s["token"].toString() == token)
+            return s;
+    return {};
+}
+
+juce::var micNamed(const juce::var& list, const juce::String& name)
+{
+    for (auto& m : *list["mics"].getArray())
+        if (m["name"].toString() == name)
+            return m;
+    return {};
+}
+
+juce::var remapOf(const juce::var& reply, const char* token)
+{
+    for (auto& r : *reply["remapped"].getArray())
+        if (r["token"].toString() == token)
+            return r;
+    return {};
+}
+
+juce::File presetsDir() { return juce::File(DELTA_ACOUSTICS_DEFAULT_DIR).getChildFile("presets"); }
+} // namespace
+
+TEST_CASE("acoustics: mic list / set / reset, persistence and the hall change dropping overrides", "[acoustics][mics]")
+{
+    TempDir keep;
+    const auto stateDir = keep.dir.getChildFile("state");
+    juce::String name;
+    {
+        Rig rig(48000.0, 128, nullptr, stateDir);
+        CHECK(errCode(rig.send(R"({"id":1,"cmd":"acoustics.mic.list"})")) == "acoustics_error"); // not enabled
+        CHECK(errCode(rig.send(R"({"id":1,"cmd":"acoustics.mic.set","name":"x","x":1,"y":1,"z":1})")) == "acoustics_error");
+        REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.enable","hall":"foyer"})")));
+        auto list = rig.send(R"({"id":1,"cmd":"acoustics.mic.list"})");
+        REQUIRE(isOk(list));
+        REQUIRE(list["mics"].size() > 1);
+        const auto first = list["mics"][0];
+        name = first["name"].toString();
+        CHECK(first["pattern"].toString().isNotEmpty());
+        CHECK_FALSE(static_cast<bool>(first["overridden"]));
+        const double x0 = first["x"], y0 = first["y"], az0 = first["az"], el0 = first["el"];
+
+        CHECK(errCode(rig.send(R"({"id":1,"cmd":"acoustics.mic.set","name":"no_such_mic","x":1,"y":1,"z":1})")) == "invalid_field");
+        CHECK(errCode(rig.send(R"({"id":1,"cmd":"acoustics.mic.set","name":")" + name + R"(","y":1,"z":1})")) == "missing_field");
+        CHECK(errCode(rig.send(R"({"id":1,"cmd":"acoustics.mic.set","name":")" + name + R"(","x":1,"y":1,"z":1,"el":120})")) == "invalid_field");
+
+        // x only moves; az / el omitted keep the current values
+        auto set = rig.send(R"({"id":1,"cmd":"acoustics.mic.set","name":")" + name + R"(","x":)" + juce::String(x0 + 1.5) + R"(,"y":)"
+                            + juce::String(y0) + R"(,"z":2.5})");
+        REQUIRE(isOk(set));
+        auto m = micNamed(set, name);
+        CHECK(static_cast<bool>(m["overridden"]));
+        CHECK(static_cast<double>(m["x"]) == Catch::Approx(x0 + 1.5).margin(1e-3));
+        CHECK(static_cast<double>(m["z"]) == Catch::Approx(2.5).margin(1e-3));
+        CHECK(static_cast<double>(m["az"]) == Catch::Approx(az0).margin(1e-3));
+        CHECK(static_cast<double>(m["el"]) == Catch::Approx(el0).margin(1e-3));
+        // and with az / el
+        REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.mic.set","name":")" + name + R"(","x":)" + juce::String(x0 + 1.5) + R"(,"y":)"
+                              + juce::String(y0) + R"(,"z":2.5,"az":45,"el":10})")));
+        auto st = statusOf(rig);
+        CHECK(static_cast<double>(st["mics"][name.toRawUTF8()]["az"]) == 45.0);
+        auto tpl = rig.send(R"({"id":1,"cmd":"template.save","name":"micstpl"})");
+        REQUIRE(isOk(tpl));
+        CHECK(juce::JSON::parse(rig.templates.fileFor("micstpl").loadFileAsString())["acoustics"]["mics"][name.toRawUTF8()]["az"].operator double() == 45.0);
+    }
+    CHECK(stateDir.getChildFile("acoustics.json").loadFileAsString().contains("\"mics\""));
+
+    // restart: the override comes back with the hall
+    {
+        Rig rig(48000.0, 128, nullptr, stateDir);
+        CHECK(rig.acoustics.restore().isEmpty());
+        auto list = rig.send(R"({"id":1,"cmd":"acoustics.mic.list"})");
+        REQUIRE(isOk(list));
+        const auto m = micNamed(list, name);
+        CHECK(static_cast<bool>(m["overridden"]));
+        CHECK(static_cast<double>(m["az"]) == Catch::Approx(45.0).margin(1e-3));
+
+        // a mix / mode change keeps the overrides; the hall change drops them (as the library does)
+        REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.hall.set","hall":"foyer","mode":"compose"})")));
+        CHECK(static_cast<bool>(micNamed(rig.send(R"({"id":1,"cmd":"acoustics.mic.list"})"), name)["overridden"]));
+        auto sw = rig.send(R"({"id":1,"cmd":"acoustics.hall.set","hall":"abbey_road_studio1"})");
+        REQUIRE(isOk(sw));
+        CHECK(statusOf(rig)["mics"].getDynamicObject()->getProperties().size() == 0);
+        CHECK(juce::JSON::parse(stateDir.getChildFile("acoustics.json").loadFileAsString())["mics"].getDynamicObject()->getProperties().size() == 0);
+
+        // reset
+        auto first = rig.send(R"({"id":1,"cmd":"acoustics.mic.list"})")["mics"][0];
+        const juce::String n2 = first["name"].toString();
+        REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.mic.set","name":")" + n2 + R"(","x":14,"y":8,"z":2,"az":0,"el":0})")));
+        CHECK(statusOf(rig)["mics"].getDynamicObject()->getProperties().size() == 1);
+        auto reset = rig.send(R"({"id":1,"cmd":"acoustics.mic.reset"})");
+        REQUIRE(isOk(reset));
+        CHECK_FALSE(static_cast<bool>(micNamed(reset, n2)["overridden"]));
+        CHECK(static_cast<double>(micNamed(reset, n2)["x"]) == Catch::Approx(static_cast<double>(first["x"])).margin(1e-3));
+        CHECK(statusOf(rig)["mics"].getDynamicObject()->getProperties().size() == 0);
+    }
+}
+
+TEST_CASE("acoustics: positions.list gives the hall's stage positions", "[acoustics][mics]")
+{
+    Rig rig;
+    auto p = rig.send(R"({"id":1,"cmd":"acoustics.positions.list"})"); // works before enabling: from the hall file
+    REQUIRE(isOk(p));
+    CHECK(p["hall"].toString() == "abbey_road_studio1");
+    REQUIRE(p["positions"].size() > 3);
+    bool cello = false;
+    for (auto& pos : *p["positions"].getArray())
+        if (pos["name"].toString() == "cellos")
+        {
+            cello = true;
+            CHECK(static_cast<double>(pos["x"]) > 0.0);
+            CHECK(pos["directivity"].toString().isNotEmpty());
+        }
+    CHECK(cello);
+    CHECK(static_cast<double>(p["sourceRegion"]["max"]["x"]) > static_cast<double>(p["sourceRegion"]["min"]["x"]));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.enable","hall":"foyer"})")));
+    CHECK(rig.send(R"({"id":1,"cmd":"acoustics.positions.list"})")["hall"].toString() == "foyer");
+}
+
+TEST_CASE("acoustics: hall.set with micsFile (absolute path), kept while the hall stays, dropped on a hall change", "[acoustics][mics]")
+{
+    Rig rig;
+    // a copy of the foyer mics with decca_C moved
+    juce::var mics = juce::JSON::parse(presetsDir().getChildFile("mics_foyer.json"));
+    REQUIRE(mics["mics"].isObject());
+    auto* deccaC = mics["mics"]["decca_C"].getDynamicObject();
+    REQUIRE(deccaC != nullptr);
+    juce::Array<juce::var> pos;
+    pos.add(21.0); pos.add(7.5); pos.add(2.3);
+    deccaC->setProperty("pos", juce::var(pos));
+    const auto file = rig.tmp.dir.getChildFile("my_mics.json");
+    REQUIRE(file.replaceWithText(juce::JSON::toString(mics)));
+
+    CHECK(errCode(rig.send(R"({"id":1,"cmd":"acoustics.hall.set","hall":"foyer","micsFile":"relative/mics.json"})")) == "invalid_field");
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.enable","hall":"foyer"})")));
+    const auto before = micNamed(rig.send(R"({"id":1,"cmd":"acoustics.mic.list"})"), "decca_C");
+    CHECK(static_cast<double>(before["x"]) == Catch::Approx(19.5).margin(1e-3));
+
+    auto r = rig.send(R"({"id":1,"cmd":"acoustics.hall.set","hall":"foyer","micsFile":")" + file.getFullPathName().replace("\\", "\\\\") + R"("})");
+    REQUIRE(isOk(r));
+    CHECK(r["micsFile"].toString() == file.getFullPathName());
+    CHECK(static_cast<double>(micNamed(rig.send(R"({"id":1,"cmd":"acoustics.mic.list"})"), "decca_C")["x"]) == Catch::Approx(21.0).margin(1e-3));
+    CHECK(juce::JSON::parse(rig.tmp.dir.getChildFile("state").getChildFile("acoustics.json").loadFileAsString())["micsFile"].toString() == file.getFullPathName());
+
+    // same hall, no micsFile given: kept; an override on top of it
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.hall.set","hall":"foyer","mode":"compose"})")));
+    CHECK(statusOf(rig)["micsFile"].toString() == file.getFullPathName());
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.mic.set","name":"decca_C","x":20,"y":7.5,"z":2.3})")));
+    CHECK(statusOf(rig)["mics"].getDynamicObject()->getProperties().size() == 1);
+    // an empty micsFile goes back to the hall's own file (and drops the overrides: the mic file changed)
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.hall.set","hall":"foyer","micsFile":""})")));
+    CHECK(statusOf(rig)["micsFile"].toString().isEmpty());
+    CHECK(statusOf(rig)["mics"].getDynamicObject()->getProperties().size() == 0);
+    CHECK(static_cast<double>(micNamed(rig.send(R"({"id":1,"cmd":"acoustics.mic.list"})"), "decca_C")["x"]) == Catch::Approx(19.5).margin(1e-3));
+
+    // a hall change drops the mic file
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.hall.set","hall":"foyer","micsFile":")" + file.getFullPathName().replace("\\", "\\\\") + R"("})")));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.hall.set","hall":"abbey_road_studio1"})")));
+    CHECK(statusOf(rig)["micsFile"].toString().isEmpty());
+}
+
+TEST_CASE("acoustics: hall switch large to small remaps sources instead of failing", "[acoustics][remap]")
+{
+    Rig rig;
+    for (const char* t : { "T", "U", "V", "W" })
+        REQUIRE(isOk(rig.load(t)));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.enable","hall":"cathedral_gothic"})")));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"T","position":"concertmaster"})"))); // not in the small hall
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"U","x":60,"y":36,"z":1.5,"az":10})")));    // far outside the small hall
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"V","x":5,"y":25,"z":1,"az":0})")));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"W","x":5,"y":3,"z":1})")));                  // inside the tank, outside the cathedral's region (y < 18)
+    settle(rig);
+
+    auto r = rig.send(R"({"id":1,"cmd":"acoustics.hall.set","hall":"steel_tank"})");
+    REQUIRE(isOk(r));
+    CHECK(r["hall"].toString() == "steel_tank");
+    // named: the hall's nearest / default position
+    const auto t = remapOf(r, "T");
+    REQUIRE(t.isObject());
+    CHECK(t["from"]["position"].toString() == "concertmaster");
+    CHECK(t["to"]["position"].toString().isNotEmpty());
+    CHECK(t["reason"].toString().isNotEmpty());
+    // coordinates: clamped into the region [1,1,0 .. 7,4,1.5]
+    const auto u = remapOf(r, "U");
+    REQUIRE(u.isObject());
+    CHECK(static_cast<double>(u["to"]["x"]) == Catch::Approx(7.0));
+    CHECK(static_cast<double>(u["to"]["y"]) == Catch::Approx(4.0));
+    CHECK(static_cast<double>(u["to"]["z"]) == Catch::Approx(1.5));
+    CHECK(static_cast<double>(u["to"]["az"]) == Catch::Approx(10.0));
+    const auto v = remapOf(r, "V");
+    REQUIRE(v.isObject());
+    CHECK(static_cast<double>(v["to"]["y"]) == Catch::Approx(4.0));
+    CHECK(static_cast<double>(v["to"]["x"]) == Catch::Approx(5.0));
+
+    // the store and the library agree, and every source is live again
+    settle(rig);
+    auto st = statusOf(rig);
+    for (const char* tok : { "T", "U", "V", "W" })
+        CHECK(static_cast<bool>(sourceOf(st, tok)["attached"]));
+    CHECK(static_cast<double>(sourceOf(st, "U")["placement"]["x"]) == Catch::Approx(7.0));
+    CHECK(sourceOf(st, "T")["placement"]["position"].toString() == t["to"]["position"].toString());
+    CHECK(st["lastError"].isVoid());
+
+    // and it sounds
+    const auto wet = playNote(rig, "U", 24000);
+    for (float x : wet)
+        REQUIRE(std::isfinite(x));
+    CHECK(rms(wet, 0, 4000) > 1e-5);
+}
+
+TEST_CASE("acoustics: hall switch small to large with out-of-range coordinates", "[acoustics][remap]")
+{
+    Rig rig;
+    for (const char* t : { "T", "U" })
+        REQUIRE(isOk(rig.load(t)));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.enable","hall":"steel_tank"})")));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"T","position":"hit_center"})")));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"U","x":5,"y":3,"z":1,"az":0})"))); // y = 3 is below the cathedral's source region (y >= 18)
+    settle(rig);
+
+    auto r = rig.send(R"({"id":1,"cmd":"acoustics.hall.set","hall":"cathedral_gothic"})");
+    REQUIRE(isOk(r));
+    CHECK(remapOf(r, "T").isObject());
+    const auto u = remapOf(r, "U");
+    REQUIRE(u.isObject());
+    CHECK(static_cast<double>(u["to"]["y"]) == Catch::Approx(18.0));
+    CHECK(static_cast<double>(u["to"]["x"]) == Catch::Approx(5.0));
+    settle(rig);
+    auto st = statusOf(rig);
+    for (const char* tok : { "T", "U" })
+        CHECK(static_cast<bool>(sourceOf(st, tok)["attached"]));
+}
+
+TEST_CASE("acoustics: a position that exists in both halls stays; a disabled hall switch remaps too", "[acoustics][remap]")
+{
+    Rig rig;
+    REQUIRE(isOk(rig.load("T")));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.enable","hall":"abbey_road_studio1"})")));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"T","position":"concertmaster"})")));
+    auto r = rig.send(R"({"id":1,"cmd":"acoustics.hall.set","hall":"cathedral_gothic"})");
+    REQUIRE(isOk(r));
+    CHECK(r["remapped"].size() == 0);
+    settle(rig);
+    CHECK(sourceOf(statusOf(rig), "T")["placement"]["position"].toString() == "concertmaster");
+    CHECK(static_cast<bool>(sourceOf(statusOf(rig), "T")["attached"]));
+
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.disable"})")));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"U","x":90,"y":40,"z":1,"az":0})")));
+    auto d = rig.send(R"({"id":1,"cmd":"acoustics.hall.set","hall":"foyer"})");
+    REQUIRE(isOk(d));
+    const auto u = remapOf(d, "U");
+    REQUIRE(u.isObject());
+    CHECK(static_cast<double>(u["to"]["x"]) == Catch::Approx(34.0)); // foyer region [2,2,0 .. 34,13,3]
+    CHECK(static_cast<double>(u["to"]["y"]) == Catch::Approx(13.0));
+    // enabling afterwards works with the stored, remapped placements
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.enable"})")));
+    REQUIRE(isOk(rig.load("U")));
+    rig.acoustics.reconcile();
+    CHECK(static_cast<bool>(sourceOf(statusOf(rig), "U")["attached"]));
+}
+
+TEST_CASE("acoustics: retryWhilePending retries only the pending hand-off, within its budget", "[acoustics][retry]")
+{
+    int calls = 0;
+    juce::String msg;
+    auto rc = delta::AcousticsService::retryWhilePending(1000, 1, [&](juce::String& m) {
+        if (++calls < 4) { m = "hand-off pending (retry later) or scene refused"; return -1; }
+        return 0;
+    }, msg);
+    CHECK(rc == 0);
+    CHECK(calls == 4);
+
+    calls = 0;
+    rc = delta::AcousticsService::retryWhilePending(1000, 1, [&](juce::String& m) { ++calls; m = "source outside the hall"; return -1; }, msg);
+    CHECK(rc == -1);
+    CHECK(calls == 1); // another error is not retried
+    CHECK(msg == "source outside the hall");
+
+    calls = 0;
+    const auto t0 = std::chrono::steady_clock::now();
+    rc = delta::AcousticsService::retryWhilePending(60, 5, [&](juce::String& m) { ++calls; m = "hand-off pending"; return -1; }, msg);
+    CHECK(rc == -1);
+    CHECK(calls > 2);
+    CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(5)); // bounded
+}
+
+TEST_CASE("acoustics: scenes save, list, load, overwrite with a backup", "[acoustics][scene]")
+{
+    Rig rig;
+    const auto dir = rig.tmp.dir.getChildFile("state").getChildFile("acoustics-scenes");
+    for (const char* t : { "T", "U" })
+        REQUIRE(isOk(rig.load(t)));
+    CHECK(errCode(rig.send(R"({"id":1,"cmd":"acoustics.scene.save","name":"bad/name"})")) == "invalid_field");
+    CHECK(errCode(rig.send(R"({"id":1,"cmd":"acoustics.scene.save","name":""})")) == "invalid_field");
+    CHECK(errCode(rig.send(R"({"id":1,"cmd":"acoustics.scene.load","name":"nope"})")) == "acoustics_error");
+    CHECK(rig.send(R"({"id":1,"cmd":"acoustics.scene.list"})")["scenes"].size() == 0);
+
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.enable","hall":"steel_tank","mode":"compose"})")));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"T","position":"hit_center"})")));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"U","x":3,"y":2,"z":1,"az":30})")));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.balance.set","direct_db":-3,"early_db":-4,"late_db":-5,"wet_db":-1})")));
+    const auto first = rig.send(R"({"id":1,"cmd":"acoustics.mic.list"})")["mics"][0];
+    const juce::String mic = first["name"].toString();
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.mic.set","name":")" + mic + R"(","x":3,"y":2,"z":1.2,"az":15,"el":0})")));
+
+    auto saved = rig.send(R"({"id":1,"cmd":"acoustics.scene.save","name":"tank_a"})");
+    REQUIRE(isOk(saved));
+    CHECK_FALSE(static_cast<bool>(saved["overwritten"]));
+    CHECK(dir.getChildFile("tank_a.json").existsAsFile());
+    auto doc = juce::JSON::parse(dir.getChildFile("tank_a.json").loadFileAsString());
+    CHECK(doc["hall"].toString() == "steel_tank");
+    CHECK(doc["sources"]["U"]["az"].operator double() == 30.0);
+    CHECK(doc["mics"][mic.toRawUTF8()]["az"].operator double() == 15.0);
+    CHECK_FALSE(doc.hasProperty("enabled"));
+    auto list = rig.send(R"({"id":1,"cmd":"acoustics.scene.list"})");
+    REQUIRE(list["scenes"].size() == 1);
+    CHECK(list["scenes"][0]["name"].toString() == "tank_a");
+    CHECK(list["scenes"][0]["hall"].toString() == "steel_tank");
+
+    // change everything: another hall (big), another balance, other sources, no mic overrides, an extra source
+    REQUIRE(isOk(rig.load("V")));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.hall.set","hall":"cathedral_gothic","mode":"mix"})")));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"V","x":50,"y":30,"z":1,"az":0})")));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.balance.set","direct_db":0,"early_db":0,"late_db":0})")));
+    settle(rig);
+
+    auto l = rig.send(R"({"id":1,"cmd":"acoustics.scene.load","name":"tank_a"})");
+    REQUIRE(isOk(l));
+    CHECK(l["scene"].toString() == "tank_a");
+    CHECK(l["problems"].size() == 0);
+    CHECK(l["removed"].size() == 1);
+    CHECK(l["removed"][0].toString() == "V");
+    settle(rig);
+    auto st = statusOf(rig);
+    CHECK(st["hall"].toString() == "steel_tank");
+    CHECK(st["mode"].toString() == "compose");
+    CHECK(static_cast<double>(st["balance"]["late_db"]) == -5.0);
+    CHECK(static_cast<double>(st["balance"]["wet_db"]) == -1.0);
+    CHECK(static_cast<double>(st["mics"][mic.toRawUTF8()]["az"]) == 15.0);
+    CHECK(static_cast<bool>(st["enabled"])); // enabled state is not part of a scene
+    CHECK(st["sources"].size() == 2);
+    CHECK(sourceOf(st, "T")["placement"]["position"].toString() == "hit_center");
+    CHECK(static_cast<double>(sourceOf(st, "U")["placement"]["az"]) == 30.0);
+    CHECK(static_cast<bool>(sourceOf(st, "U")["attached"]));
+    CHECK(static_cast<double>(micNamed(rig.send(R"({"id":1,"cmd":"acoustics.mic.list"})"), mic)["az"]) == Catch::Approx(15.0).margin(1e-3));
+
+    // overwrite: the old file is kept as a timestamped backup, never lost
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.balance.set","direct_db":-9,"early_db":0,"late_db":0})")));
+    auto again = rig.send(R"({"id":1,"cmd":"acoustics.scene.save","name":"tank_a"})");
+    REQUIRE(isOk(again));
+    CHECK(static_cast<bool>(again["overwritten"]));
+    const auto backup = dir.getChildFile(again["backup"].toString());
+    REQUIRE(backup.existsAsFile());
+    CHECK(backup.getFileName().endsWith(".bak"));
+    CHECK(juce::JSON::parse(backup.loadFileAsString())["balance"]["direct_db"].operator double() == -3.0);
+    CHECK(juce::JSON::parse(dir.getChildFile("tank_a.json").loadFileAsString())["balance"]["direct_db"].operator double() == -9.0);
+    // a second overwrite in the same second gets its own backup
+    auto third = rig.send(R"({"id":1,"cmd":"acoustics.scene.save","name":"tank_a"})");
+    REQUIRE(isOk(third));
+    CHECK(third["backup"].toString() != again["backup"].toString());
+    CHECK(dir.findChildFiles(juce::File::findFiles, false, "tank_a.*.bak").size() == 2);
+    CHECK(rig.send(R"({"id":1,"cmd":"acoustics.scene.list"})")["scenes"].size() == 1); // backups are not scenes
+
+    // a damaged scene is reported, not applied
+    dir.getChildFile("broken.json").replaceWithText("{ nope");
+    CHECK(errCode(rig.send(R"({"id":1,"cmd":"acoustics.scene.load","name":"broken"})")) == "acoustics_error");
+}
+
 
 #endif

@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cmath>
 #include <iostream>
+#include <thread>
 
 namespace delta
 {
@@ -19,6 +20,7 @@ namespace pr = protocol;
 namespace
 {
 constexpr const char* stateFormat = "delta-acoustics-state";
+constexpr const char* sceneFormat = "delta-acoustics-scene";
 constexpr int maxMoveTries = 500; // x 20 ms = 10 s of waiting for the audio thread to take a scene
 
 bool validMode(const String& m) { return m == "compose" || m == "mix" || m == "render"; }
@@ -82,6 +84,244 @@ std::optional<AcousticsPlacement> AcousticsPlacement::fromVar(const var& v, Stri
     return p;
 }
 
+// ---- mic overrides, remaps, hall files ---------------------------------------------------------------------
+namespace
+{
+double r4d(double v) { return std::round(v * 1e4) / 1e4; }
+bool isNum(const var& v) { return v.isDouble() || v.isInt() || v.isInt64(); }
+} // namespace
+
+var AcousticsMic::toVar() const
+{
+    return pr::makeObject({ { "x", r4d(x) }, { "y", r4d(y) }, { "z", r4d(z) }, { "az", r4d(az) }, { "el", r4d(el) } });
+}
+
+std::optional<AcousticsMic> AcousticsMic::fromVar(const var& v, String& error)
+{
+    if (!v.isObject())
+    {
+        error = "a mic override must be an object {x, y, z, az, el}";
+        return std::nullopt;
+    }
+    AcousticsMic m;
+    float* dst[5] = { &m.x, &m.y, &m.z, &m.az, &m.el };
+    const char* keys[5] = { "x", "y", "z", "az", "el" };
+    for (int i = 0; i < 5; ++i)
+    {
+        const double lo = i < 3 ? -10000.0 : (i == 3 ? -100000.0 : -90.0), hi = i < 3 ? 10000.0 : (i == 3 ? 100000.0 : 90.0);
+        if (!v.hasProperty(keys[i]) || !isNum(v[keys[i]]) || !finiteIn(v[keys[i]], lo, hi))
+        {
+            error = String("'") + keys[i] + "' must be a number (" + (i < 3 ? "metres" : (i == 3 ? "degrees" : "degrees, -90..90")) + ")";
+            return std::nullopt;
+        }
+        *dst[i] = static_cast<float>(static_cast<double>(v[keys[i]]));
+    }
+    return m;
+}
+
+var AcousticsRemap::toVar() const
+{
+    return pr::makeObject({ { "token", token }, { "from", from.toVar() }, { "to", to.toVar() }, { "reason", reason } });
+}
+
+/** The parts of a hall file the engine needs to place sources: the source region ("event_region": xmin ymin zmin xmax ymax
+    zmax) and the stage positions. */
+struct AcousticsHallInfo
+{
+    struct Pos { String name; float x = 0, y = 0, z = 0, az = 0, el = 0; String instrument, directivity; };
+    bool valid = false;
+    bool hasRegion = false;
+    float r[6] = { 0, 0, 0, 0, 0, 0 };
+    std::vector<Pos> positions;
+
+    const Pos* find(const String& n) const
+    {
+        for (auto& p : positions)
+            if (p.name == n)
+                return &p;
+        return nullptr;
+    }
+    bool inside(float x, float y, float z) const
+    {
+        return x >= r[0] && y >= r[1] && z >= r[2] && x <= r[3] && y <= r[4] && z <= r[5];
+    }
+};
+
+AcousticsHallInfo AcousticsService::readHall(const String& hall) const
+{
+    AcousticsHallInfo info;
+    juce::File f;
+    auto tryFile = [&](const juce::File& c) {
+        if (f == juce::File() && c.existsAsFile())
+            f = c;
+    };
+    if (juce::File::isAbsolutePath(hall))
+    {
+        tryFile(juce::File(hall));
+        tryFile(juce::File(hall + ".json"));
+    }
+    else if (hall.contains(".json"))
+    {
+        tryFile(juce::File::getCurrentWorkingDirectory().getChildFile(hall));
+        tryFile(presetsDir.getChildFile(hall));
+        tryFile(presetsDir.getChildFile("halls").getChildFile(hall));
+    }
+    else
+        tryFile(presetsDir.getChildFile("halls").getChildFile(hall + ".json"));
+    if (f == juce::File())
+        return info;
+    var doc;
+    if (juce::JSON::parse(f.loadFileAsString(), doc).failed() || !doc.isObject())
+        return info;
+    info.valid = true;
+    const var er = doc["event_region"];
+    if (er.isArray() && er.size() == 6)
+    {
+        bool ok = true;
+        for (int i = 0; i < 6; ++i)
+        {
+            ok = ok && isNum(er[i]);
+            info.r[i] = static_cast<float>(static_cast<double>(er[i]));
+        }
+        info.hasRegion = ok && info.r[0] <= info.r[3] && info.r[1] <= info.r[4] && info.r[2] <= info.r[5];
+    }
+    const var sp = doc["stage_positions"];
+    if (sp.isObject())
+        for (auto& prop : sp.getDynamicObject()->getProperties())
+        {
+            const var& v = prop.value;
+            if (!v.isObject() || !isNum(v["x"]) || !isNum(v["y"]) || !isNum(v["z"]))
+                continue;
+            AcousticsHallInfo::Pos p;
+            p.name = prop.name.toString();
+            p.x = static_cast<float>(static_cast<double>(v["x"]));
+            p.y = static_cast<float>(static_cast<double>(v["y"]));
+            p.z = static_cast<float>(static_cast<double>(v["z"]));
+            p.az = isNum(v["azimuth_deg"]) ? static_cast<float>(static_cast<double>(v["azimuth_deg"])) : 0.0f;
+            p.el = isNum(v["elevation_deg"]) ? static_cast<float>(static_cast<double>(v["elevation_deg"])) : 0.0f;
+            p.instrument = v["instrument"].toString();
+            p.directivity = v["directivity"].toString();
+            info.positions.push_back(p);
+        }
+    return info;
+}
+
+namespace
+{
+float dist3(float ax, float ay, float az, float bx, float by, float bz)
+{
+    return std::sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by) + (az - bz) * (az - bz));
+}
+
+/** The hall's default stage position: the one nearest to the middle of the source region (the first one without a region). */
+const AcousticsHallInfo::Pos* defaultPosition(const AcousticsHallInfo& h)
+{
+    if (h.positions.empty())
+        return nullptr;
+    if (!h.hasRegion)
+        return &h.positions.front();
+    const float cx = 0.5f * (h.r[0] + h.r[3]), cy = 0.5f * (h.r[1] + h.r[4]), cz = 0.5f * (h.r[2] + h.r[5]);
+    const AcousticsHallInfo::Pos* best = nullptr;
+    float bd = 0;
+    for (auto& p : h.positions)
+    {
+        const float d = dist3(p.x, p.y, p.z, cx, cy, cz);
+        if (best == nullptr || d < bd)
+            best = &p, bd = d;
+    }
+    return best;
+}
+
+#if DELTA_WITH_ACOUSTICS
+/** True when the library can rebuild a source placed like `p` in hall `h` (unknown hall file = assume yes). */
+bool libraryFits(const AcousticsHallInfo& h, const AcousticsPlacement& p)
+{
+    if (!h.valid)
+        return true;
+    if (p.named())
+        return h.find(p.position) != nullptr;
+    return !h.hasRegion || h.inside(p.x, p.y, p.z);
+}
+#endif
+
+/** The placement to use in hall `nh` for a source placed as `p` in hall `oh`. `reason` is empty when nothing changes.
+    Named: the same name when the new hall has it, else its nearest position (to the old position's coordinates, else the hall's
+    default). Coordinates: kept when inside the new hall's source region, else clamped into it (no region: kept). `forceDefault`
+    (the safety net) puts every source on the hall's default stage position. */
+AcousticsPlacement fitPlacement(const AcousticsHallInfo& oh, const AcousticsHallInfo& nh, const AcousticsPlacement& p, bool forceDefault, String& reason)
+{
+    reason = {};
+    if (!nh.valid)
+        return p;
+    auto named = [](const AcousticsHallInfo::Pos& q) {
+        AcousticsPlacement a;
+        a.position = q.name;
+        return a;
+    };
+    if (forceDefault)
+        if (const auto* d = defaultPosition(nh))
+        {
+            reason = "placed at the default stage position '" + d->name + "' of the new hall";
+            return named(*d);
+        }
+    if (p.named())
+    {
+        if (nh.find(p.position) != nullptr)
+            return p;
+        const auto* ref = oh.find(p.position);
+        const AcousticsHallInfo::Pos* best = nullptr;
+        float bd = 0;
+        if (ref != nullptr)
+            for (auto& q : nh.positions)
+            {
+                const float d = dist3(q.x, q.y, q.z, ref->x, ref->y, ref->z);
+                if (best == nullptr || d < bd)
+                    best = &q, bd = d;
+            }
+        else
+            best = defaultPosition(nh);
+        if (best != nullptr)
+        {
+            reason = "the new hall has no position '" + p.position + "'; moved to '" + best->name + "' (" + (ref != nullptr ? "nearest" : "default") + ")";
+            return named(*best);
+        }
+        if (nh.hasRegion)
+        {
+            AcousticsPlacement c;
+            c.x = 0.5f * (nh.r[0] + nh.r[3]);
+            c.y = 0.5f * (nh.r[1] + nh.r[4]);
+            c.z = 0.5f * (nh.r[2] + nh.r[5]);
+            reason = "the new hall has no position '" + p.position + "' and no stage positions; moved to the middle of its source region";
+            return c;
+        }
+        return p;
+    }
+    if (!nh.hasRegion || nh.inside(p.x, p.y, p.z))
+        return p;
+    AcousticsPlacement c = p;
+    c.x = std::clamp(p.x, nh.r[0], nh.r[3]);
+    c.y = std::clamp(p.y, nh.r[1], nh.r[4]);
+    c.z = std::clamp(p.z, nh.r[2], nh.r[5]);
+    reason = "outside the source region of the new hall; clamped into it";
+    return c;
+}
+} // namespace
+
+int AcousticsService::retryWhilePending(int budgetMs, int stepMs, const std::function<int(String&)>& call, String& message)
+{
+    const auto start = std::chrono::steady_clock::now();
+    for (;;)
+    {
+        message = {};
+        const int rc = call(message);
+        if (rc == 0 || !message.containsIgnoreCase("pending"))
+            return rc;
+        if (std::chrono::steady_clock::now() - start >= std::chrono::milliseconds(budgetMs))
+            return rc;
+        std::this_thread::sleep_for(std::chrono::milliseconds(std::max(1, stepMs)));
+    }
+}
+
 // ---- the library object + audio sink ------------------------------------------------------------------
 struct AcousticsService::Live final : AcousticsSink
 {
@@ -119,42 +359,72 @@ AcousticsService::Config AcousticsService::configCopy() const
     return cfg;
 }
 
-/** Parses the shared shape of acoustics.json and a template's "acoustics" block into `c` (fields not present are kept).
-    Returns "" or a message; on a message `c` is unspecified. */
-static String parseConfigBlock(const var& b, bool& enabledGiven, bool& hallGiven, bool& balanceGiven, bool& wetGiven,
-                               String& hall, String& mix, String& mode, bool& mixGiven, bool& modeGiven, bool& enabled,
-                               BalanceDb& bal, std::map<String, AcousticsPlacement>& sources)
+struct Parsed
+{
+    bool enabledGiven = false, hallGiven = false, balanceGiven = false, wetGiven = false, mixGiven = false, modeGiven = false;
+    bool micsFileGiven = false, micsGiven = false;
+    bool enabled = false;
+    String hall = AcousticsService::defaultHall, mix, mode = AcousticsService::defaultMode, micsFile;
+    BalanceDb bal;
+    std::map<String, AcousticsPlacement> sources;
+    std::map<String, AcousticsMic> mics;
+};
+
+/** Parses the shared shape of acoustics.json, a template's "acoustics" block and a scene file into `r`.
+    Returns "" or a message; on a message `r` is unspecified. */
+static String parseConfigBlock(const var& b, Parsed& r)
 {
     if (!b.isObject())
         return "'acoustics' must be an object";
-    enabledGiven = hallGiven = balanceGiven = wetGiven = mixGiven = modeGiven = false;
     if (b.hasProperty("enabled"))
     {
         if (!b["enabled"].isBool())
             return "'enabled' must be a boolean";
-        enabled = static_cast<bool>(b["enabled"]);
-        enabledGiven = true;
+        r.enabled = static_cast<bool>(b["enabled"]);
+        r.enabledGiven = true;
     }
     if (b.hasProperty("hall"))
     {
         if (!b["hall"].isString() || b["hall"].toString().isEmpty())
             return "'hall' must be a non-empty string";
-        hall = b["hall"].toString();
-        hallGiven = true;
+        r.hall = b["hall"].toString();
+        r.hallGiven = true;
     }
     if (b.hasProperty("mix"))
     {
         if (!b["mix"].isString())
             return "'mix' must be a string";
-        mix = b["mix"].toString();
-        mixGiven = true;
+        r.mix = b["mix"].toString();
+        r.mixGiven = true;
     }
     if (b.hasProperty("mode"))
     {
         if (!b["mode"].isString() || !validMode(b["mode"].toString()))
             return "'mode' must be \"compose\", \"mix\" or \"render\"";
-        mode = b["mode"].toString();
-        modeGiven = true;
+        r.mode = b["mode"].toString();
+        r.modeGiven = true;
+    }
+    if (b.hasProperty("micsFile"))
+    {
+        if (!b["micsFile"].isString() || (b["micsFile"].toString().isNotEmpty() && !juce::File::isAbsolutePath(b["micsFile"].toString())))
+            return "'micsFile' must be an absolute path (or an empty string)";
+        r.micsFile = b["micsFile"].toString();
+        r.micsFileGiven = true;
+    }
+    if (b.hasProperty("mics"))
+    {
+        const var mv = b["mics"];
+        if (!mv.isObject())
+            return "'mics' must be an object {name: {x, y, z, az, el}}";
+        for (auto& prop : mv.getDynamicObject()->getProperties())
+        {
+            String err;
+            const auto m = AcousticsMic::fromVar(prop.value, err);
+            if (!m)
+                return "'mics." + prop.name.toString() + "': " + err;
+            r.mics[prop.name.toString()] = *m;
+        }
+        r.micsGiven = true;
     }
     if (b.hasProperty("balance"))
     {
@@ -164,16 +434,16 @@ static String parseConfigBlock(const var& b, bool& enabledGiven, bool& hallGiven
         for (const char* k : { "direct_db", "early_db", "late_db" })
             if (!bv.hasProperty(k) || !(bv[k].isDouble() || bv[k].isInt() || bv[k].isInt64()) || !finiteIn(bv[k], -200.0, 60.0))
                 return String("'balance.") + k + "' must be a number of dB (-200..60)";
-        bal.direct = static_cast<float>(static_cast<double>(bv["direct_db"]));
-        bal.early = static_cast<float>(static_cast<double>(bv["early_db"]));
-        bal.late = static_cast<float>(static_cast<double>(bv["late_db"]));
-        balanceGiven = true;
+        r.bal.direct = static_cast<float>(static_cast<double>(bv["direct_db"]));
+        r.bal.early = static_cast<float>(static_cast<double>(bv["early_db"]));
+        r.bal.late = static_cast<float>(static_cast<double>(bv["late_db"]));
+        r.balanceGiven = true;
         if (bv.hasProperty("wet_db"))
         {
             if (!(bv["wet_db"].isDouble() || bv["wet_db"].isInt() || bv["wet_db"].isInt64()) || !finiteIn(bv["wet_db"], -200.0, 60.0))
                 return "'balance.wet_db' must be a number of dB (-200..60)";
-            bal.wet = static_cast<float>(static_cast<double>(bv["wet_db"]));
-            wetGiven = true;
+            r.bal.wet = static_cast<float>(static_cast<double>(bv["wet_db"]));
+            r.wetGiven = true;
         }
     }
     if (b.hasProperty("sources"))
@@ -190,7 +460,7 @@ static String parseConfigBlock(const var& b, bool& enabledGiven, bool& hallGiven
             const auto p = AcousticsPlacement::fromVar(prop.value, err);
             if (!p)
                 return "'sources." + token + "': " + err;
-            sources[token] = *p;
+            r.sources[token] = *p;
         }
     }
     return {};
@@ -198,12 +468,8 @@ static String parseConfigBlock(const var& b, bool& enabledGiven, bool& hallGiven
 
 String AcousticsService::validateConfig(const var& block)
 {
-    bool a, b, c, d, e, f;
-    String hall, mix, mode;
-    BalanceDb bal;
-    std::map<String, AcousticsPlacement> sources;
-    bool enabled = false;
-    return parseConfigBlock(block, a, b, c, d, hall, mix, mode, e, f, enabled, bal, sources);
+    Parsed r;
+    return parseConfigBlock(block, r);
 }
 
 // ---- lifecycle ------------------------------------------------------------------------------------------------------
@@ -263,10 +529,20 @@ void AcousticsService::reconcile()
 }
 
 // ---- persistence ---------------------------------------------------------------------------------------------------
-static var configToVar(bool enabled, const String& hall, const String& mix, const String& mode, const BalanceDb& b,
+static var micsVar(const std::map<String, AcousticsMic>& mics)
+{
+    auto* o = new juce::DynamicObject();
+    for (auto& [name, m] : mics)
+        o->setProperty(name, m.toVar());
+    return var(o);
+}
+
+static var configToVar(bool enabled, const String& hall, const String& mix, const String& mode, const String& micsFile,
+                       const std::map<String, AcousticsMic>& mics, const BalanceDb& b,
                        const std::map<String, AcousticsPlacement>& sources, const std::optional<juce::StringArray>& only)
 {
     return pr::makeObject({ { "enabled", enabled }, { "hall", hall }, { "mix", mix }, { "mode", mode },
+                            { "micsFile", micsFile }, { "mics", micsVar(mics) },
                             { "balance", pr::makeObject({ { "direct_db", static_cast<double>(b.direct) }, { "early_db", static_cast<double>(b.early) },
                                                           { "late_db", static_cast<double>(b.late) }, { "wet_db", static_cast<double>(b.wet) } }) },
                             { "sources", sourcesVar(sources, only) } });
@@ -277,7 +553,7 @@ void AcousticsService::persist() const
     if (!compiledIn)
         return;
     const Config c = configCopy();
-    var doc = configToVar(c.enabled, c.hall, c.mix, c.mode, { c.directDb, c.earlyDb, c.lateDb, c.wetDb }, c.sources, std::nullopt);
+    var doc = configToVar(c.enabled, c.hall, c.mix, c.mode, c.micsFile, c.mics, { c.directDb, c.earlyDb, c.lateDb, c.wetDb }, c.sources, std::nullopt);
     auto* o = doc.getDynamicObject();
     o->setProperty("format", stateFormat);
     o->setProperty("version", 1);
@@ -304,26 +580,25 @@ String AcousticsService::restore()
         msg = String("format must be \"") + stateFormat + "\"";
     if (msg.isEmpty())
     {
-        bool eg, hg, bg, wg, mg, dg, enabled = false;
-        String hall = defaultHall, mix, mode = defaultMode;
-        BalanceDb bal;
-        std::map<String, AcousticsPlacement> sources;
-        msg = parseConfigBlock(doc, eg, hg, bg, wg, hall, mix, mode, mg, dg, enabled, bal, sources);
+        Parsed pc;
+        msg = parseConfigBlock(doc, pc);
         if (msg.isEmpty())
         {
             {
                 std::lock_guard<std::mutex> lock(stateMutex);
-                cfg.hall = hall;
-                cfg.mix = mix;
-                cfg.mode = mode;
-                cfg.directDb = bal.direct;
-                cfg.earlyDb = bal.early;
-                cfg.lateDb = bal.late;
-                cfg.wetDb = bal.wet;
-                cfg.sources = std::move(sources);
+                cfg.hall = pc.hall;
+                cfg.mix = pc.mix;
+                cfg.mode = pc.mode;
+                cfg.micsFile = pc.micsFile;
+                cfg.mics = std::move(pc.mics);
+                cfg.directDb = pc.bal.direct;
+                cfg.earlyDb = pc.bal.early;
+                cfg.lateDb = pc.bal.late;
+                cfg.wetDb = pc.bal.wet;
+                cfg.sources = std::move(pc.sources);
                 cfg.enabled = false;
             }
-            if (enabled)
+            if (pc.enabled)
                 try { enable(std::nullopt, std::nullopt, std::nullopt); }
                 catch (const pr::ProtocolError& e) { msg = "cannot enable: " + e.error.message; }
         }
@@ -362,7 +637,7 @@ var AcousticsService::status() const
         pos.add(n);
     return pr::makeObject({
         { "available", compiledIn }, { "enabled", isEnabled }, { "version", libVersion },
-        { "hall", cfg.hall }, { "mix", cfg.mix }, { "mode", cfg.mode },
+        { "hall", cfg.hall }, { "mix", cfg.mix }, { "mode", cfg.mode }, { "micsFile", cfg.micsFile }, { "mics", micsVar(cfg.mics) },
         { "presetsDir", presetsDir.getFullPathName() },
         { "balance", pr::makeObject({ { "direct_db", static_cast<double>(cfg.directDb) }, { "early_db", static_cast<double>(cfg.earlyDb) },
                                       { "late_db", static_cast<double>(cfg.lateDb) }, { "wet_db", static_cast<double>(cfg.wetDb) } }) },
@@ -389,6 +664,35 @@ String listPositionsString(dacoust_live* l)
     dacoust_live_list_positions(l, buf, static_cast<int>(sizeof buf));
     return String(juce::CharPointer_UTF8(buf));
 }
+
+struct MicLine { String name, pattern; AcousticsMic m; };
+
+/** Parses the library's "name x y z az el pattern" lines. */
+std::vector<MicLine> readMics(dacoust_live* l)
+{
+    std::vector<MicLine> out;
+    static thread_local char buf[32768];
+    buf[0] = 0;
+    dacoust_live_list_mics(l, buf, static_cast<int>(sizeof buf));
+    for (auto& line : juce::StringArray::fromLines(String(juce::CharPointer_UTF8(buf))))
+    {
+        const auto t = juce::StringArray::fromTokens(line, " \t", "");
+        if (t.size() < 7)
+            continue;
+        const int n = t.size();
+        MicLine ml;
+        ml.pattern = t[n - 1];
+        ml.m.x = t[n - 6].getFloatValue();
+        ml.m.y = t[n - 5].getFloatValue();
+        ml.m.z = t[n - 4].getFloatValue();
+        ml.m.az = t[n - 3].getFloatValue();
+        ml.m.el = t[n - 2].getFloatValue();
+        for (int i = 0; i < n - 6; ++i)
+            ml.name << (i > 0 ? " " : "") << t[i];
+        out.push_back(ml);
+    }
+    return out;
+}
 } // namespace
 #endif
 
@@ -414,6 +718,23 @@ void AcousticsService::enableLocked()
                                 std::max(512, engine.maxBlockSize()), err, static_cast<int>(sizeof err));
     if (lv->l == nullptr)
         pr::fail(pr::err::acousticsError, "cannot create the hall '" + c.hall + "': " + libMessage(err));
+    if (c.micsFile.isNotEmpty())
+    {
+        err[0] = 0;
+        if (dacoust_live_set_hall_ex(lv->l, c.hall.toRawUTF8(), c.micsFile.toRawUTF8(), nullptr, nullptr, err, static_cast<int>(sizeof err)) != 0)
+            pr::fail(pr::err::acousticsError, "cannot use the mic file '" + c.micsFile + "': " + libMessage(err));
+    }
+    String droppedMics; // stored overrides the (possibly different) mic set no longer accepts
+    std::vector<String> droppedNames;
+    for (auto& [name, m] : c.mics)
+    {
+        err[0] = 0;
+        if (dacoust_live_set_mic(lv->l, name.toRawUTF8(), m.x, m.y, m.z, m.az, m.el, err, static_cast<int>(sizeof err)) != 0)
+        {
+            droppedNames.push_back(name);
+            droppedMics << (droppedMics.isEmpty() ? "" : "; ") << "mic '" << name << "': " << libMessage(err);
+        }
+    }
     dacoust_live_set_balance(lv->l, c.directDb, c.earlyDb, c.lateDb);
     dacoust_live_set_wet(lv->l, c.wetDb);
     live = std::move(lv);
@@ -422,7 +743,9 @@ void AcousticsService::enableLocked()
     {
         std::lock_guard<std::mutex> lock(stateMutex);
         positions = juce::StringArray::fromLines(listPositionsString(live->l));
-        lastError = {};
+        lastError = droppedMics.isEmpty() ? String() : "stored mic overrides dropped: " + droppedMics;
+        for (auto& n : droppedNames)
+            cfg.mics.erase(n);
     }
     reconcileLocked(); // attach the sources of the loaded instruments before the audio thread sees the sink
     if (!engine.setAcousticsSink(live.get()))
@@ -656,7 +979,127 @@ void AcousticsService::stop()
     disableLocked();
 }
 
-var AcousticsService::hallSet(const String& hall, const std::optional<String>& mix, const std::optional<String>& mode)
+void AcousticsService::switchHallLocked(const String& hall, const std::optional<String>& mix, const std::optional<String>& mode,
+                                        const std::optional<String>& micsArg, std::vector<AcousticsRemap>& remaps)
+{
+    const Config cur = configCopy();
+    const bool hallChanged = hall != cur.hall;
+    // a mic file override belongs to its hall: kept while the hall stays, dropped on a change (as the library does)
+    const String micsEff = micsArg ? *micsArg : (hallChanged ? String() : cur.micsFile);
+    const bool micsChanged = micsEff != cur.micsFile;
+
+    AcousticsHallInfo oldH, newH;
+    std::map<String, AcousticsPlacement> plan; // changed placements, per token (cfg.sources is updated after the switch succeeded)
+    std::map<String, String> reasons;
+    auto makePlan = [&](bool forceDefault) {
+        plan.clear();
+        reasons.clear();
+        if (!hallChanged || !newH.valid)
+            return;
+        for (auto& [token, p] : cur.sources)
+        {
+            String why;
+            const auto to = fitPlacement(oldH, newH, p, forceDefault, why);
+            if (why.isNotEmpty())
+            {
+                plan[token] = to;
+                reasons[token] = why;
+            }
+        }
+    };
+    if (hallChanged)
+    {
+        oldH = readHall(cur.hall);
+        newH = readHall(hall);
+    }
+    makePlan(false);
+
+#if DELTA_WITH_ACOUSTICS
+    if (live != nullptr)
+    {
+        // The library rebuilds every source in the new hall and refuses the whole switch for a source that does not fit
+        // ("source outside the hall"). Take the misfits out first; they come back at their remapped placement below.
+        auto detachMisfits = [&](bool all) {
+            std::vector<String> tokens;
+            for (auto& [token, a] : attached)
+                if (all || !libraryFits(newH, a.placed))
+                    tokens.push_back(token);
+            for (auto& t : tokens)
+                detachLocked(t);
+        };
+        if (hallChanged && newH.valid)
+            detachMisfits(false);
+
+        auto call = [&](String& msg) {
+            char err[512] = { 0 };
+            const int rc = dacoust_live_set_hall_ex(live->l, hall.toRawUTF8(), micsEff.toRawUTF8(), mix ? mix->toRawUTF8() : nullptr,
+                                                    mode ? mode->toRawUTF8() : nullptr, err, static_cast<int>(sizeof err));
+            if (rc != 0)
+                msg = libMessage(err);
+            return rc;
+        };
+        String msg;
+        int rc = retryWhilePending(handoffBudgetMs, 20, call, msg);
+        if (rc != 0 && hallChanged && msg.containsIgnoreCase("outside"))
+        {
+            // safety net: the region in the hall file was not the whole story; every source goes to the default position
+            detachMisfits(true);
+            makePlan(true);
+            rc = retryWhilePending(handoffBudgetMs, 20, call, msg);
+        }
+        if (rc != 0)
+        {
+            failed.clear();
+            reconcileLocked(); // the old hall keeps running: put the sources we took out back
+            pr::fail(pr::err::acousticsError, "cannot switch to hall '" + hall + "': " + msg + " (the previous hall keeps running)");
+        }
+        failed.clear(); // a named position may exist in the new hall
+        std::lock_guard<std::mutex> lock(stateMutex);
+        positions = juce::StringArray::fromLines(listPositionsString(live->l));
+    }
+#endif
+    {
+        std::lock_guard<std::mutex> lock(stateMutex);
+        cfg.hall = hall;
+        if (mix) cfg.mix = *mix;
+        if (mode) cfg.mode = *mode;
+        cfg.micsFile = micsEff;
+        if (hallChanged || micsChanged)
+            cfg.mics.clear();
+        for (auto& [token, to] : plan)
+        {
+            AcousticsRemap rm;
+            rm.token = token;
+            rm.from = cfg.sources[token];
+            rm.to = to;
+            rm.reason = reasons[token];
+            remaps.push_back(rm);
+            cfg.sources[token] = to;
+        }
+        lastError = {};
+    }
+#if DELTA_WITH_ACOUSTICS
+    if (live != nullptr)
+    {
+        for (auto& [token, to] : plan)
+            detachLocked(token); // whatever the library still has for it (e.g. a pending move) is replaced at the new placement
+        reconcileLocked();
+    }
+#endif
+}
+
+var AcousticsService::statusBodyWithRemaps(const std::vector<AcousticsRemap>& remaps)
+{
+    var body = status();
+    juce::Array<var> arr;
+    for (auto& r : remaps)
+        arr.add(r.toVar());
+    body.getDynamicObject()->setProperty("remapped", var(arr));
+    return body;
+}
+
+var AcousticsService::hallSet(const String& hall, const std::optional<String>& mix, const std::optional<String>& mode,
+                              const std::optional<String>& micsFile)
 {
     if (!compiledIn)
         failUnavailable();
@@ -664,31 +1107,315 @@ var AcousticsService::hallSet(const String& hall, const std::optional<String>& m
         pr::fail(pr::err::invalidField, "'hall' must not be empty");
     if (mode && !validMode(*mode))
         pr::fail(pr::err::invalidField, "'mode' must be \"compose\", \"mix\" or \"render\"");
+    if (micsFile && micsFile->isNotEmpty() && !juce::File::isAbsolutePath(*micsFile))
+        pr::fail(pr::err::invalidField, "'micsFile' must be an absolute path");
+    std::vector<AcousticsRemap> remaps;
     {
         std::lock_guard<std::mutex> opLock(opMutex);
-#if DELTA_WITH_ACOUSTICS
-        if (live != nullptr)
-        {
-            char err[512] = { 0 };
-            if (dacoust_live_set_hall(live->l, hall.toRawUTF8(), mix ? mix->toRawUTF8() : nullptr,
-                                      mode ? mode->toRawUTF8() : nullptr, err, static_cast<int>(sizeof err)) != 0)
-                pr::fail(pr::err::acousticsError, "cannot switch to hall '" + hall + "': " + libMessage(err)
-                                                      + " (the previous hall keeps running)");
-            failed.clear(); // a named position may exist in the new hall
-            std::lock_guard<std::mutex> lock(stateMutex);
-            positions = juce::StringArray::fromLines(listPositionsString(live->l));
-        }
-#endif
-        {
-            std::lock_guard<std::mutex> lock(stateMutex);
-            cfg.hall = hall;
-            if (mix) cfg.mix = *mix;
-            if (mode) cfg.mode = *mode;
-            lastError = {};
-        }
+        switchHallLocked(hall, mix, mode, micsFile, remaps);
         persist();
     }
-    return status();
+    return statusBodyWithRemaps(remaps);
+}
+
+// ---- mics -------------------------------------------------------------------------------------------------------------
+var AcousticsService::micListLocked()
+{
+#if DELTA_WITH_ACOUSTICS
+    if (live == nullptr)
+        pr::fail(pr::err::acousticsError, "acoustics is not enabled (acoustics.enable first)");
+    const Config c = configCopy();
+    juce::Array<var> arr;
+    for (auto& ml : readMics(live->l))
+    {
+        auto o = ml.m.toVar();
+        auto* d = o.getDynamicObject();
+        d->setProperty("name", ml.name);
+        d->setProperty("pattern", ml.pattern);
+        d->setProperty("overridden", c.mics.count(ml.name) != 0);
+        arr.add(o);
+    }
+    return pr::makeObject({ { "hall", c.hall }, { "mix", c.mix }, { "micsFile", c.micsFile }, { "mics", var(arr) } });
+#else
+    failUnavailable();
+#endif
+}
+
+var AcousticsService::micList()
+{
+    if (!compiledIn)
+        failUnavailable();
+    std::lock_guard<std::mutex> opLock(opMutex);
+    return micListLocked();
+}
+
+void AcousticsService::micSetLocked(const String& name, float x, float y, float z, std::optional<float> az, std::optional<float> el)
+{
+#if DELTA_WITH_ACOUSTICS
+    if (live == nullptr)
+        pr::fail(pr::err::acousticsError, "acoustics is not enabled (acoustics.enable first)");
+    std::optional<AcousticsMic> now;
+    for (auto& ml : readMics(live->l))
+        if (ml.name == name)
+            now = ml.m;
+    if (!now)
+        pr::fail(pr::err::invalidField, "unknown mic '" + name + "' in the current mix (acoustics.mic.list)");
+    AcousticsMic m;
+    m.x = x; m.y = y; m.z = z;
+    m.az = az ? *az : now->az;
+    m.el = el ? *el : now->el;
+    auto call = [&](String& msg) {
+        char err[512] = { 0 };
+        const int rc = dacoust_live_set_mic(live->l, name.toRawUTF8(), m.x, m.y, m.z, m.az, m.el, err, static_cast<int>(sizeof err));
+        if (rc != 0)
+            msg = libMessage(err);
+        return rc;
+    };
+    String msg;
+    if (retryWhilePending(handoffBudgetMs, 20, call, msg) != 0)
+        pr::fail(pr::err::acousticsError, "cannot set mic '" + name + "': " + msg + " (the previous mic set keeps running)");
+    std::lock_guard<std::mutex> lock(stateMutex);
+    cfg.mics[name] = m;
+#else
+    (void) name; (void) x; (void) y; (void) z; (void) az; (void) el;
+#endif
+}
+
+void AcousticsService::micResetLocked()
+{
+#if DELTA_WITH_ACOUSTICS
+    if (live != nullptr)
+    {
+        auto call = [&](String& msg) {
+            char err[512] = { 0 };
+            const int rc = dacoust_live_reset_mics(live->l, err, static_cast<int>(sizeof err));
+            if (rc != 0)
+                msg = libMessage(err);
+            return rc;
+        };
+        String msg;
+        if (retryWhilePending(handoffBudgetMs, 20, call, msg) != 0)
+            pr::fail(pr::err::acousticsError, "cannot reset the mics: " + msg);
+    }
+#endif
+    std::lock_guard<std::mutex> lock(stateMutex);
+    cfg.mics.clear();
+}
+
+var AcousticsService::micSet(const String& name, float x, float y, float z, std::optional<float> az, std::optional<float> el)
+{
+    if (!compiledIn)
+        failUnavailable();
+    if (name.isEmpty())
+        pr::fail(pr::err::invalidField, "'name' must not be empty");
+    {
+        std::lock_guard<std::mutex> opLock(opMutex);
+        micSetLocked(name, x, y, z, az, el);
+        persist();
+        return micListLocked();
+    }
+}
+
+var AcousticsService::micReset()
+{
+    if (!compiledIn)
+        failUnavailable();
+    std::lock_guard<std::mutex> opLock(opMutex);
+    micResetLocked();
+    persist();
+    if (live != nullptr)
+        return micListLocked();
+    const Config c = configCopy();
+    return pr::makeObject({ { "hall", c.hall }, { "mix", c.mix }, { "micsFile", c.micsFile }, { "mics", var(juce::Array<var>()) } });
+}
+
+String AcousticsService::applyMics(const std::map<String, AcousticsMic>& target)
+{
+    std::lock_guard<std::mutex> opLock(opMutex);
+    if (configCopy().mics == target)
+        return {};
+    String problems;
+    auto note = [&](const String& m) { problems << (problems.isEmpty() ? "" : "; ") << m; };
+    try
+    {
+        if (live == nullptr)
+        {
+            std::lock_guard<std::mutex> lock(stateMutex);
+            cfg.mics = target;
+        }
+        else
+        {
+            if (!configCopy().mics.empty())
+                micResetLocked();
+            for (auto& [name, m] : target)
+                try { micSetLocked(name, m.x, m.y, m.z, m.az, m.el); }
+                catch (const pr::ProtocolError& e) { note(e.error.message); }
+        }
+    }
+    catch (const pr::ProtocolError& e) { note(e.error.message); }
+    persist();
+    return problems;
+}
+
+var AcousticsService::positionsList()
+{
+    if (!compiledIn)
+        failUnavailable();
+    std::lock_guard<std::mutex> opLock(opMutex);
+    const Config c = configCopy();
+    const auto info = readHall(c.hall);
+    juce::Array<var> arr;
+    if (info.valid && !info.positions.empty())
+    {
+        for (auto& p : info.positions)
+            arr.add(pr::makeObject({ { "name", p.name }, { "x", r4d(p.x) }, { "y", r4d(p.y) }, { "z", r4d(p.z) }, { "az", r4d(p.az) },
+                                     { "el", r4d(p.el) }, { "instrument", p.instrument }, { "directivity", p.directivity } }));
+    }
+    else
+    {
+        std::lock_guard<std::mutex> lock(stateMutex); // hall file not readable: the names the library reported
+        for (auto& n : positions)
+            arr.add(pr::makeObject({ { "name", n } }));
+    }
+    var region;
+    if (info.hasRegion)
+        region = pr::makeObject({ { "min", pr::makeObject({ { "x", r4d(info.r[0]) }, { "y", r4d(info.r[1]) }, { "z", r4d(info.r[2]) } }) },
+                                  { "max", pr::makeObject({ { "x", r4d(info.r[3]) }, { "y", r4d(info.r[4]) }, { "z", r4d(info.r[5]) } }) } });
+    return pr::makeObject({ { "hall", c.hall }, { "sourceRegion", region }, { "positions", var(arr) } });
+}
+
+// ---- scenes ---------------------------------------------------------------------------------------------------------------
+bool AcousticsService::validSceneName(const String& n)
+{
+    return n.isNotEmpty() && n.length() <= 64 && n.containsOnly("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-");
+}
+
+var AcousticsService::sceneSave(const String& name)
+{
+    if (!compiledIn)
+        failUnavailable();
+    if (!validSceneName(name))
+        pr::fail(pr::err::invalidField, "'name' must be 1..64 characters of A-Z a-z 0-9 _ -");
+    std::lock_guard<std::mutex> opLock(opMutex);
+    const Config c = configCopy();
+    var doc = configToVar(false, c.hall, c.mix, c.mode, c.micsFile, c.mics, { c.directDb, c.earlyDb, c.lateDb, c.wetDb }, c.sources, std::nullopt);
+    auto* o = doc.getDynamicObject();
+    o->removeProperty("enabled"); // a scene is the sound of the room, not whether it is switched on
+    const String savedAt = juce::Time::getCurrentTime().toISO8601(true);
+    o->setProperty("format", sceneFormat);
+    o->setProperty("version", 1);
+    o->setProperty("name", name);
+    o->setProperty("savedAt", savedAt);
+    const auto dir = sceneDir();
+    if (!dir.createDirectory())
+        pr::fail(pr::err::acousticsError, "cannot create " + dir.getFullPathName());
+    const auto file = dir.getChildFile(name + ".json");
+    String backupName;
+    if (file.existsAsFile())
+    {
+        // never overwrite without keeping the old one: <name>.<timestamp>.bak (not matched by the *.json listing)
+        const String stamp = juce::Time::getCurrentTime().formatted("%Y%m%dT%H%M%S");
+        auto backup = dir.getChildFile(name + "." + stamp + ".bak");
+        for (int i = 2; backup.exists(); ++i)
+            backup = dir.getChildFile(name + "." + stamp + "-" + String(i) + ".bak");
+        if (!file.copyFileTo(backup))
+            pr::fail(pr::err::acousticsError, "cannot back up " + file.getFullPathName() + "; the scene was not overwritten");
+        backupName = backup.getFileName();
+    }
+    juce::TemporaryFile tmp(file);
+    if (!tmp.getFile().replaceWithText(juce::JSON::toString(doc, false)) || !tmp.overwriteTargetFileWithTemporary())
+        pr::fail(pr::err::acousticsError, "cannot write " + file.getFullPathName());
+    return pr::makeObject({ { "name", name }, { "path", file.getFullPathName() }, { "savedAt", savedAt },
+                            { "overwritten", backupName.isNotEmpty() }, { "backup", backupName.isEmpty() ? var() : var(backupName) },
+                            { "sources", static_cast<int>(c.sources.size()) } });
+}
+
+var AcousticsService::sceneList()
+{
+    if (!compiledIn)
+        failUnavailable();
+    juce::Array<var> arr;
+    auto files = sceneDir().findChildFiles(juce::File::findFiles, false, "*.json");
+    files.sort();
+    for (auto& f : files)
+    {
+        const String name = f.getFileNameWithoutExtension();
+        var doc;
+        if (!validSceneName(name) || juce::JSON::parse(f.loadFileAsString(), doc).failed() || !doc.isObject()
+            || doc["format"].toString() != sceneFormat)
+            continue;
+        arr.add(pr::makeObject({ { "name", name }, { "savedAt", doc["savedAt"] }, { "hall", doc["hall"] }, { "mode", doc["mode"] },
+                                 { "sources", doc["sources"].isObject() ? doc["sources"].getDynamicObject()->getProperties().size() : 0 } }));
+    }
+    return pr::makeObject({ { "scenes", var(arr) } });
+}
+
+var AcousticsService::sceneLoad(const String& name)
+{
+    if (!compiledIn)
+        failUnavailable();
+    if (!validSceneName(name))
+        pr::fail(pr::err::invalidField, "'name' must be 1..64 characters of A-Z a-z 0-9 _ -");
+    const auto file = sceneDir().getChildFile(name + ".json");
+    if (!file.existsAsFile())
+        pr::fail(pr::err::acousticsError, "scene '" + name + "' not found (acoustics.scene.list)");
+    var doc;
+    if (juce::JSON::parse(file.loadFileAsString(), doc).failed() || !doc.isObject() || doc["format"].toString() != sceneFormat)
+        pr::fail(pr::err::acousticsError, "scene '" + name + "' is damaged: not a delta-acoustics scene");
+    Parsed pc;
+    if (auto msg = parseConfigBlock(doc, pc); msg.isNotEmpty())
+        pr::fail(pr::err::acousticsError, "scene '" + name + "' is damaged: " + msg);
+
+    std::vector<AcousticsRemap> remaps;
+    juce::Array<var> problems, removed;
+    {
+        std::lock_guard<std::mutex> opLock(opMutex);
+        switchHallLocked(pc.hall, pc.mix.isEmpty() ? std::nullopt : std::optional<String>(pc.mix),
+                         pc.mode.isEmpty() ? std::nullopt : std::optional<String>(pc.mode), std::optional<String>(pc.micsFile), remaps);
+        persist();
+    }
+    if (auto m = applyMics(pc.mics); m.isNotEmpty())
+        problems.add("mics: " + m);
+    try { balanceSet(pc.bal.direct, pc.bal.early, pc.bal.late, pc.bal.wet); }
+    catch (const pr::ProtocolError& e) { problems.add("balance: " + e.error.message); }
+
+    AcousticsHallInfo hallInfo;
+    {
+        std::lock_guard<std::mutex> opLock(opMutex);
+        hallInfo = readHall(pc.hall);
+    }
+    for (auto& [token, p] : pc.sources)
+    {
+        String why;
+        const auto fitted = fitPlacement(hallInfo, hallInfo, p, false, why); // the hall file may have changed since the scene was saved
+        if (why.isNotEmpty())
+        {
+            AcousticsRemap rm;
+            rm.token = token; rm.from = p; rm.to = fitted; rm.reason = why;
+            remaps.push_back(rm);
+        }
+        try { sourceSet(token, fitted); }
+        catch (const pr::ProtocolError& e) { problems.add("source '" + token + "': " + e.error.message); }
+    }
+    std::vector<String> stale;
+    {
+        const Config c = configCopy();
+        for (auto& [token, p] : c.sources)
+            if (pc.sources.count(token) == 0)
+                stale.push_back(token);
+    }
+    for (auto& token : stale)
+    {
+        sourceRemove(token); // the scene is a snapshot: placements it does not have are dropped (the instrument plays dry again)
+        removed.add(token);
+    }
+
+    var body = statusBodyWithRemaps(remaps);
+    auto* d = body.getDynamicObject();
+    d->setProperty("scene", name);
+    d->setProperty("removed", var(removed));
+    d->setProperty("problems", var(problems));
+    return body;
 }
 
 var AcousticsService::sourceSet(const String& token, const AcousticsPlacement& p)
@@ -822,7 +1549,7 @@ var AcousticsService::exportConfig(const std::optional<juce::StringArray>& token
     const Config c = configCopy();
     if (!c.enabled && c.sources.empty())
         return {};
-    return configToVar(c.enabled, c.hall, c.mix, c.mode, { c.directDb, c.earlyDb, c.lateDb, c.wetDb }, c.sources, tokens);
+    return configToVar(c.enabled, c.hall, c.mix, c.mode, c.micsFile, c.mics, { c.directDb, c.earlyDb, c.lateDb, c.wetDb }, c.sources, tokens);
 }
 
 String AcousticsService::applyConfig(const var& block)
@@ -832,38 +1559,32 @@ String AcousticsService::applyConfig(const var& block)
     if (auto err = validateConfig(block); err.isNotEmpty())
         return err;
 
-    bool enabledGiven, hallGiven, balanceGiven, wetGiven, mixGiven, modeGiven, enabled = false;
-    String hall = defaultHall, mix, mode = defaultMode;
-    BalanceDb bal;
-    std::map<String, AcousticsPlacement> sources;
-    parseConfigBlock(block, enabledGiven, hallGiven, balanceGiven, wetGiven, hall, mix, mode, mixGiven, modeGiven, enabled, bal, sources);
+    Parsed r;
+    parseConfigBlock(block, r);
 
     String problems;
     auto note = [&](const String& m) { problems << (problems.isEmpty() ? "" : "; ") << m; };
     try
     {
-        if (balanceGiven)
+        if (r.balanceGiven)
         {
             const auto cur = configCopy();
-            balanceSet(bal.direct, bal.early, bal.late, wetGiven ? std::optional<float>(bal.wet) : std::optional<float>(cur.wetDb));
+            balanceSet(r.bal.direct, r.bal.early, r.bal.late, r.wetGiven ? std::optional<float>(r.bal.wet) : std::optional<float>(cur.wetDb));
         }
         const bool live = isEnabledNow();
-        if (live && (hallGiven || mixGiven || modeGiven))
-            hallSet(hallGiven ? hall : configCopy().hall, mixGiven ? std::optional<String>(mix) : std::nullopt,
-                    modeGiven ? std::optional<String>(mode) : std::nullopt);
-        else if (!live && (hallGiven || mixGiven || modeGiven))
-        {
-            std::lock_guard<std::mutex> lock(stateMutex);
-            if (hallGiven) cfg.hall = hall;
-            if (mixGiven) cfg.mix = mix;
-            if (modeGiven) cfg.mode = mode;
-        }
-        for (auto& [token, p] : sources)
+        if (r.hallGiven || r.mixGiven || r.modeGiven || r.micsFileGiven)
+            hallSet(r.hallGiven ? r.hall : configCopy().hall, r.mixGiven ? std::optional<String>(r.mix) : std::nullopt,
+                    r.modeGiven ? std::optional<String>(r.mode) : std::nullopt,
+                    r.micsFileGiven ? std::optional<String>(r.micsFile) : std::nullopt);
+        if (r.micsGiven)
+            if (auto m = applyMics(r.mics); m.isNotEmpty())
+                note(m);
+        for (auto& [token, p] : r.sources)
             try { sourceSet(token, p); }
             catch (const pr::ProtocolError& e) { note(e.error.message); }
-        if (enabledGiven && enabled && !live)
+        if (r.enabledGiven && r.enabled && !live)
             enable(std::nullopt, std::nullopt, std::nullopt);
-        else if (enabledGiven && !enabled && live)
+        else if (r.enabledGiven && !r.enabled && live)
             disable();
         else
             persist();

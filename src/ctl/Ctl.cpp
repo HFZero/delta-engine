@@ -5,7 +5,8 @@
 //   delta-engine-ctl [--socket PATH] latency [--reset]   (live-play latency table from engine.latency)
 //   delta-engine-ctl [--socket PATH] init <token> set [ch=N] [delay=MS] cc:29=0 bend:8192 param:<id>=0.5 ... | get | clear | apply [delay=MS]
 //   delta-engine-ctl [--socket PATH] acoustics status | enable [hall] [mix=M] [mode=compose|mix|render] | disable
-//                    | hall <hall> [mix=M] [mode=X] | source <token> <position> | source <token> <x> <y> <z> [az]
+//                    | hall <hall> [mix=M] [mode=X] [mics=/abs/mics.json] | mic list | mic set <name> <x> <y> <z> [az] [el] | mic reset
+//                    | positions | scene save|load <name> | scene list | source <token> <position> | source <token> <x> <y> <z> [az]
 //                    | remove <token> | balance <direct_db> <early_db> <late_db> [wet_db]
 //   delta-engine-ctl [--socket PATH] master gain <db|-inf> | meter [--reset] | limiter on|off [ceilingDb]
 //   delta-engine-ctl [--socket PATH] watch    (subscribe to "played" + "instruments", print lines until Ctrl-C)
@@ -244,12 +245,14 @@ static std::string buildAcousticsCommand(char** args, int count, std::string& er
     const std::string verb = count >= 1 ? args[0] : "";
     auto num = [&](int k) { return juce::String(args[k]).getDoubleValue(); };
     auto isNum = [&](int k) { return juce::String(args[k]).containsOnly("+-.0123456789eE") && juce::String(args[k]).isNotEmpty(); };
-    auto options = [&](int from) { // mix=M mode=X
+    auto options = [&](int from, bool withMics = false) { // mix=M mode=X [mics=/abs/path/mics.json]
         for (int k = from; k < count; ++k)
         {
             const juce::String a(args[k]);
             if (a.startsWith("mix=") || a.startsWith("mode="))
                 cmd->setProperty(a.upToFirstOccurrenceOf("=", false, false), a.fromFirstOccurrenceOf("=", false, false));
+            else if (withMics && a.startsWith("mics="))
+                cmd->setProperty("micsFile", a.fromFirstOccurrenceOf("=", false, false));
             else
             {
                 error = "unexpected argument '" + a.toStdString() + "'";
@@ -275,8 +278,34 @@ static std::string buildAcousticsCommand(char** args, int count, std::string& er
     {
         cmd->setProperty("cmd", "acoustics.hall.set");
         cmd->setProperty("hall", juce::String(args[1]));
-        if (!options(2))
+        if (!options(2, true))
             return {};
+    }
+    else if (verb == "mic" && count == 2 && juce::String(args[1]) == "list")
+        cmd->setProperty("cmd", "acoustics.mic.list");
+    else if (verb == "mic" && count == 2 && juce::String(args[1]) == "reset")
+        cmd->setProperty("cmd", "acoustics.mic.reset");
+    else if (verb == "mic" && count >= 2 && juce::String(args[1]) == "set" && count >= 6 && count <= 8 && isNum(3) && isNum(4) && isNum(5)
+             && (count < 7 || isNum(6)) && (count < 8 || isNum(7)))
+    {
+        cmd->setProperty("cmd", "acoustics.mic.set");
+        cmd->setProperty("name", juce::String(args[2]));
+        cmd->setProperty("x", num(3));
+        cmd->setProperty("y", num(4));
+        cmd->setProperty("z", num(5));
+        if (count >= 7)
+            cmd->setProperty("az", num(6));
+        if (count == 8)
+            cmd->setProperty("el", num(7));
+    }
+    else if (verb == "positions" && count == 1)
+        cmd->setProperty("cmd", "acoustics.positions.list");
+    else if (verb == "scene" && count == 2 && juce::String(args[1]) == "list")
+        cmd->setProperty("cmd", "acoustics.scene.list");
+    else if (verb == "scene" && count == 3 && (juce::String(args[1]) == "save" || juce::String(args[1]) == "load"))
+    {
+        cmd->setProperty("cmd", "acoustics.scene." + juce::String(args[1]));
+        cmd->setProperty("name", juce::String(args[2]));
     }
     else if (verb == "source" && count == 3 && !isNum(2))
     {
@@ -310,7 +339,8 @@ static std::string buildAcousticsCommand(char** args, int count, std::string& er
     }
     else
     {
-        error = "usage: delta-engine-ctl acoustics status | enable [hall] [mix=M] [mode=X] | disable | hall <hall> [mix=M] [mode=X] "
+        error = "usage: delta-engine-ctl acoustics status | enable [hall] [mix=M] [mode=X] | disable | hall <hall> [mix=M] [mode=X] [mics=/abs/mics.json] "
+                "| mic list | mic set <name> <x> <y> <z> [az] [el] | mic reset | positions | scene save|load <name> | scene list "
                 "| source <token> <position> | source <token> <x> <y> <z> [az] | remove <token> | balance <direct_db> <early_db> <late_db> [wet_db]";
         return {};
     }

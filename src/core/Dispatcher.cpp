@@ -63,7 +63,38 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
         if (cmd == "acoustics.disable")
             return acoustics->disable();
         if (cmd == "acoustics.hall.set")
-            return acoustics->hallSet(pr::requireString(p, "hall"), optStr("mix"), optStr("mode"));
+            return acoustics->hallSet(pr::requireString(p, "hall"), optStr("mix"), optStr("mode"), optStr("micsFile"));
+        if (cmd == "acoustics.mic.list")
+            return acoustics->micList();
+        if (cmd == "acoustics.mic.set")
+        {
+            const auto name = pr::requireString(p, "name");
+            auto num = [&](const char* key, double lo, double hi, bool required) -> std::optional<float> {
+                if (!pr::has(p, key))
+                {
+                    if (required)
+                        pr::fail(pr::err::missingField, String("missing field '") + key + "'");
+                    return std::nullopt;
+                }
+                const auto v = pr::optNumber(p, key);
+                if (!v || !std::isfinite(*v) || *v < lo || *v > hi)
+                    pr::fail(pr::err::invalidField, String("'") + key + "' must be a number in " + String(lo) + ".." + String(hi));
+                return static_cast<float>(*v);
+            };
+            const auto x = num("x", -10000, 10000, true), y = num("y", -10000, 10000, true), z = num("z", -10000, 10000, true);
+            const auto az = num("az", -100000, 100000, false), el = num("el", -90, 90, false);
+            return acoustics->micSet(name, *x, *y, *z, az, el);
+        }
+        if (cmd == "acoustics.mic.reset")
+            return acoustics->micReset();
+        if (cmd == "acoustics.positions.list")
+            return acoustics->positionsList();
+        if (cmd == "acoustics.scene.save")
+            return acoustics->sceneSave(pr::requireString(p, "name"));
+        if (cmd == "acoustics.scene.load")
+            return acoustics->sceneLoad(pr::requireString(p, "name"));
+        if (cmd == "acoustics.scene.list")
+            return acoustics->sceneList();
         if (cmd == "acoustics.source.set")
         {
             const auto token = pr::requireToken(p);
