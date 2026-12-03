@@ -8,6 +8,28 @@ using juce::String;
 using juce::var;
 namespace pr = protocol;
 
+/** After a successful change: counts it and tells the "acoustics" subscribers (full status snapshot + master summary).
+    One mutex keeps version, snapshot and delivery in order across connections. The reply body (when it is a status body
+    carrying `version`) is stamped with the new version. */
+var Dispatcher::announce(const char* change, var result)
+{
+    if (acoustics == nullptr)
+        return result;
+    std::lock_guard<std::mutex> lock(eventMutex);
+    const auto version = static_cast<juce::int64>(acoustics->bumpVersion());
+    if (hub != nullptr)
+    {
+        auto ev = pr::makeObject({ { "event", "acoustics" }, { "version", version }, { "change", change },
+                                   { "status", acoustics->status() } });
+        if (master != nullptr)
+            ev.getDynamicObject()->setProperty("master", master->summary());
+        hub->publish(topic::acoustics, pr::toLine(ev).toStdString());
+    }
+    if (auto* d = result.getDynamicObject(); d != nullptr && d->hasProperty("version") && d->hasProperty("hall"))
+        d->setProperty("version", version);
+    return result;
+}
+
 var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shared_ptr<EventSink>& connection,
                          std::function<void()>& afterReply)
 {
@@ -29,9 +51,9 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
         if (master == nullptr)
             pr::fail(pr::err::invalidRequest, cmd + " is not available on this engine instance");
         if (cmd == "master.gain.set")
-            return master->gainSet(p);
+            return announce("master.gain.set", master->gainSet(p));
         if (cmd == "master.limiter.set")
-            return master->limiterSet(p);
+            return announce("master.limiter.set", master->limiterSet(p));
         if (cmd == "master.meter")
             return master->meter(pr::optBool(p, "reset").value_or(false));
         pr::fail(pr::err::unknownCommand, "unknown command '" + cmd + "'");
@@ -59,11 +81,11 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
         if (cmd == "acoustics.status")
             return acoustics->status();
         if (cmd == "acoustics.enable")
-            return acoustics->enable(optStr("hall"), optStr("mix"), optStr("mode"));
+            return announce("enable", acoustics->enable(optStr("hall"), optStr("mix"), optStr("mode")));
         if (cmd == "acoustics.disable")
-            return acoustics->disable();
+            return announce("disable", acoustics->disable());
         if (cmd == "acoustics.hall.set")
-            return acoustics->hallSet(pr::requireString(p, "hall"), optStr("mix"), optStr("mode"), optStr("micsFile"));
+            return announce("hall.set", acoustics->hallSet(pr::requireString(p, "hall"), optStr("mix"), optStr("mode"), optStr("micsFile")));
         if (cmd == "acoustics.mic.list")
             return acoustics->micList();
         if (cmd == "acoustics.mic.set")
@@ -83,16 +105,16 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
             };
             const auto x = num("x", -10000, 10000, true), y = num("y", -10000, 10000, true), z = num("z", -10000, 10000, true);
             const auto az = num("az", -100000, 100000, false), el = num("el", -90, 90, false);
-            return acoustics->micSet(name, *x, *y, *z, az, el);
+            return announce("mic.set", acoustics->micSet(name, *x, *y, *z, az, el));
         }
         if (cmd == "acoustics.mic.reset")
-            return acoustics->micReset();
+            return announce("mic.reset", acoustics->micReset());
         if (cmd == "acoustics.positions.list")
             return acoustics->positionsList();
         if (cmd == "acoustics.scene.save")
             return acoustics->sceneSave(pr::requireString(p, "name"));
         if (cmd == "acoustics.scene.load")
-            return acoustics->sceneLoad(pr::requireString(p, "name"));
+            return announce("scene.load", acoustics->sceneLoad(pr::requireString(p, "name")));
         if (cmd == "acoustics.scene.list")
             return acoustics->sceneList();
         if (cmd == "acoustics.source.set")
@@ -102,17 +124,17 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
             const auto parsed = AcousticsPlacement::fromVar(p, why);
             if (!parsed)
                 pr::fail(pr::err::invalidField, why);
-            return acoustics->sourceSet(token, *parsed);
+            return announce("source.set", acoustics->sourceSet(token, *parsed));
         }
         if (cmd == "acoustics.source.remove")
-            return acoustics->sourceRemove(pr::requireToken(p));
+            return announce("source.remove", acoustics->sourceRemove(pr::requireToken(p)));
         if (cmd == "acoustics.balance.set")
         {
             const float d = db("direct_db"), e = db("early_db"), l = db("late_db");
             std::optional<float> wet;
             if (pr::has(p, "wet_db"))
                 wet = db("wet_db");
-            return acoustics->balanceSet(d, e, l, wet);
+            return announce("balance.set", acoustics->balanceSet(d, e, l, wet));
         }
         pr::fail(pr::err::unknownCommand, "unknown command '" + cmd + "'");
     }
@@ -144,7 +166,8 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
             else if (item == var("windows")) mask |= topic::windows;
             else if (item == var("params")) mask |= topic::params;
             else if (item == var("meter")) mask |= topic::meter;
-            else pr::fail(pr::err::invalidField, "unknown topic (known: \"played\", \"instruments\", \"template\", \"windows\", \"params\", \"meter\")");
+            else if (item == var("acoustics")) mask |= topic::acoustics;
+            else pr::fail(pr::err::invalidField, "unknown topic (known: \"played\", \"instruments\", \"template\", \"windows\", \"params\", \"meter\", \"acoustics\")");
         }
         unsigned result = 0;
         if (cmd == "engine.subscribe")

@@ -410,7 +410,7 @@ plugin's own rendering of the converted value.
 → {"id":1,"ok":true,"topics":["played","instruments"]}
 ```
 
-Topics: `played`, `instruments`, `template`, `windows`, `params`, `meter`. Replies carry the connection's resulting topic list (`engine.unsubscribe` takes the
+Topics: `played`, `instruments`, `template`, `windows`, `params`, `meter`, `acoustics`. Replies carry the connection's resulting topic list (`engine.unsubscribe` takes the
 same `topics` array and removes them). Subscriptions belong to the socket connection; closing it ends them.
 An unknown topic is `invalid_field`.
 
@@ -426,6 +426,19 @@ After subscribing, the connection also receives **unsolicited event lines**: obj
 - `{"event":"instruments","tokens":[{"token":"SM_Vc_Solo","name":"Delta Test Sine","format":"internal"}]}`
   Sent once right after the subscribe reply and whenever an instrument is loaded, unloaded or restored (the list is
   always the full current set).
+- `{"event":"acoustics","version":12,"change":"source.set","status":{...},"master":{...}}`
+  Topic `acoustics`. Sent after every successful `acoustics.enable`, `disable`, `hall.set` (including the remapping it does),
+  `source.set`, `source.remove`, `balance.set`, `mic.set`, `mic.reset`, `scene.load` and after `master.gain.set` /
+  `master.limiter.set`, whoever sent the command (chat, ctl, a GUI). `change` names the command (`"hall.set"`, `"master.gain.set"`, ...).
+  The event carries the **full state**, not a delta: `status` is the whole `acoustics.status` body taken right after the change
+  (without `remapped`, which stays in the command's own reply) and `master`
+  is the master summary of `engine.status`. A client applies it as "replace what I know". `version` is the same counter as
+  `acoustics.status.version`: it increases by 1 per announced change within one engine run (it restarts at 0 when the engine starts),
+  events reach one connection in version order, and `status.version` of the event equals `version`. A client that sees a gap
+  (or, on a bounded buffer overflow, a `dropped` line) calls `acoustics.status` and continues from its `version`. A command that
+  changes nothing still counts (e.g. `balance.set` with the same values). Not announced: changes that are not acoustics / master
+  commands (instrument load / unload re-attaching a source, `template.load`, a library hand-over finishing); use the `instruments` and
+  `template` topics and re-read `acoustics.status` for those.
 - `{"event":"dropped","count":N}`: `N` `played` lines were lost for this connection (the audio-to-hub FIFO of 16384
   records overflowed, or this client's bounded outgoing buffer, 1 MiB, was full because it reads too slowly). Sent when
   the connection can take it, before later events. A slow client never delays the audio thread, the engine or other clients.
@@ -502,10 +515,12 @@ thread / the engine's control side, never on the audio thread; building a hall o
 Engine start options: `--acoustics-dir <dir>` (the delta-acoustics checkout; presets are read from `<dir>/presets`; default = the
 directory the engine was built with) and `--acoustics-presets <dir>` (presets elsewhere).
 
-- `acoustics.status` -> `{available, enabled, version, hall, mix, mode, presetsDir, balance:{direct_db,early_db,late_db,wet_db},
+- `acoustics.status` -> `{available, enabled, version, libVersion, hall, mix, mode, presetsDir, balance:{direct_db,early_db,late_db,wet_db},
   micsFile, mics:{<name>:{x,y,z,az,el}} (the mic overrides), positions:[stage position names of the current hall],
   sources:[{token, placement, loaded, attached, id?, pendingMove?}], cpuLoad, lastError|null}`. `cpuLoad` is the share of the buffer time spent in the library (smoothed, 0 when disabled).
-  `attached` = the source is live in the library; `loaded` = the token's instrument is loaded.
+  `attached` = the source is live in the library; `loaded` = the token's instrument is loaded. `version` is the change counter of the
+  `acoustics` event (0 until the first announced change after the engine starts); `libVersion` is the library's version string
+  (this was `version` before the counter was added: renamed).
 - `acoustics.enable {hall?, mix?, mode?}`: creates the hall and starts routing. Defaults: hall `abbey_road_studio1`, mix = the
   mic file's `decca`, mode `compose` (`"compose"` FDN 16 / order 1, for playing live; `"mix"`; `"render"`, heavy). Values given
   here (or stored earlier) are kept. Already enabled: with parameters it behaves like `acoustics.hall.set`, without it is a no-op.
@@ -546,7 +561,7 @@ directory the engine was built with) and `--acoustics-presets <dir>` (presets el
   the remapping above) and applies mic overrides, balance and placements; placements the scene does not contain are dropped
   (the instrument plays dry; the scene is a snapshot). Reply: the status body plus `scene`, `remapped`, `removed:[tokens]`,
   `problems:[strings]` (a part that could not be applied; the rest is). Unknown / damaged scene: `acoustics_error`.
-- `acoustics.source.set {token, position | x, y, z, az?}`: places the token's instrument in the hall. `position` is a stage
+- `acoustics.source.set {token, position | x, y, z, az?, el?}`: places the token's instrument in the hall. `position` is a stage
   position name of the current hall (`positions` in the status, e.g. `"cellos"`, which also sets direction and directivity);
   otherwise `x`,`y`,`z` in metres (hall coordinates: x towards the stage end, z up) and `az` degrees (0 = +x, default 0). Exactly one
   form (else `invalid_field`; an unknown position is `invalid_field` too and nothing is stored). The placement is stored per token
@@ -554,7 +569,12 @@ directory the engine was built with) and `--acoustics-presets <dir>` (presets el
   Moving an attached source hands the new scene over with a 50 ms cross-fade; if the library reports the previous hand-off still
   pending (also right after a source was added, or while no audio runs) the reply is still `ok` with `pendingMove:true` and the
   engine retries every 20 ms (newest target wins, up to 10 s; a failure ends up in `lastError`). Reply:
-  `{token, placement, attached, pendingMove, enabled}`.
+  `{token, placement, attached, pendingMove, enabled, elApplied}`.
+  Optional `el` (elevation, degrees, -90..90, default 0) for the `x,y,z` form only (`invalid_field` together with `position`, or out
+  of range): stored, persisted (state file, scenes, templates), returned in `placement` and the status. **The library
+  (dacoust_live) has no source elevation yet** (`dacoust_live_add_source` / `move_source` take x, y, z and an azimuth; free sources
+  have elevation 0), so a non-zero `el` is NOT yet rendered: `elApplied` is `false` then (`true` for `el` 0 and for named positions,
+  whose elevation comes from the hall file). The engine will pass it on as soon as the library supports it.
 - `acoustics.source.remove {token}`: the instrument becomes dry again, the placement is forgotten. Reply `{token, removed}`.
 - `acoustics.balance.set {direct_db, early_db, late_db, wet_db?}`: gains in dB (-200..60; <= -120 = off) on the direct, early and
   late buses and, optionally, on the whole acoustics output; ramped linearly per block (no zipper noise). Reply: status body.
@@ -563,7 +583,7 @@ A source follows its token: unloading the instrument detaches the source, loadin
 sample rate (device switch) rebuilds the library object.
 
 Persistence: every change is written to `<stateDir>/acoustics.json` (`{"format":"delta-acoustics-state","version":1,"enabled","hall",
-"mix","mode","micsFile","mics":{"<name>":{"x","y","z","az","el"}},"balance":{...},"sources":{"<token>":{"position"}|{"x","y","z","az"}}}`), and `delta-engine` reads it at startup, so a
+"mix","mode","micsFile","mics":{"<name>":{"x","y","z","az","el"}},"balance":{...},"sources":{"<token>":{"position"}|{"x","y","z","az","el"}}}`), and `delta-engine` reads it at startup, so a
 restart restores the hall, the placements, the balance and (if it was enabled) the running state. A damaged file is reported on
 stderr and in `lastError`; defaults are used. **Templates** carry the same block: `template.save` writes `"acoustics":{...}` (only
 the saved tokens' placements; omitted when acoustics is disabled and no source is placed) and `template.load` applies it after the
@@ -571,7 +591,7 @@ instruments are loaded, before the job is `done` (`template.status.acoustics`: `
 validate makes the template invalid, `template_error`).
 
 CLI: `delta-engine-ctl acoustics status | enable [hall] [mix=M] [mode=X] | disable | hall <hall> [mix=M] [mode=X] | source <token>
-<position> | source <token> <x> <y> <z> [az] | remove <token> | balance <direct_db> <early_db> <late_db> [wet_db]
+<position> | source <token> <x> <y> <z> [az] [el] | remove <token> | balance <direct_db> <early_db> <late_db> [wet_db]
 | mic list | mic set <name> <x> <y> <z> [az] [el] | mic reset | positions | scene save <name> | scene load <name> | scene list`
 (`hall` also takes `mics=/absolute/mics.json`).
 

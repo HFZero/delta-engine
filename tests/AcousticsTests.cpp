@@ -45,6 +45,45 @@ double maxDiff(const std::vector<float>& a, const std::vector<float>& b)
 } // namespace
 #endif
 
+namespace
+{
+struct EventCollector final : delta::EventSink
+{
+    std::mutex m;
+    std::vector<juce::var> events;
+    bool offerEvent(const std::string& line) override
+    {
+        std::lock_guard<std::mutex> l(m);
+        events.push_back(juce::JSON::parse(juce::String(line)));
+        return true;
+    }
+    void pump() override {}
+    bool alive() const override { return true; }
+    std::vector<juce::var> snapshot() { std::lock_guard<std::mutex> l(m); return events; }
+};
+} // namespace
+
+TEST_CASE("acoustics topic: master changes are announced with an increasing version, status carries it", "[acoustics][events][master]")
+{
+    Rig rig;
+    auto sink = std::make_shared<EventCollector>();
+    auto sub = juce::JSON::parse(rig.dispatcher.handleLine(R"({"id":1,"cmd":"engine.subscribe","topics":["acoustics"]})", sink).replyLine);
+    REQUIRE(isOk(sub));
+    CHECK(sub["topics"][0].toString() == "acoustics");
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"master.gain.set","db":-3})")));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"master.limiter.set","enabled":false})")));
+    CHECK(errCode(rig.send(R"({"id":1,"cmd":"master.gain.set","db":"loud"})")) == "invalid_field"); // failure: no event
+    const auto ev = sink->snapshot();
+    REQUIRE(ev.size() == 2);
+    CHECK(ev[0]["event"].toString() == "acoustics");
+    CHECK(ev[0]["change"].toString() == "master.gain.set");
+    CHECK(static_cast<int>(ev[0]["version"]) == 1);
+    CHECK(static_cast<int>(ev[1]["version"]) == 2);
+    CHECK(static_cast<int>(ev[1]["status"]["version"]) == 2);
+    CHECK(static_cast<double>(ev[1]["master"]["gainDb"]) == -3.0);
+    CHECK(static_cast<int>(rig.send(R"({"id":1,"cmd":"acoustics.status"})")["version"]) == 2);
+}
+
 #if !DELTA_WITH_ACOUSTICS
 
 TEST_CASE("acoustics commands report unavailable when the library is not built in", "[acoustics]")
@@ -810,5 +849,62 @@ TEST_CASE("acoustics: scenes save, list, load, overwrite with a backup", "[acous
     CHECK(errCode(rig.send(R"({"id":1,"cmd":"acoustics.scene.load","name":"broken"})")) == "acoustics_error");
 }
 
+
+TEST_CASE("acoustics: every change is announced on the acoustics topic with an increasing version", "[acoustics][events]")
+{
+    Rig rig;
+    REQUIRE(isOk(rig.load("T")));
+    auto sink = std::make_shared<EventCollector>();
+    rig.hub.subscribe(sink, delta::topic::acoustics);
+    const int v0 = static_cast<int>(rig.send(R"({"id":1,"cmd":"acoustics.status"})")["version"]);
+    CHECK(v0 == 0);
+
+    REQUIRE(isOk(rig.send(enableCmd)));
+    REQUIRE(isOk(rig.send(cellos)));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.balance.set","direct_db":-3,"early_db":0,"late_db":0})")));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.hall.set","hall":"abbey_road_studio1","mode":"mix"})")));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.source.remove","token":"T"})")));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"master.gain.set","db":-6})")));
+    CHECK(errCode(rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"T","position":"no_such_position"})")) == "invalid_field"); // failure: silent
+
+    const auto ev = sink->snapshot();
+    REQUIRE(ev.size() == 6);
+    const char* names[] = { "enable", "source.set", "balance.set", "hall.set", "source.remove", "master.gain.set" };
+    int last = v0;
+    for (size_t i = 0; i < ev.size(); ++i)
+    {
+        CHECK(ev[i]["event"].toString() == "acoustics");
+        CHECK(ev[i]["change"].toString() == names[i]);
+        const int v = static_cast<int>(ev[i]["version"]);
+        CHECK(v == last + 1);
+        CHECK(static_cast<int>(ev[i]["status"]["version"]) == v);
+        last = v;
+    }
+    CHECK(ev[0]["status"]["enabled"]);
+    CHECK(static_cast<double>(ev[2]["status"]["balance"]["direct_db"]) == -3.0);
+    CHECK(static_cast<double>(ev[5]["master"]["gainDb"]) == -6.0);
+    CHECK(static_cast<int>(rig.send(R"({"id":1,"cmd":"acoustics.status"})")["version"]) == last);
+}
+
+TEST_CASE("acoustics: source elevation round trip (stored, returned, persisted; not yet rendered)", "[acoustics][elevation]")
+{
+    Rig rig;
+    REQUIRE(isOk(rig.load("T")));
+    REQUIRE(isOk(rig.send(enableCmd)));
+    auto r = rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"T","x":10,"y":8,"z":1.2,"az":45,"el":30})");
+    REQUIRE(isOk(r));
+    CHECK(static_cast<double>(r["placement"]["el"]) == 30.0);
+    CHECK_FALSE(static_cast<bool>(r["elApplied"])); // dacoust_live has no source elevation yet
+    CHECK(static_cast<double>(rig.send(R"({"id":1,"cmd":"acoustics.status"})")["sources"][0]["placement"]["el"]) == 30.0);
+    auto flat = rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"T","x":10,"y":8,"z":1.2})");
+    CHECK(static_cast<double>(flat["placement"]["el"]) == 0.0);
+    CHECK(static_cast<bool>(flat["elApplied"]));
+    CHECK(errCode(rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"T","x":1,"y":1,"z":1,"el":91})")) == "invalid_field");
+    CHECK(errCode(rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"T","x":1,"y":1,"z":1,"el":"up"})")) == "invalid_field");
+    CHECK(errCode(rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"T","position":"cellos","el":10})")) == "invalid_field");
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"T","x":3,"y":4,"z":1.25,"az":90,"el":-15})")));
+    const auto doc = juce::JSON::parse(rig.tmp.dir.getChildFile("state").getChildFile("acoustics.json").loadFileAsString());
+    CHECK(static_cast<double>(doc["sources"]["T"]["el"]) == -15.0);
+}
 
 #endif

@@ -38,7 +38,7 @@ var AcousticsPlacement::toVar() const
     if (named())
         return pr::makeObject({ { "position", position } });
     auto r4 = [](float v) { return std::round(static_cast<double>(v) * 1e4) / 1e4; }; // no float noise in replies / files
-    return pr::makeObject({ { "x", r4(x) }, { "y", r4(y) }, { "z", r4(z) }, { "az", r4(az) } });
+    return pr::makeObject({ { "x", r4(x) }, { "y", r4(y) }, { "z", r4(z) }, { "az", r4(az) }, { "el", r4(el) } });
 }
 
 std::optional<AcousticsPlacement> AcousticsPlacement::fromVar(const var& v, String& error)
@@ -53,11 +53,16 @@ std::optional<AcousticsPlacement> AcousticsPlacement::fromVar(const var& v, Stri
     const bool hasXyz = v.hasProperty("x") || v.hasProperty("y") || v.hasProperty("z");
     if (hasPos == hasXyz)
     {
-        error = "give either 'position' (a stage position name) or 'x','y','z' (and 'az')";
+        error = "give either 'position' (a stage position name) or 'x','y','z' (and 'az', 'el')";
         return std::nullopt;
     }
     if (hasPos)
     {
+        if (v.hasProperty("el"))
+        {
+            error = "'el' (elevation) goes with 'x','y','z', not with a stage position";
+            return std::nullopt;
+        }
         if (!v["position"].isString())
         {
             error = "'position' must be a string";
@@ -77,9 +82,15 @@ std::optional<AcousticsPlacement> AcousticsPlacement::fromVar(const var& v, Stri
         error = "'az' must be a number (degrees)";
         return std::nullopt;
     }
+    if (v.hasProperty("el") && (!(v["el"].isDouble() || v["el"].isInt() || v["el"].isInt64()) || !finiteIn(v["el"], -90.0, 90.0)))
+    {
+        error = "'el' must be a number (elevation in degrees, -90..90)";
+        return std::nullopt;
+    }
     p.x = static_cast<float>(static_cast<double>(v["x"]));
     p.y = static_cast<float>(static_cast<double>(v["y"]));
     p.z = static_cast<float>(static_cast<double>(v["z"]));
+    p.el = v.hasProperty("el") ? static_cast<float>(static_cast<double>(v["el"])) : 0.0f;
     p.az = v.hasProperty("az") ? static_cast<float>(static_cast<double>(v["az"])) : 0.0f;
     return p;
 }
@@ -636,7 +647,8 @@ var AcousticsService::status() const
     for (auto& n : positions)
         pos.add(n);
     return pr::makeObject({
-        { "available", compiledIn }, { "enabled", isEnabled }, { "version", libVersion },
+        { "available", compiledIn }, { "enabled", isEnabled }, { "version", static_cast<juce::int64>(revision.load()) },
+        { "libVersion", libVersion },
         { "hall", cfg.hall }, { "mix", cfg.mix }, { "mode", cfg.mode }, { "micsFile", cfg.micsFile }, { "mics", micsVar(cfg.mics) },
         { "presetsDir", presetsDir.getFullPathName() },
         { "balance", pr::makeObject({ { "direct_db", static_cast<double>(cfg.directDb) }, { "early_db", static_cast<double>(cfg.earlyDb) },
@@ -1489,7 +1501,8 @@ var AcousticsService::sourceSet(const String& token, const AcousticsPlacement& p
         persist();
     }
     return pr::makeObject({ { "token", token }, { "placement", p.toVar() }, { "attached", isAttached },
-                            { "pendingMove", pendingMove }, { "enabled", isEnabledNow() } });
+                            { "pendingMove", pendingMove }, { "enabled", isEnabledNow() },
+                            { "elApplied", p.named() || p.el == 0.0f || kSourceElevationApplied } });
 }
 
 var AcousticsService::sourceRemove(const String& token)

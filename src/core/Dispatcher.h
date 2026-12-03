@@ -29,6 +29,8 @@ public:
 private:
     juce::var dispatch(const protocol::Request& request, bool& shutdown, const std::shared_ptr<EventSink>& connection,
                        std::function<void()>& afterReply);
+    juce::var announce(const char* change, juce::var result);
+    std::mutex eventMutex;
     Controller& controller;
     EventHub* hub;
     TemplateService* templates;

@@ -6,7 +6,7 @@
 //   delta-engine-ctl [--socket PATH] init <token> set [ch=N] [delay=MS] cc:29=0 bend:8192 param:<id>=0.5 ... | get | clear | apply [delay=MS]
 //   delta-engine-ctl [--socket PATH] acoustics status | enable [hall] [mix=M] [mode=compose|mix|render] | disable
 //                    | hall <hall> [mix=M] [mode=X] [mics=/abs/mics.json] | mic list | mic set <name> <x> <y> <z> [az] [el] | mic reset
-//                    | positions | scene save|load <name> | scene list | source <token> <position> | source <token> <x> <y> <z> [az]
+//                    | positions | scene save|load <name> | scene list | source <token> <position> | source <token> <x> <y> <z> [az] [el]
 //                    | remove <token> | balance <direct_db> <early_db> <late_db> [wet_db]
 //   delta-engine-ctl [--socket PATH] master gain <db|-inf> | meter [--reset] | limiter on|off [ceilingDb]
 //   delta-engine-ctl [--socket PATH] watch    (subscribe to "played" + "instruments", print lines until Ctrl-C)
@@ -313,15 +313,17 @@ static std::string buildAcousticsCommand(char** args, int count, std::string& er
         cmd->setProperty("token", juce::String(args[1]));
         cmd->setProperty("position", juce::String(args[2]));
     }
-    else if (verb == "source" && (count == 5 || count == 6) && isNum(2) && isNum(3) && isNum(4) && (count == 5 || isNum(5)))
+    else if (verb == "source" && (count >= 5 && count <= 7) && isNum(2) && isNum(3) && isNum(4) && (count < 6 || isNum(5)) && (count < 7 || isNum(6)))
     {
         cmd->setProperty("cmd", "acoustics.source.set");
         cmd->setProperty("token", juce::String(args[1]));
         cmd->setProperty("x", num(2));
         cmd->setProperty("y", num(3));
         cmd->setProperty("z", num(4));
-        if (count == 6)
+        if (count >= 6)
             cmd->setProperty("az", num(5));
+        if (count == 7)
+            cmd->setProperty("el", num(6));
     }
     else if (verb == "remove" && count == 2)
     {
@@ -341,7 +343,7 @@ static std::string buildAcousticsCommand(char** args, int count, std::string& er
     {
         error = "usage: delta-engine-ctl acoustics status | enable [hall] [mix=M] [mode=X] | disable | hall <hall> [mix=M] [mode=X] [mics=/abs/mics.json] "
                 "| mic list | mic set <name> <x> <y> <z> [az] [el] | mic reset | positions | scene save|load <name> | scene list "
-                "| source <token> <position> | source <token> <x> <y> <z> [az] | remove <token> | balance <direct_db> <early_db> <late_db> [wet_db]";
+                "| source <token> <position> | source <token> <x> <y> <z> [az] [el] | remove <token> | balance <direct_db> <early_db> <late_db> [wet_db]";
         return {};
     }
     return juce::JSON::toString(holder, true).toStdString();
@@ -395,7 +397,7 @@ static void printAcousticsStatus(const juce::var& r)
     const auto b = r["balance"];
     std::printf("acoustics: %s, hall %s, mix %s, mode %s, %s\n", static_cast<bool>(r["enabled"]) ? "ENABLED" : "disabled",
                 r["hall"].toString().toRawUTF8(), r["mix"].toString().isEmpty() ? "(default)" : r["mix"].toString().toRawUTF8(),
-                r["mode"].toString().toRawUTF8(), r["version"].toString().toRawUTF8());
+                r["mode"].toString().toRawUTF8(), r["libVersion"].toString().toRawUTF8());
     std::printf("balance: direct %.1f dB, early %.1f dB, late %.1f dB, wet %.1f dB; CPU %.1f%%\n", static_cast<double>(b["direct_db"]),
                 static_cast<double>(b["early_db"]), static_cast<double>(b["late_db"]), static_cast<double>(b["wet_db"]),
                 100.0 * static_cast<double>(r["cpuLoad"]));

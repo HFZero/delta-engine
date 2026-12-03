@@ -36,7 +36,7 @@ public:
 
 namespace topic
 {
-inline constexpr unsigned played = 1u, instruments = 2u, templates = 4u, windows = 8u, params = 16u, meter = 32u;
+inline constexpr unsigned played = 1u, instruments = 2u, templates = 4u, windows = 8u, params = 16u, meter = 32u, acoustics = 64u;
 }
 
 class EventHub

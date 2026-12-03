@@ -110,13 +110,13 @@
         { "properties": { "cmd": { "const": "acoustics.source.set" }, "token": { "$ref": "#/$defs/token" } }, "required": ["token"],
           "oneOf": [
             { "properties": { "position": { "type": "string", "minLength": 1 } }, "required": ["position"], "not": { "anyOf": [{ "required": ["x"] }, { "required": ["y"] }, { "required": ["z"] }] } },
-            { "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" }, "az": { "type": "number" } }, "required": ["x", "y", "z"], "not": { "required": ["position"] } }
+            { "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" }, "az": { "type": "number" }, "el": { "type": "number", "minimum": -90, "maximum": 90 } }, "required": ["x", "y", "z"], "not": { "required": ["position"] } }
           ] },
         { "properties": { "cmd": { "const": "acoustics.source.remove" }, "token": { "$ref": "#/$defs/token" } }, "required": ["token"] },
         { "properties": { "cmd": { "const": "acoustics.balance.set" }, "direct_db": { "type": "number", "minimum": -200, "maximum": 60 }, "early_db": { "type": "number", "minimum": -200, "maximum": 60 }, "late_db": { "type": "number", "minimum": -200, "maximum": 60 }, "wet_db": { "type": "number", "minimum": -200, "maximum": 60 } }, "required": ["direct_db", "early_db", "late_db"] },
         { "properties": { "cmd": { "const": "engine.shutdown" } } },
         { "properties": { "cmd": { "const": "instrument.list" } } },
-        { "properties": { "cmd": { "enum": ["engine.subscribe", "engine.unsubscribe"] }, "topics": { "type": "array", "items": { "enum": ["played", "instruments", "template", "windows", "params", "meter"] } } }, "required": ["topics"] },
+        { "properties": { "cmd": { "enum": ["engine.subscribe", "engine.unsubscribe"] }, "topics": { "type": "array", "items": { "enum": ["played", "instruments", "template", "windows", "params", "meter", "acoustics"] } } }, "required": ["topics"] },
         { "properties": { "cmd": { "const": "plugins.scan" }, "formats": { "type": "array", "items": { "enum": ["VST3", "AudioUnit", "AU"] } }, "paths": { "type": "array", "items": { "type": "string" } }, "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 3600000 }, "rescanBlocked": { "type": "boolean" }, "pauseMs": { "type": "integer", "minimum": 0, "maximum": 60000 }, "scanPriority": { "enum": ["background", "normal"] }, "timeoutOverrides": { "$ref": "#/$defs/timeoutOverrides" }, "wait": { "type": "boolean" }, "waitTimeoutMs": { "type": "integer", "minimum": 100, "maximum": 86400000 } } },
         { "properties": { "cmd": { "const": "plugins.scan.status" }, "scanId": { "type": "string" } }, "required": ["scanId"] },
         { "properties": { "cmd": { "const": "plugins.describe" }, "format": { "enum": ["VST3", "AudioUnit", "AU", "internal"] }, "fileOrIdentifier": { "type": "string", "minLength": 1 }, "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 3600000 }, "timeoutOverrides": { "$ref": "#/$defs/timeoutOverrides" }, "rescanBlocked": { "type": "boolean" } }, "required": ["format", "fileOrIdentifier"] },
@@ -225,6 +225,12 @@
                           "peakDb": { "type": "array", "items": { "type": "number" } }, "rmsDb": { "type": "array", "items": { "type": "number" } },
                           "clipCount": { "type": "integer", "minimum": 0 }, "limiterGrMaxDb": { "type": "number", "minimum": 0 } },
           "required": ["event", "channels", "peakDb", "rmsDb", "clipCount", "limiterGrMaxDb"]
+        },
+        {
+          "properties": { "event": { "const": "acoustics" }, "version": { "type": "integer", "minimum": 1 }, "change": { "type": "string" },
+                          "status": { "type": "object", "description": "the full acoustics.status body (its version equals this event's)" },
+                          "master": { "type": "object", "description": "the master summary (as in engine.status), when the engine has a master bus" } },
+          "required": ["event", "version", "change", "status"]
         },
         {
           "properties": { "event": { "const": "dropped" }, "count": { "type": "integer", "minimum": 1 } },
