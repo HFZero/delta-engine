@@ -36,7 +36,7 @@ struct AcousticsPlacement
 {
     juce::String position; // non-empty = named stage position (x..az ignored)
     float x = 0.0f, y = 0.0f, z = 0.0f, az = 0.0f;
-    float el = 0.0f; // elevation in degrees (-90..90), coordinate placements only; stored and reported, see kSourceElevationApplied
+    float el = 0.0f; // elevation in degrees (-90..90), coordinate placements only; rendered via dacoust_live >= 1.2.0
     bool named() const { return position.isNotEmpty(); }
     juce::var toVar() const;
     static std::optional<AcousticsPlacement> fromVar(const juce::var& v, juce::String& error);
@@ -67,9 +67,9 @@ class AcousticsService
 public:
     static constexpr const char* defaultHall = "abbey_road_studio1";
     static constexpr const char* defaultMode = "compose";
-    /** True when the library places sources with an elevation. dacoust_live_add_source / move_source take only x, y, z and an
-        azimuth (elevation is 0 for free sources), so `el` is stored and returned but not yet rendered. */
-    static constexpr bool kSourceElevationApplied = false;
+    /** True when the library places sources with an elevation. Requires dacoust_live >= 1.2.0 (dacoust_live_add_source_ex /
+        move_source_ex), which the engine now needs; `el` is passed to the library for coordinate placements. */
+    static constexpr bool kSourceElevationApplied = true;
 
     AcousticsService(Engine& engine, Controller& controller, StateStore& store);
     ~AcousticsService();

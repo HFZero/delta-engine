@@ -886,7 +886,7 @@ TEST_CASE("acoustics: every change is announced on the acoustics topic with an i
     CHECK(static_cast<int>(rig.send(R"({"id":1,"cmd":"acoustics.status"})")["version"]) == last);
 }
 
-TEST_CASE("acoustics: source elevation round trip (stored, returned, persisted; not yet rendered)", "[acoustics][elevation]")
+TEST_CASE("acoustics: source elevation round trip (stored, returned, persisted, rendered)", "[acoustics][elevation]")
 {
     Rig rig;
     REQUIRE(isOk(rig.load("T")));
@@ -894,7 +894,7 @@ TEST_CASE("acoustics: source elevation round trip (stored, returned, persisted; 
     auto r = rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"T","x":10,"y":8,"z":1.2,"az":45,"el":30})");
     REQUIRE(isOk(r));
     CHECK(static_cast<double>(r["placement"]["el"]) == 30.0);
-    CHECK_FALSE(static_cast<bool>(r["elApplied"])); // dacoust_live has no source elevation yet
+    CHECK(static_cast<bool>(r["elApplied"])); // dacoust_live >= 1.2.0 renders source elevation
     CHECK(static_cast<double>(rig.send(R"({"id":1,"cmd":"acoustics.status"})")["sources"][0]["placement"]["el"]) == 30.0);
     auto flat = rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"T","x":10,"y":8,"z":1.2})");
     CHECK(static_cast<double>(flat["placement"]["el"]) == 0.0);

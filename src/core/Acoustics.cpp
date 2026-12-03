@@ -810,7 +810,7 @@ void AcousticsService::rebuildLocked()
 bool AcousticsService::attachLocked(const String& token, const AcousticsPlacement& p, int slot, String& error)
 {
 #if DELTA_WITH_ACOUSTICS
-    const int id = dacoust_live_add_source(live->l, p.named() ? p.position.toRawUTF8() : nullptr, p.x, p.y, p.z, p.az, nullptr);
+    const int id = dacoust_live_add_source_ex(live->l, p.named() ? p.position.toRawUTF8() : nullptr, p.x, p.y, p.z, p.az, p.el, nullptr);
     if (id < 0)
     {
         error = libMessage(dacoust_live_last_error(live->l));
@@ -905,7 +905,7 @@ void AcousticsService::reconcileLocked()
     {
         if (!a.pending)
             continue;
-        if (dacoust_live_move_source(live->l, a.id, a.pending->x, a.pending->y, a.pending->z, a.pending->az) == 0)
+        if (dacoust_live_move_source_ex(live->l, a.id, a.pending->x, a.pending->y, a.pending->z, a.pending->az, a.pending->el) == 0)
         {
             a.placed = *a.pending;
             a.pending.reset();
@@ -1456,7 +1456,7 @@ var AcousticsService::sourceSet(const String& token, const AcousticsPlacement& p
             {
                 // A named position (or leaving one) is a new source: the old one is removed once the new one is routed.
                 const int oldId = it->second.id;
-                const int id = dacoust_live_add_source(live->l, p.named() ? p.position.toRawUTF8() : nullptr, p.x, p.y, p.z, p.az, nullptr);
+                const int id = dacoust_live_add_source_ex(live->l, p.named() ? p.position.toRawUTF8() : nullptr, p.x, p.y, p.z, p.az, p.el, nullptr);
                 if (id < 0)
                     pr::fail(pr::err::invalidField, "cannot place '" + token + "': " + libMessage(dacoust_live_last_error(live->l)));
                 it->second.id = id;
@@ -1469,7 +1469,7 @@ var AcousticsService::sourceSet(const String& token, const AcousticsPlacement& p
             else
             {
                 auto& a = it->second;
-                if (dacoust_live_move_source(live->l, a.id, p.x, p.y, p.z, p.az) == 0)
+                if (dacoust_live_move_source_ex(live->l, a.id, p.x, p.y, p.z, p.az, p.el) == 0)
                 {
                     a.placed = p;
                     a.pending.reset();

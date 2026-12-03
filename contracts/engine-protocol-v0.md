@@ -633,10 +633,10 @@ directory the engine was built with) and `--acoustics-presets <dir>` (presets el
   engine retries every 20 ms (newest target wins, up to 10 s; a failure ends up in `lastError`). Reply:
   `{token, placement, attached, pendingMove, enabled, elApplied}`.
   Optional `el` (elevation, degrees, -90..90, default 0) for the `x,y,z` form only (`invalid_field` together with `position`, or out
-  of range): stored, persisted (state file, scenes, templates), returned in `placement` and the status. **The library
-  (dacoust_live) has no source elevation yet** (`dacoust_live_add_source` / `move_source` take x, y, z and an azimuth; free sources
-  have elevation 0), so a non-zero `el` is NOT yet rendered: `elApplied` is `false` then (`true` for `el` 0 and for named positions,
-  whose elevation comes from the hall file). The engine will pass it on as soon as the library supports it.
+  of range): stored, persisted (state file, scenes, templates), returned in `placement` and the status. **The elevation is rendered**:
+  the engine passes it to the library (`dacoust_live_add_source_ex` / `dacoust_live_move_source_ex`, dacoust_live >= 1.2.0, which the
+  engine now requires) and the reply carries `elApplied: true` (also for `el` 0 and for named positions, whose elevation comes from
+  the hall file).
 - `acoustics.source.remove {token}`: the instrument becomes dry again, the placement is forgotten. Reply `{token, removed}`.
 - `acoustics.balance.set {direct_db, early_db, late_db, wet_db?}`: gains in dB (-200..60; <= -120 = off) on the direct, early and
   late buses and, optionally, on the whole acoustics output; ramped linearly per block (no zipper noise). Reply: status body.
