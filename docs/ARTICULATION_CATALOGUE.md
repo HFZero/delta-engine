@@ -232,3 +232,18 @@ Overlap rule: SM already does sustained legato, vibrato, runs, pizzicato, harmon
 2. Approve the chamber/symphonic sort in 9.3.
 3. Tell what SM `Ch_SecA/B/C` are and what `EO2_`/`HFI_` products are.
 4. Decide whether texture libraries (Liikkuva, Frozen, IRCAM strings) are layers of every string performer or of a separate "textures" performer.
+
+### 9.8 Addendum (Owner, 2026-12-03): "SA Symphonix extras" and Symphonic Motions
+
+BBC strings are dropped (the Owner no longer uses them); the BBC row in 9.2 is an inventory note only.
+
+**Inventory from the template** (`SA_` and `SMOT_` prefixes; products **not identified**, the manufacturer names were not read, **UNVERIFIED**):
+- **`SA_*` in folder TEXTURES/Swarms | SFA (13 parts).** Probably what the Owner calls "SA Symphonix extras" (to confirm). It is **not a string library**: harp swarm and harp glissando parts by scale or chord (`Hp_Gliss` D7th, maj, maj69, mel_min, WhT, Other), mandolin ensembles (`Mand_Ens`, `Mand_EnsChords`, `Mand_SmlEns`), marimba swarms (`Mar_Swarm`, `Mar_Swarm_SoftExt`), vibraphone swarm (`Vib_Swarm`). Folder naming matches the other `_SFA` texture folders (Frozen, Intimate).
+- **`SMOT_*` in folder TEXTURES/Symhonic Motions (2 parts):** `SMOT_AGoodStart`, `SMOT_Simple_SP`. The Owner calls it too complex an instrument.
+
+**How they map onto the model (section 9.1).**
+1. **Swarms/glissandi are a single-gesture instrument.** A note triggers a pre-built figure whose pitch content is chosen by the part, not by the technique token: `Hp_Gliss_maj` already encodes the scale. Profile mapping: token `glissando`/`swarm` plus a **parameter** (scale/chord name) that selects the part. The vocabulary needs *parameterised tokens* (token + argument), not only flat tokens. They are texture layers of the harp, mandolin, marimba and vibraphone performers, not of the strings.
+2. **Symphonic Motions is a pattern/motion instrument**: one key or phrase starts a moving figure over time (it plays its own rhythm and shape). That does **not** fit the per-note technique model, because the note does not say how it sounds, it starts a process. Proposal: a profile may declare itself **`generative`**; the composer then addresses it as a performer that is *triggered* with a few controls (trigger note, intensity via the expression lane, variant selector), and Delta does not try to translate its output into techniques. Its timing is the library's, so it follows the transport clock (tempo sync **UNVERIFIED**) and is excluded from per-note articulation routing and from the "same mechanics" promise. It is treated as a texture source routed to the section bus like any other layer.
+3. **The same class covers future AI-generated or procedural instruments:** a generative profile declares trigger, parameters, and whether it is tempo-synced. This is a requirement for the open model, so worth confirming as a profile type.
+
+**To verify:** identify the products behind `SA_` and `SMOT_`; what Symphonic Motions' two parts do (clock sync, what the controls are); whether `SA_` is the Owner's "Symphonix".
