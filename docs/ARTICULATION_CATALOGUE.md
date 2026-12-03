@@ -270,3 +270,21 @@ Consequences: (1) the `EO2_`/`HFI_` "VSL free strings" are Epic Orchestra and He
 ### 9.10 Decision (Owner, 2026-12-03): textures are both a layer and a standalone player
 
 Texture libraries (Liikkuva, Frozen Strings, IRCAM string extended parts, swarms) can be (a) an extra layer of any string performer, used for tokens the base cannot play, and (b) a **standalone texture performer** that plays on its own with no conventional base. A profile must therefore not assume it has a base layer. Still open: acceptance of the vocabulary + profile model of 9.1 (the Owner asked for it to be explained; awaiting his yes or no).
+
+### 9.11 Decision (Owner, 2026-12-03): the vocabulary is the existing taxonomy; gaps only
+
+The Owner accepted the vocabulary + library profile model of 9.1, including the *generative* profile type and parameterised techniques. **The vocabulary is not new: it is `master_registry_taxonomy.yaml` (v1.7.1).** Articulation and technique tokens already exist there, "all or nearly all". This section replaces "a small open set of tokens" in 9.1 point 1.
+
+Mapping of the model onto registry sets:
+- **Technique token** = `A_Set` (action: Leg, Spic, Stac, Pizz, Trem, Gliss, Tr, Runs, Eff...) combined with `T_Set` (colour: Sp, St, Cl, Ah, Nh, Sord, Mtd, Bb, Bf...). Example: sul pont tremolo = `Trem` + `Sp`.
+- **Parameter of a technique** = `K_Set` (scale, e.g. WhT, MelMin) and `H_Set` (chord, e.g. Maj69, Dom7). This already covers the harp glissando/swarm parts (`Gliss` + `WhT`), so parameterised tokens need no new mechanism.
+- **Bank/part selection** = `C_Set` (Cls, Ext, Trns, Shrt, Lng) and `O_Set` (KS, KSWh, ByStr), which is exactly how IRCAM is split (section 5).
+- **Section and routing** = `S_Set` (Solo, Ch, Ens, Div, A/B/C...), **player** = `P_Set` (p01...p16), **behaviour** = `B_Set` (legato, stacc, pizz, trem), **descriptor** = `Q_Set`.
+- **Profile key** = `V_Set` vendor + `L_Set` library + `I_Set` instrument + `S_Set` section.
+
+**Gaps found** (template names with no registry token; to add, do not invent locally; list from Liikkuva, Frozen, Intimate, Symphonic Motions names, grep-based, so approximate):
+- Technique/colour: `Flaut` (flautando), `Molto` (intensifier), `Ric` (ricochet; the string "Ric" matched other words, treat as missing), `Octv_Sweep` (octave sweep), `SirenFX` (could be `Eff` plus a descriptor), `NoRosin`, `Var` (varied, for tremolo), `HalfSec` (half section, an `S_Set` candidate), `Soundscape` (a `Q_Set` or `C_Set` candidate), `Spicc` vs registry `Spic` (spelling normalisation), `CLeg` vs registry `Cl`, `Brsh` (registry has it only as an element, `E_Set`).
+- Model needs not covered by the taxonomy: the **`generative` profile type** (Symphonic Motions and future procedural/AI instruments), the technique-to-keyswitch/part table, expression mapping, level offset, load cost. These belong to the profile, not to the taxonomy.
+- Registry vendors missing: Epic Orchestra's vendor, Hello Free Instruments' vendor (L_Set has them, V_Set does not).
+
+**Handoff.** Done this stage: ensemble-string inventory and chamber/symphonic sort (9.2-9.4), fit with the performer model (9.5), prefix decoding (9.9), textures as layer and standalone (9.10), taxonomy as vocabulary (9.11). Not done and **UNVERIFIED**: Spitfire (Frozen, Intimate, Swarms, Symphonic Motions) and Epic Orchestra / Hello Free Instruments technique lists and CC numbers (read from the Kontakt instruments on the Mac), SM section CC and keyswitch numbers, per-part RAM, the licences of Epic Orchestra and Hello Free Instruments. Next stage, new thread: write the profile file format (JSON beside the Registry token) with 3 worked profiles (SM chamber strings, Liikkuva as standalone texture, Symphonic Motions as generative) and a contract note for delta-midi listing the taxonomy gaps above.
