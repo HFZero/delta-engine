@@ -131,6 +131,7 @@ void Engine::prepare(double sampleRate, int maxBlockSize)
 {
     sr.store(sampleRate);
     maxBlock.store(std::max(16, maxBlockSize));
+    masterBus.prepare(sampleRate);
 }
 
 void Engine::publishAnchor(std::int64_t blockStart, std::int64_t hostNs) noexcept
@@ -437,6 +438,8 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
     }
     else if (acousticsCpu.load(std::memory_order_relaxed) != 0.0f)
         acousticsCpu.store(0.0f, std::memory_order_relaxed);
+
+    masterBus.process(out, numChannels, offset, n);
 
     pos.store(blockEnd, std::memory_order_release);
 }

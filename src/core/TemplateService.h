@@ -4,6 +4,7 @@
 // the audio thread are never blocked for the whole template).
 #pragma once
 #include "Acoustics.h"
+#include "Master.h"
 #include "Controller.h"
 #include "EventHub.h"
 #include <atomic>
@@ -24,6 +25,8 @@ public:
 
     /** Optional: templates then carry the "acoustics" block (hall, mix, mode, balance, source placements). */
     void setAcoustics(AcousticsService* a) { acoustics = a; }
+    /** Optional: templates then also carry the "master" block (gain, limiter). */
+    void setMaster(MasterService* m) { master = m; }
 
     juce::File directory() const { return store.directory().getChildFile("templates"); }
     juce::File fileFor(const juce::String& name) const { return directory().getChildFile(name + ".template.json"); }
@@ -73,12 +76,15 @@ private:
         std::vector<ItemResult> results;
         juce::var acoustics;           // the template's "acoustics" block (void = none)
         juce::String acousticsResult;  // "" = none, "applied", or "failed: ..."
+        juce::var master;              // the template's "master" block (void = none)
+        juce::String masterResult;     // "" = none, "applied", or "failed: ..."
         double startMs = 0.0, endMs = 0.0;
         std::int64_t rssBytes = 0;
     };
 
-    std::vector<Item> parse(const juce::String& name, juce::var* acousticsBlock = nullptr) const; // throws template_error
+    std::vector<Item> parse(const juce::String& name, juce::var* acousticsBlock = nullptr, juce::var* masterBlock = nullptr) const; // throws template_error
     void applyAcoustics(Job& job);
+    void applyMaster(Job& job);
     juce::var snapshotLocked(const Job& j, bool full) const;
     void publishLocked(const Job& j);
     void run(std::shared_ptr<Job> job);
@@ -88,6 +94,7 @@ private:
     StateStore& store;
     EventHub* hub;
     AcousticsService* acoustics = nullptr;
+    MasterService* master = nullptr;
 
     mutable std::mutex mutex;
     std::map<juce::String, std::shared_ptr<Job>> jobs;

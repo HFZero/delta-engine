@@ -7,6 +7,7 @@
 //   delta-engine-ctl [--socket PATH] acoustics status | enable [hall] [mix=M] [mode=compose|mix|render] | disable
 //                    | hall <hall> [mix=M] [mode=X] | source <token> <position> | source <token> <x> <y> <z> [az]
 //                    | remove <token> | balance <direct_db> <early_db> <late_db> [wet_db]
+//   delta-engine-ctl [--socket PATH] master gain <db|-inf> | meter [--reset] | limiter on|off [ceilingDb]
 //   delta-engine-ctl [--socket PATH] watch    (subscribe to "played" + "instruments", print lines until Ctrl-C)
 #include "common/SocketPath.h"
 #include <cerrno>
@@ -316,6 +317,43 @@ static std::string buildAcousticsCommand(char** args, int count, std::string& er
     return juce::JSON::toString(holder, true).toStdString();
 }
 
+// `master gain|meter|limiter ...`: builds the master.* request. Returns "" and sets `error` on a usage problem.
+static std::string buildMasterCommand(char** args, int count, std::string& error)
+{
+    auto* cmd = new juce::DynamicObject();
+    juce::var holder(cmd);
+    cmd->setProperty("id", "ma");
+    const std::string verb = count >= 1 ? args[0] : "";
+    auto isNum = [&](int k) { return juce::String(args[k]).containsOnly("+-.0123456789eE") && juce::String(args[k]).isNotEmpty(); };
+    if (verb == "gain" && count == 2 && (isNum(1) || juce::String(args[1]).equalsIgnoreCase("-inf")))
+    {
+        cmd->setProperty("cmd", "master.gain.set");
+        if (isNum(1))
+            cmd->setProperty("db", juce::String(args[1]).getDoubleValue());
+        else
+            cmd->setProperty("db", "-inf");
+    }
+    else if (verb == "meter" && (count == 1 || (count == 2 && std::string(args[1]) == "--reset")))
+    {
+        cmd->setProperty("cmd", "master.meter");
+        if (count == 2)
+            cmd->setProperty("reset", true);
+    }
+    else if (verb == "limiter" && (count == 2 || (count == 3 && isNum(2))) && (std::string(args[1]) == "on" || std::string(args[1]) == "off"))
+    {
+        cmd->setProperty("cmd", "master.limiter.set");
+        cmd->setProperty("enabled", std::string(args[1]) == "on");
+        if (count == 3)
+            cmd->setProperty("ceilingDb", juce::String(args[2]).getDoubleValue());
+    }
+    else
+    {
+        error = "usage: delta-engine-ctl master gain <db|-inf> | meter [--reset] | limiter on|off [ceilingDb]";
+        return {};
+    }
+    return juce::JSON::toString(holder, true).toStdString();
+}
+
 // Readable acoustics.status; the other acoustics verbs print the raw reply line.
 static void printAcousticsStatus(const juce::var& r)
 {
@@ -363,7 +401,7 @@ int main(int argc, char** argv)
     }
     if (i >= argc)
     {
-        std::cerr << "usage: delta-engine-ctl [--socket PATH] '<json>' | play <token> <note> <velocity> <durationMs> | params <token> [filter] | init <token> set|get|clear|apply ... | latency [--reset] | acoustics <verb> ... | watch\n";
+        std::cerr << "usage: delta-engine-ctl [--socket PATH] '<json>' | play <token> <note> <velocity> <durationMs> | params <token> [filter] | init <token> set|get|clear|apply ... | latency [--reset] | acoustics <verb> ... | master <verb> ... | watch\n";
         return 64;
     }
 
@@ -403,6 +441,26 @@ int main(int argc, char** argv)
         else
             std::cout << reply << "\n";
         return ok ? 0 : 1;
+    }
+
+    if (first == "master")
+    {
+        std::string error;
+        const auto cmd = buildMasterCommand(argv + i + 1, argc - i - 1, error);
+        if (!error.empty())
+        {
+            std::cerr << "delta-engine-ctl: " << error << "\n";
+            return 64;
+        }
+        if (!request(fd, cmd, reply))
+        {
+            std::cerr << "delta-engine-ctl: connection closed without a reply\n";
+            return 1;
+        }
+        ::close(fd);
+        std::cout << reply << "\n";
+        const auto parsed = juce::JSON::parse(juce::String(reply));
+        return parsed.isObject() && static_cast<bool>(parsed["ok"]) ? 0 : 1;
     }
 
     if (first == "latency")

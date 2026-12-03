@@ -2,6 +2,7 @@
 #include "PluginWindows.h"
 #include "common/SocketPath.h"
 #include "core/Acoustics.h"
+#include "core/Master.h"
 #include "core/Controller.h"
 #include "core/Dispatcher.h"
 #include "core/PluginScanService.h"
@@ -127,7 +128,11 @@ public:
                                  value("--acoustics-presets").isNotEmpty() ? cwd.getChildFile(value("--acoustics-presets")) : juce::File());
         }
         templates->setAcoustics(acoustics.get());
-        dispatcher = std::make_unique<delta::Dispatcher>(*controller, hub.get(), templates.get(), acoustics.get());
+        master = std::make_unique<delta::MasterService>(engine->master(), *store);
+        if (const auto msg = master->restore(); msg.isNotEmpty())
+            std::cerr << "delta-engine: warning: " << msg << std::endl;
+        templates->setMaster(master.get());
+        dispatcher = std::make_unique<delta::Dispatcher>(*controller, hub.get(), templates.get(), acoustics.get(), master.get());
 
         if (noAudio)
         {
@@ -208,6 +213,7 @@ public:
         clock.reset(); // stops the render thread before the engine goes away
         dispatcher.reset();
         acoustics.reset();
+        master.reset();
         templates.reset();
         controller.reset();
         hub.reset();
@@ -293,6 +299,7 @@ private:
     std::unique_ptr<delta::Controller> controller;
     std::unique_ptr<delta::TemplateService> templates;
     std::unique_ptr<delta::AcousticsService> acoustics;
+    std::unique_ptr<delta::MasterService> master;
     std::unique_ptr<delta::Dispatcher> dispatcher;
     std::unique_ptr<delta::SocketServer> server;
     std::unique_ptr<delta::RenderClock> clock;

@@ -97,6 +97,7 @@ struct Rig
     delta::Controller controller;
     delta::TemplateService templates;
     delta::AcousticsService acoustics;
+    delta::MasterService master;
     delta::Dispatcher dispatcher;
 
     /** `stateDir` (optional) reuses an existing state directory, e.g. to simulate an engine restart. */
@@ -108,9 +109,11 @@ struct Rig
           controller(engine, store, loader, scanService, [](const std::function<void()>& f) { f(); }, windows),
           templates(controller, store, &hub),
           acoustics(engine, controller, store),
-          dispatcher(controller, &hub, &templates, &acoustics)
+          master(engine.master(), store),
+          dispatcher(controller, &hub, &templates, &acoustics, &master)
     {
         templates.setAcoustics(&acoustics);
+        templates.setMaster(&master);
         acoustics.configure({}); // the delta-acoustics checkout the tests were built with (if any)
         controller.setEventHub(&hub);
         engine.prepare(sampleRate, blockSize);

@@ -88,6 +88,7 @@ juce::var EventHub::topicNames(unsigned mask)
     if (mask & topic::templates) out.add("template");
     if (mask & topic::windows) out.add("windows");
     if (mask & topic::params) out.add("params");
+    if (mask & topic::meter) out.add("meter");
     return juce::var(out);
 }
 
@@ -216,6 +217,25 @@ void EventHub::housekeepingLocked()
     }
 }
 
+// ~10 Hz "meter" event: the window accumulators since the previous event.
+void EventHub::publishMeterLocked()
+{
+    bool any = false;
+    for (auto& s : subs)
+        any = any || (s.topics & topic::meter) != 0;
+    if (!any)
+        return;
+    auto line = MasterService::meterToVar(engine.master().takeWindow());
+    line.getDynamicObject()->setProperty("event", "meter");
+    const auto text = protocol::toLine(line).toStdString();
+    for (auto& s : subs)
+        if (s.topics & topic::meter)
+            {
+                deliverLocked(s, text);
+                s.sink->pump();
+            }
+}
+
 void EventHub::run()
 {
     std::vector<PlayedRecord> records(batch);
@@ -262,6 +282,12 @@ void EventHub::run()
         {
             std::lock_guard<std::mutex> lock(mutex);
             housekeepingLocked();
+            const auto now = std::chrono::steady_clock::now();
+            if (now - lastMeter >= std::chrono::milliseconds(100))
+            {
+                lastMeter = now;
+                publishMeterLocked();
+            }
             idle = idle && subs.empty();
         }
 

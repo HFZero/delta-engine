@@ -19,7 +19,22 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
         auto body = controller.status();
         if (acoustics != nullptr)
             body.getDynamicObject()->setProperty("acoustics", acoustics->summary());
+        if (master != nullptr)
+            body.getDynamicObject()->setProperty("master", master->summary());
         return body;
+    }
+
+    if (cmd.startsWith("master."))
+    {
+        if (master == nullptr)
+            pr::fail(pr::err::invalidRequest, cmd + " is not available on this engine instance");
+        if (cmd == "master.gain.set")
+            return master->gainSet(p);
+        if (cmd == "master.limiter.set")
+            return master->limiterSet(p);
+        if (cmd == "master.meter")
+            return master->meter(pr::optBool(p, "reset").value_or(false));
+        pr::fail(pr::err::unknownCommand, "unknown command '" + cmd + "'");
     }
 
     if (cmd.startsWith("acoustics."))
@@ -97,7 +112,8 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
             else if (item == var("template")) mask |= topic::templates;
             else if (item == var("windows")) mask |= topic::windows;
             else if (item == var("params")) mask |= topic::params;
-            else pr::fail(pr::err::invalidField, "unknown topic (known: \"played\", \"instruments\", \"template\", \"windows\", \"params\")");
+            else if (item == var("meter")) mask |= topic::meter;
+            else pr::fail(pr::err::invalidField, "unknown topic (known: \"played\", \"instruments\", \"template\", \"windows\", \"params\", \"meter\")");
         }
         unsigned result = 0;
         if (cmd == "engine.subscribe")

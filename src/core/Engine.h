@@ -9,6 +9,7 @@
 //                      destroyed) on the message thread, never in the callback.
 #pragma once
 #include "LatencyProbe.h"
+#include "Master.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <array>
 #include <atomic>
@@ -155,6 +156,10 @@ public:
     /** Pushes events (in order). Returns how many were accepted; the rest hit a full FIFO. */
     int pushEvents(const ScheduledEvent* events, int count);
 
+    /** Master output stage (gain, safety limiter, meters), applied after instruments and acoustics. */
+    MasterBus& master() { return masterBus; }
+    const MasterBus& master() const { return masterBus; }
+
     /** Live-play latency probe (see LatencyProbe.h). */
     LatencyProbe& probe() { return latencyProbe; }
     const LatencyProbe& probe() const { return latencyProbe; }
@@ -247,6 +252,7 @@ private:
     std::unique_ptr<float[]> acousticsOut; // 2 * acousticsPiece, audio thread only
     std::atomic<float> acousticsCpu { 0.0f };
 
+    MasterBus masterBus;
     LatencyProbe latencyProbe;
     std::array<std::uint32_t, EngineConfig::maxInstruments> probeGen {}; // audio thread only
 

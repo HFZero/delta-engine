@@ -94,6 +94,9 @@
       "oneOf": [
         { "properties": { "cmd": { "const": "engine.status" } } },
         { "properties": { "cmd": { "const": "engine.latency" }, "reset": { "type": "boolean" } } },
+        { "properties": { "cmd": { "const": "master.gain.set" }, "db": { "oneOf": [ { "type": "number", "minimum": -100, "maximum": 24 }, { "type": "null" }, { "const": "-inf" } ] } }, "required": ["db"] },
+        { "properties": { "cmd": { "const": "master.limiter.set" }, "enabled": { "type": "boolean" }, "ceilingDb": { "type": "number", "minimum": -24, "maximum": 0 } }, "required": ["enabled"] },
+        { "properties": { "cmd": { "const": "master.meter" }, "reset": { "type": "boolean" } } },
         { "properties": { "cmd": { "const": "acoustics.status" } } },
         { "properties": { "cmd": { "const": "acoustics.enable" }, "hall": { "type": "string", "minLength": 1 }, "mix": { "type": "string" }, "mode": { "enum": ["compose", "mix", "render"] } } },
         { "properties": { "cmd": { "const": "acoustics.disable" } } },
@@ -107,7 +110,7 @@
         { "properties": { "cmd": { "const": "acoustics.balance.set" }, "direct_db": { "type": "number", "minimum": -200, "maximum": 60 }, "early_db": { "type": "number", "minimum": -200, "maximum": 60 }, "late_db": { "type": "number", "minimum": -200, "maximum": 60 }, "wet_db": { "type": "number", "minimum": -200, "maximum": 60 } }, "required": ["direct_db", "early_db", "late_db"] },
         { "properties": { "cmd": { "const": "engine.shutdown" } } },
         { "properties": { "cmd": { "const": "instrument.list" } } },
-        { "properties": { "cmd": { "enum": ["engine.subscribe", "engine.unsubscribe"] }, "topics": { "type": "array", "items": { "enum": ["played", "instruments", "template", "windows", "params"] } } }, "required": ["topics"] },
+        { "properties": { "cmd": { "enum": ["engine.subscribe", "engine.unsubscribe"] }, "topics": { "type": "array", "items": { "enum": ["played", "instruments", "template", "windows", "params", "meter"] } } }, "required": ["topics"] },
         { "properties": { "cmd": { "const": "plugins.scan" }, "formats": { "type": "array", "items": { "enum": ["VST3", "AudioUnit", "AU"] } }, "paths": { "type": "array", "items": { "type": "string" } }, "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 3600000 }, "rescanBlocked": { "type": "boolean" }, "pauseMs": { "type": "integer", "minimum": 0, "maximum": 60000 }, "scanPriority": { "enum": ["background", "normal"] }, "timeoutOverrides": { "$ref": "#/$defs/timeoutOverrides" }, "wait": { "type": "boolean" }, "waitTimeoutMs": { "type": "integer", "minimum": 100, "maximum": 86400000 } } },
         { "properties": { "cmd": { "const": "plugins.scan.status" }, "scanId": { "type": "string" } }, "required": ["scanId"] },
         { "properties": { "cmd": { "const": "plugins.describe" }, "format": { "enum": ["VST3", "AudioUnit", "AU", "internal"] }, "fileOrIdentifier": { "type": "string", "minLength": 1 }, "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 3600000 }, "timeoutOverrides": { "$ref": "#/$defs/timeoutOverrides" }, "rescanBlocked": { "type": "boolean" } }, "required": ["format", "fileOrIdentifier"] },
@@ -210,6 +213,12 @@
             "delayMs": { "type": "integer", "minimum": 0 }
           },
           "required": ["event", "token", "source", "applied", "failed", "delayMs"]
+        },
+        {
+          "properties": { "event": { "const": "meter" }, "channels": { "type": "integer", "minimum": 1 },
+                          "peakDb": { "type": "array", "items": { "type": "number" } }, "rmsDb": { "type": "array", "items": { "type": "number" } },
+                          "clipCount": { "type": "integer", "minimum": 0 }, "limiterGrMaxDb": { "type": "number", "minimum": 0 } },
+          "required": ["event", "channels", "peakDb", "rmsDb", "clipCount", "limiterGrMaxDb"]
         },
         {
           "properties": { "event": { "const": "dropped" }, "count": { "type": "integer", "minimum": 1 } },

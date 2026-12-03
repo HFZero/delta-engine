@@ -88,7 +88,8 @@ add_library(delta_engine_core STATIC
   src/core/Dispatcher.cpp
   src/core/SocketServer.cpp
   src/core/RenderClock.cpp
-  src/core/Acoustics.cpp)
+  src/core/Acoustics.cpp
+  src/core/Master.cpp)
 target_include_directories(delta_engine_core PUBLIC src)
 target_link_libraries(delta_engine_core
   PUBLIC  delta_juce_config
@@ -163,7 +164,8 @@ add_executable(delta-engine-tests
   tests/TemplateTests.cpp
   tests/ParamTests.cpp
   tests/InitTests.cpp
-  tests/AcousticsTests.cpp)
+  tests/AcousticsTests.cpp
+  tests/MasterTests.cpp)
 add_dependencies(delta-engine-tests delta-engine-scan)
 target_compile_definitions(delta-engine-tests PRIVATE DELTA_TEST_SCANNER="$<TARGET_FILE:delta-engine-scan>"
   DELTA_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")

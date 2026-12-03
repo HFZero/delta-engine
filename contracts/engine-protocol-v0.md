@@ -86,6 +86,7 @@ Result:
 | `hostNowNs` | int | now, on the anchor clock |
 | `tokens` | string[] | loaded instrument tokens |
 | `acoustics` | object | `{available, enabled, hall, mode, sources, cpuLoad}`, see "DELTA Acoustics" |
+| `master` | object | `{gainDb, muted, limiter:{enabled, ceilingDb, latencySamples, grMaxDb}, meter}`, see "Master output" |
 | `counters` | object | `fifoOverflow`, `pendingOverflow`, `staleEvents`, `paramEventsStale`, `lateEvents`, `callbackOverruns` (cumulative; the last = audio callbacks that took longer than the buffer duration) |
 
 ### `engine.latency`
@@ -409,7 +410,7 @@ plugin's own rendering of the converted value.
 → {"id":1,"ok":true,"topics":["played","instruments"]}
 ```
 
-Topics: `played`, `instruments`, `template`, `windows`, `params`. Replies carry the connection's resulting topic list (`engine.unsubscribe` takes the
+Topics: `played`, `instruments`, `template`, `windows`, `params`, `meter`. Replies carry the connection's resulting topic list (`engine.unsubscribe` takes the
 same `topics` array and removes them). Subscriptions belong to the socket connection; closing it ends them.
 An unknown topic is `invalid_field`.
 
@@ -544,6 +545,34 @@ CLI: `delta-engine-ctl acoustics status | enable [hall] [mix=M] [mode=X] | disab
 
 Error codes added: `acoustics_unavailable` (built without the library), `acoustics_error` (the library refused: hall / mix not found,
 presets missing).
+
+### Master output (`master.*`)
+
+The last stage of the engine output, after the instruments and DELTA Acoustics have been summed: gain, then the safety limiter, with
+meters. Real-time safe (lock-free atomics, no allocation, no locks). The meter and clip counter work with or without acoustics.
+
+- `master.gain.set {db}`: master gain, `db` a number in -100..+24, or `null` / `"-inf"` for silence. Smoothed linearly across each
+  audio block (no zipper noise). Default 0 dB. Reply: the `engine.status.master` body.
+- `master.limiter.set {enabled, ceilingDb?}`: safety limiter, **on by default**, ceiling default **-0.3 dBFS** (range -24..0; omitted
+  = keep). Reply: the `engine.status.master` body.
+- `master.meter {reset?}`: `{channels, peakDb[], rmsDb[], clipCount, limiterGrMaxDb}`. Levels are dBFS of the master output (after
+  the limiter), per channel, floored at -150, covering everything since the last `reset:true` (peak = hold, RMS over the whole
+  interval). `clipCount` = samples (counted per channel) above 0 dBFS after the gain and **before** the limiter, cumulative since the
+  last reset. `limiterGrMaxDb` = largest limiter gain reduction (dB, >= 0) since the last reset. `reset:true` returns the
+  values and starts a new interval (zeroes all of them). `engine.status` reads the same accumulators without resetting.
+- Topic `meter`: about 10 Hz `{"event":"meter","channels":2,"peakDb":[..],"rmsDb":[..],"clipCount":N,"limiterGrMaxDb":x}` with the peak /
+  RMS / gain reduction **of the last ~100 ms** (its own window; independent of `master.meter` resets), `clipCount` cumulative.
+- Limiter: **zero latency** (`latencySamples` = 0 in `engine.status.master.limiter`; nothing is added to live playing). Without
+  lookahead it is a peak limiter with instant attack and a 50 ms exponential release, linked across channels: the gain drops at once to
+  `ceiling / |peak|` of the current sample, so the output never exceeds the ceiling. It is a safety net: a signal far above the
+  ceiling is audibly distorted by the instant gain change; mix to leave headroom. Non-finite samples are replaced by silence while
+  it is on. Disabled: nothing is limited or clamped (the clip counter still counts).
+- Persistence: every change is written to `<stateDir>/master.json` (`{"format":"delta-engine-master-state","version":1,"gainDb",
+  "limiter":{"enabled","ceilingDb"}}`) and restored at start. Templates carry the same block: `template.save` writes `"master":{gainDb,
+  limiter}`, `template.load` applies it before the job is `done` (`template.status.master`: `"applied"` or `"failed: <reason>"`; an
+  invalid block makes the template invalid, `template_error`). Templates saved before this have no block and leave the master unchanged.
+
+CLI: `delta-engine-ctl master gain <db|-inf> | meter [--reset] | limiter on|off [ceilingDb]`.
 
 ### `engine.shutdown`
 

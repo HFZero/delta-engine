@@ -9,6 +9,7 @@
 #include "Engine.h"
 #include "WindowTypes.h"
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
@@ -35,7 +36,7 @@ public:
 
 namespace topic
 {
-inline constexpr unsigned played = 1u, instruments = 2u, templates = 4u, windows = 8u, params = 16u;
+inline constexpr unsigned played = 1u, instruments = 2u, templates = 4u, windows = 8u, params = 16u, meter = 32u;
 }
 
 class EventHub
@@ -79,6 +80,7 @@ private:
     std::string instrumentsLineLocked();
     void deliverLocked(Subscription& s, const std::string& line);
     void housekeepingLocked();
+    void publishMeterLocked();
     std::string tokenFor(int slot, std::uint32_t gen) const;
 
     Engine& engine;
@@ -92,6 +94,7 @@ private:
     std::mutex wakeMutex;
     std::condition_variable wake;
     bool stopping = false;
+    std::chrono::steady_clock::time_point lastMeter {};
     std::thread thread;
 };
 

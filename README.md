@@ -34,6 +34,9 @@ DELTA Acoustics (optional): add `-DDELTA_ACOUSTICS_DIR=/path/to/delta-acoustics`
 start the engine with `--acoustics-dir /path/to/delta-acoustics`, then `delta-engine-ctl acoustics enable`. See
 `contracts/engine-protocol-v0.md`, "DELTA Acoustics".
 
+Master output: gain, zero-latency safety limiter (on, -0.3 dBFS) and meters on the final mix: `delta-engine-ctl master gain|meter|limiter`;
+see "Master output" in the contract.
+
 Dependencies (JUCE 8.0.12 and Catch2 3.5.4) are fetched by CMake `FetchContent`; the first configure needs network access.
 
 ```sh
