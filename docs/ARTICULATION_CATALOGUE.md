@@ -177,7 +177,7 @@ Open: the exact profile file format (JSON in the Registry beside the token, prop
 | Source (template prefix) | Folder in template | What it is | Parts |
 |---|---|---|---|
 | Sample Modeling strings (`SM_`) | STRINGS_SM | Modelled strings, see 9.3 | 41 |
-| BBC Symphony Orchestra strings (`BBC_`, Spitfire) | BBC_ORCHESTRA/STRINGS_BBC | Full sections plus leaders per group. **Not mentioned by the Owner; found in the template; confirm** | 10 (Vln1, Vln2, Vla, Vc, Cb, each plus a `Ld` leader) |
+| BBC Symphony Orchestra strings (`BBC_`, Spitfire) | BBC_ORCHESTRA/STRINGS_BBC | **Dropped: the Owner no longer uses BBC (2026-12-03). Inventory note only; not carried into Delta** | 10 |
 | Liikkuva Strings (`LIK_`), Pulse Audio | TEXTURES/Liikkuva \| PULSE | **This is the "Likuwa Strings"**: Scandi/Nordic string textures, Kontakt 10 GB | 29 (15 high, 14 low) |
 | Spitfire Frozen Strings (`FS_`) | TEXTURES/Frozen Strings_SFA | Textural strings | 12 |
 | Spitfire Intimate Strings (`IS_`) | TEXTURES/Intimate Strings_SFA | Small intimate section | 8 (+ `HalfSec`) |
@@ -195,7 +195,7 @@ How the template uses it (structure from track names, ~41 parts):
 - `SM_<grp>_p01...pNN` (21: Vln1 6, Vln2 5, Vla 4, Vc 4, Cb 2): individual players, the "solo desk" use: a solo player in turn. **Chamber/solo.**
 
 Sorting proposal (chamber vs symphonic):
-- **Symphonic (large sections):** SM Ensemble (large size), BBC Symphony strings, plus the VSL free ensemble patches. Used for the broad conventional bed.
+- **Symphonic (large sections):** SM Ensemble (large size), plus the VSL free ensemble patches. Used for the broad conventional bed.
 - **Chamber (small groups, individual players):** SM Chamber sets, SM individual players p01+, Spitfire Intimate Strings, VSL `EO2_ChVln`. Used for transparent, soloistic or divisi writing.
 - **Textures / extended (no conventional role, add to either):** Liikkuva, Frozen Strings, IRCAM string parts (section 5).
 
@@ -204,7 +204,6 @@ Sorting proposal (chamber vs symphonic):
 | Source | Gives | Unique vs SM modelling and IRCAM |
 |---|---|---|
 | SM Chamber/Ensemble | Continuous expression (CC11 dynamics, vibrato), automatic legato/portamento, size 4-16 players by CC, keyswitched techniques | Smooth legato and live gesture; size as a controller; tiny RAM |
-| BBC SO strings | Real sampled sections and leaders (Spitfire). Techniques **UNVERIFIED** (not read) | Real section ambience of a sampled orchestra; leaders for exposed lines. Reverb must be off, as everywhere |
 | Intimate Strings | Small sampled section: sustain (con sord, flautando, half-section), shorts, pizz, col legno, harmonics | Intimate sampled character modelling does not give. Names from template only |
 | Frozen Strings | Textures: flautando/sord, molto sul tasto, col legno tratto, sul tasto-to-sul pont, no-rosin, harmonic tremolo, brushed spiccato, mandolin pluck | Frozen/ambient sounds; partly overlaps IRCAM sul pont/tasto and col legno but as a section |
 | Liikkuva (Pulse Audio) | 14 textural articulations per high/low group: harmonics, molto flautando (plain and bowed vibrato), molto sul pont (bowed vibrato and tremolo), octave sweeps, alternating plucks, ricochet and spiccato "soundscape", sirens, sul pont, sul tasto, tremolo soundscape, varied tremolo. Recorded by a small string orchestra in a church in Zagreb; the page describes it as textural ("movement and evolution"), not as aleatoric | Section-wide effects (sirens, sweeps, soundscape ricochet/spiccato, varied tremolo) that neither IRCAM (solo instruments) nor SM provides as a section. Has its own church ambience, so reverb must be turned off. Selection method (keyswitch or patch) not stated |
@@ -226,11 +225,10 @@ Overlap rule: SM already does sustained legato, vibrato, runs, pizzicato, harmon
 2. SM section CC/keyswitch numbers and whether the CC11-before-notes behaviour holds for Ens/Ch.
 3. Liikkuva selection method and CC list (open the Kontakt instrument).
 4. What SecA/B/C mean (sizes, divisi, or different mic/room?).
-5. Whether the BBC strings are meant to be used in Delta.
 
 ### 9.7 Decisions needed from Bartek
 
 1. Approve section 9.1 as the model: open technique vocabulary + per-instrument profile (adapter), library-neutral; vocabulary owned by the delta-midi contract.
-2. Approve the chamber/symphonic sort in 9.3 (note the BBC strings).
+2. Approve the chamber/symphonic sort in 9.3.
 3. Tell what SM `Ch_SecA/B/C` are and what `EO2_`/`HFI_` products are.
 4. Decide whether texture libraries (Liikkuva, Frozen, IRCAM strings) are layers of every string performer or of a separate "textures" performer.
