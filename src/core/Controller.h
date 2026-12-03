@@ -1,5 +1,6 @@
 // Non-real-time instrument management: tokens, loading, windows, state, event scheduling.
 #pragma once
+#include "Capture.h"
 #include "Engine.h"
 #include "EventHub.h"
 #include "PluginLoader.h"
@@ -116,6 +117,18 @@ public:
         Called by the controller's own poll thread every 20 ms; tests call it directly. */
     void flushParamEvents();
 
+    // ---- capture (capture.*): engine output to WAV --------------------------------------------
+    /** `master` default: true when `tokens` is absent, false when present. Failures throw protocol::ProtocolError. */
+    juce::var captureStart(const juce::String& path, std::optional<bool> master,
+                           const std::optional<juce::StringArray>& tokens, std::optional<juce::int64> at);
+    juce::var captureStop();
+    juce::var captureStatus();
+    /** Tests: ring capacity (frames) for the next capture; 0 = default. */
+    void setCaptureRingFrames(int frames) { captureRingFrames = frames; }
+    /** Tests: pause / resume the writer thread of the running capture. */
+    void setCaptureWriterPaused(bool paused);
+
+    /** Also stops a running capture (files are finalised). */
     void unloadAll();
     /** Re-prepares every instrument (after the device changed rate/block size). */
     void reprepareAll();
@@ -148,6 +161,15 @@ private:
     void rememberWindowPosition(const juce::String& token); // message thread
     Entry requireEntry(const juce::String& token) const;
     Entry* findLocked(const juce::String& token);
+
+    juce::var captureBody(CaptureSession& s, bool stopped);
+    /** Unpublish, finalise, drop the session. Returns the final body; null var when nothing was running. */
+    juce::var stopCaptureLocked(bool& wasRunning, bool removeIfNothingCaptured = false);
+
+    std::mutex captureMutex;                    // serialises capture.start/stop/status
+    std::unique_ptr<CaptureSession> captureSession;
+    std::atomic<bool> capturing { false };
+    int captureRingFrames = 0;
 
     Engine& engine;
     StateStore& store;

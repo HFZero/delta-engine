@@ -47,6 +47,13 @@ void addGeometry(var& obj, const WindowGeometry& g)
 
 Controller::~Controller()
 {
+    try
+    {
+        std::lock_guard<std::mutex> lock(captureMutex);
+        bool was = false;
+        stopCaptureLocked(was);
+    }
+    catch (const pr::ProtocolError&) {} // audio thread stuck: the session was leaked, nothing else to do
     {
         std::lock_guard<std::mutex> lock(paramWakeMutex);
         paramStop = true;
@@ -159,6 +166,7 @@ var Controller::status()
         { "deviceName", dev.name },
         { "outputLatencySamples", dev.outputLatencySamples },
         { "running", engine.isRunning() },
+        { "capturing", capturing.load() },
         { "cpuLoad", static_cast<double>(engine.cpuLoad()) },
         { "anchor", pr::makeObject({ { "host_ns", static_cast<juce::int64>(a.hostNs) }, { "position", static_cast<juce::int64>(a.position) },
                                      { "sample_rate", a.sampleRate }, { "speed", a.speed } }) },
@@ -419,8 +427,181 @@ var Controller::unload(const String& token)
     });
 }
 
+// ---- capture ---------------------------------------------------------------------------
+var Controller::captureBody(CaptureSession& s, bool stopped)
+{
+    const auto files = s.files();
+    juce::int64 first = s.firstFrame();
+    juce::int64 end = s.endFrame();
+    if (first < 0)
+        first = s.requestedAt() >= 0 ? s.requestedAt() : engine.position();
+    if (end < first)
+        end = first;
+    const auto sr = s.sampleRate();
+
+    juce::Array<var> fileItems;
+    for (auto& f : files)
+    {
+        auto item = pr::makeObject({ { "source", f.source }, { "path", f.file.getFullPathName() } });
+        if (stopped)
+            item.getDynamicObject()->setProperty("frames", static_cast<juce::int64>(f.frames));
+        fileItems.add(item);
+    }
+
+    auto body = pr::makeObject({ { "capturing", !stopped }, { "startPosition", first }, { "endPosition", end },
+                                 { "frames", end - first }, { "seconds", static_cast<double>(end - first) / sr },
+                                 { "droppedFrames", static_cast<juce::int64>(s.droppedFrames()) }, { "sampleRate", sr }, { "channels", 2 },
+                                 { "format", "wav-float32" }, { "files", var(fileItems) } });
+    if (const auto e = s.error(); e.isNotEmpty())
+        body.getDynamicObject()->setProperty("error", e);
+    return body;
+}
+
+var Controller::stopCaptureLocked(bool& wasRunning, bool removeIfNothingCaptured)
+{
+    wasRunning = captureSession != nullptr;
+    if (!wasRunning)
+        return {};
+    if (!engine.unpublishCapture())
+    {
+        // Audio thread appears stuck: leak rather than risk a use-after-free.
+        (void) captureSession.release();
+        capturing.store(false);
+        pr::fail(pr::err::captureError, "audio thread did not leave its block; capture abandoned");
+    }
+    captureSession->stop();
+    if (removeIfNothingCaptured && captureSession->firstFrame() < 0)
+        captureSession->removeIfEmpty(); // our own, empty files: the one allowed delete
+    auto body = captureBody(*captureSession, true);
+    captureSession.reset();
+    capturing.store(false);
+    return body;
+}
+
+var Controller::captureStart(const String& path, std::optional<bool> master,
+                             const std::optional<juce::StringArray>& tokens, std::optional<juce::int64> at)
+{
+    std::lock_guard<std::mutex> lock(captureMutex);
+    if (captureSession != nullptr)
+        pr::fail(pr::err::captureActive, "a capture is already running (capture.stop first)");
+    if (!juce::File::isAbsolutePath(path))
+        pr::fail(pr::err::invalidField, "'path' must be an absolute path");
+
+    const bool withMaster = master.value_or(!tokens.has_value());
+    std::vector<CaptureSession::Source> sources;
+    if (withMaster)
+    {
+        CaptureSession::Source m;
+        m.name = "master";
+        m.master = true;
+        sources.push_back(m);
+    }
+    if (tokens)
+        for (auto& t : *tokens)
+        {
+            bool dup = false;
+            for (auto& s : sources)
+                dup = dup || s.name == t;
+            if (dup)
+                continue;
+            const auto e = requireEntry(t);
+            CaptureSession::Source s;
+            s.name = t;
+            s.slot = e.slot;
+            s.gen = e.gen;
+            sources.push_back(s);
+        }
+    if (sources.empty())
+        pr::fail(pr::err::invalidField, "nothing to capture: pass master:true and/or tokens");
+
+    // One source: `path` is the file. Several: `path` is a directory holding master.wav and <token>.wav.
+    const juce::File target(path);
+    if (sources.size() == 1)
+        sources[0].file = target;
+    else
+    {
+        juce::StringArray lower;
+        for (auto& s : sources)
+        {
+            s.file = target.getChildFile(s.name + ".wav");
+            if (lower.contains(s.file.getFileName().toLowerCase()))
+                pr::fail(pr::err::invalidField, "token '" + s.name + "' would collide with another capture file name");
+            lower.add(s.file.getFileName().toLowerCase());
+        }
+    }
+    for (auto& s : sources)
+        if (s.file.exists())
+            pr::fail(pr::err::fileExists, "'" + s.file.getFullPathName() + "' already exists (captures never overwrite)");
+    if (sources.size() > 1 && !target.isDirectory())
+    {
+        if (target.exists() || !target.createDirectory())
+            pr::fail(pr::err::captureError, "cannot create directory '" + path + "'");
+    }
+
+    auto session = std::make_unique<CaptureSession>(std::move(sources), engine.sampleRate(),
+                                                    at ? static_cast<std::int64_t>(*at) : std::int64_t(-1), captureRingFrames);
+    if (const auto failure = session->open(); failure.isNotEmpty())
+        pr::fail(pr::err::captureError, failure);
+
+    session->startWriter();
+    captureSession = std::move(session);
+    capturing.store(true);
+    engine.publishCapture(captureSession.get());
+
+    // While rendering, a chunk in flight (at most maxBlockSize long, starting at position()) may not have seen the
+    // session yet: only an `at` beyond it is certain to be the start; otherwise wait for the audio thread to fix it.
+    const std::int64_t inFlight = engine.isRunning() ? engine.maxBlockSize() : 0;
+    if (!(at && *at >= engine.position() + inFlight))
+    {
+        // Wait for the audio thread to render the first chunk (it fixes the start position).
+        const auto deadline = juce::Time::getMillisecondCounterHiRes() + 2000.0;
+        while (captureSession->firstFrame() < 0)
+        {
+            if (juce::Time::getMillisecondCounterHiRes() > deadline)
+            {
+                bool was = false;
+                stopCaptureLocked(was, true);
+                pr::fail(pr::err::captureError, "engine is not rendering");
+            }
+            juce::Thread::sleep(1);
+        }
+    }
+
+    return captureBody(*captureSession, false);
+}
+
+var Controller::captureStop()
+{
+    std::lock_guard<std::mutex> lock(captureMutex);
+    bool was = false;
+    auto body = stopCaptureLocked(was);
+    if (!was)
+        pr::fail(pr::err::captureError, "no capture is running");
+    return body;
+}
+
+var Controller::captureStatus()
+{
+    std::lock_guard<std::mutex> lock(captureMutex);
+    if (captureSession == nullptr)
+        return pr::makeObject({ { "capturing", false } });
+    return captureBody(*captureSession, false);
+}
+
+void Controller::setCaptureWriterPaused(bool paused)
+{
+    std::lock_guard<std::mutex> lock(captureMutex);
+    if (captureSession != nullptr)
+        captureSession->setWriterPaused(paused);
+}
+
 void Controller::unloadAll()
 {
+    {
+        std::lock_guard<std::mutex> lock(captureMutex);
+        bool was = false;
+        stopCaptureLocked(was);
+    }
     juce::StringArray tokens;
     {
         std::lock_guard<std::mutex> lock(mutex);

@@ -133,6 +133,8 @@
         { "properties": { "cmd": { "const": "instrument.params.get" }, "token": { "$ref": "#/$defs/token" }, "ids": { "type": "array", "maxItems": 4096, "items": { "type": "string" } } }, "required": ["token", "ids"] },
         { "properties": { "cmd": { "const": "instrument.params.set" }, "token": { "$ref": "#/$defs/token" }, "values": { "type": "array", "maxItems": 4096, "items": { "type": "object", "required": ["id"], "properties": { "id": { "type": "string" }, "value": { "type": "number", "minimum": 0, "maximum": 1 }, "text": { "type": "string" } }, "anyOf": [ { "required": ["value"] }, { "required": ["text"] } ] } } }, "required": ["token", "values"] },
         { "properties": { "cmd": { "const": "instrument.params.fromText" }, "token": { "$ref": "#/$defs/token" }, "items": { "type": "array", "maxItems": 4096, "items": { "type": "object", "required": ["id", "text"], "properties": { "id": { "type": "string" }, "text": { "type": "string" } } } } }, "required": ["token", "items"] },
+        { "properties": { "cmd": { "const": "capture.start" }, "path": { "type": "string", "minLength": 1 }, "master": { "type": "boolean" }, "tokens": { "type": "array", "items": { "$ref": "#/$defs/token" } }, "at": { "type": "integer", "minimum": 0 } }, "required": ["path"] },
+        { "properties": { "cmd": { "enum": ["capture.stop", "capture.status"] } } },
         { "properties": { "cmd": { "const": "instrument.init.set" }, "token": { "$ref": "#/$defs/token" }, "events": { "$ref": "#/$defs/initEvents" }, "delayMs": { "type": "integer", "minimum": 0, "maximum": 60000 } }, "required": ["token", "events"] },
         { "properties": { "cmd": { "enum": ["instrument.init.get", "instrument.init.clear"] }, "token": { "$ref": "#/$defs/token" } }, "required": ["token"] },
         { "properties": { "cmd": { "const": "instrument.init.apply" }, "token": { "$ref": "#/$defs/token" }, "delayMs": { "type": "integer", "minimum": 0, "maximum": 60000 } }, "required": ["token"] },
@@ -250,6 +252,7 @@
         "deviceName": { "type": "string" },
         "outputLatencySamples": { "type": "integer" },
         "running": { "type": "boolean" },
+        "capturing": { "type": "boolean" },
         "topics": { "type": "array", "items": { "enum": ["played", "instruments"] } },
         "cpuLoad": { "type": "number", "minimum": 0 },
         "anchor": {
@@ -300,7 +303,7 @@
           "type": "object",
           "required": ["code", "message"],
           "properties": {
-            "code": { "enum": ["parse_error", "invalid_request", "unknown_command", "missing_field", "invalid_field", "invalid_token", "not_loaded", "already_loaded", "load_failed", "too_many_instruments", "queue_full", "state_error", "template_error", "template_exists", "acoustics_unavailable", "acoustics_error", "no_gui", "internal_error"] },
+            "code": { "enum": ["parse_error", "invalid_request", "unknown_command", "missing_field", "invalid_field", "invalid_token", "not_loaded", "already_loaded", "load_failed", "too_many_instruments", "queue_full", "state_error", "template_error", "template_exists", "acoustics_unavailable", "acoustics_error", "file_exists", "capture_active", "capture_error", "no_gui", "internal_error"] },
             "message": { "type": "string" }
           }
         }

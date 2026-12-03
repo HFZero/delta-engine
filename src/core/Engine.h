@@ -21,6 +21,7 @@ namespace delta
 {
 
 struct ParamTable;
+class CaptureSession;
 
 struct EngineConfig
 {
@@ -182,6 +183,12 @@ public:
     std::uint64_t takePlayedDropped() { return playedDropped.exchange(0); }
 
     // ---- message thread -----------------------------------------------------
+    /** Publishes a capture session to the audio thread (the caller keeps ownership). */
+    void publishCapture(CaptureSession* session) { capture.store(session); }
+    /** Unpublishes and waits until the audio thread cannot be using it. False on timeout (audio thread stuck:
+        the caller must then leak the session rather than free it). */
+    bool unpublishCapture();
+
     struct Attached
     {
         int slot = -1;
@@ -240,6 +247,8 @@ private:
     std::array<std::atomic<Instrument*>, EngineConfig::maxInstruments> live {};
     std::array<std::atomic<std::uint32_t>, EngineConfig::maxInstruments> gens {};
     std::array<std::unique_ptr<Instrument>, EngineConfig::maxInstruments> owners; // message thread
+
+    std::atomic<CaptureSession*> capture { nullptr };
 
     // socket -> audio FIFO
     juce::AbstractFifo fifo { EngineConfig::fifoCapacity };

@@ -1,4 +1,5 @@
 #include "Dispatcher.h"
+#include <limits>
 #include <cmath>
 
 namespace delta
@@ -384,6 +385,36 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
             return templates->save(name, tokens, pr::optBool(p, "overwrite").value_or(false));
         }
     }
+
+    if (cmd == "capture.start")
+    {
+        const auto path = pr::requireString(p, "path");
+        if (path.isEmpty())
+            pr::fail(pr::err::invalidField, "'path' must not be empty");
+        std::optional<juce::StringArray> tokens;
+        if (pr::has(p, "tokens"))
+        {
+            const var tv = p["tokens"];
+            if (!tv.isArray())
+                pr::fail(pr::err::invalidField, "'tokens' must be an array of tokens");
+            juce::StringArray t;
+            for (auto& item : *tv.getArray())
+            {
+                if (!item.isString() || !pr::isValidToken(item.toString()))
+                    pr::fail(pr::err::invalidToken, "'tokens' entries must match ^[A-Za-z0-9_]{1,64}$");
+                t.add(item.toString());
+            }
+            tokens = t;
+        }
+        return controller.captureStart(path, pr::optBool(p, "master"), tokens,
+                                       pr::optInt(p, "at", 0, std::numeric_limits<juce::int64>::max()));
+    }
+
+    if (cmd == "capture.stop")
+        return controller.captureStop();
+
+    if (cmd == "capture.status")
+        return controller.captureStatus();
 
     if (cmd == "events.schedule")
     {
