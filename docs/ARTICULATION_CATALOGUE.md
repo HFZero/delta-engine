@@ -1,0 +1,105 @@
+# Articulation catalogue: IRCAM Solo Instruments 2 and modelled instruments
+
+Status: research draft, 2026-12-03. Written for the DELTA DAW part model (per-note articulation, one expression lane).
+Nothing here was run on hardware. Items marked **UNVERIFIED** must be checked on the Mac before they become contract.
+
+## 1. Goal and requirements (Owner, 2026-12-03)
+
+- A part is one complete player (e.g. "flute 1"), not 20 MIDI tracks. Each note carries an articulation; the engine picks the sound source.
+- Extended techniques play automatically from IRCAM; conventional playing comes from the modelled instrument.
+- One expression lane per part, on the same controller for modelled and IRCAM sources.
+- All instrument reverbs off (Acoustics owns space). Maximum dynamic range. Timbre changes must be driven by modulation/expression, not velocity, in transition patches.
+- Harp (VSL, maybe Spitfire) and harpsichord are not in IRCAM.
+
+## 2. IRCAM Solo Instruments 2 (UVI), from the official manual (v2.0)
+
+Source: UVI Soundbank Manual, IRCAM Solo Instruments 2. I read pp. 1-67 verbatim; **NOT read:** rest of Playing Techniques (pp. 67-72), Preset List (pp. 73-75), Multiphonics List (pp. 76-77).
+
+### 2.1 Instruments (16; sounding range, middle C = C4)
+Flute C4-C7 · Oboe Bb3-G6 · Clarinet Bb D3-F6 · Bassoon Bb1-Eb5 · Alto Sax Db3-A5 · French Horn B1-F4 · Trumpet F#3-Bb5 · Trombone E2-D5 · Bass Tuba F1-C4 · Accordion E1-A7 · Guitar E2-E5 · Harp C1-G#7 · Violin G3-G7 · Viola C3-C6 · Cello C2-A5 · Contrabass E1-G4.
+Mutes: oboe/bassoon/horn/tuba sordina; trumpet cup, harmon, straight, wah-wah; trombone cup, harmon, straight, wah-wah; violin/viola/cello/bass con sordina, plus piombo (lead) variants. Not in IRCAM: harp variants beyond this one, harpsichord, English horn, piccolo, bass clarinet, soprano/tenor/bari sax.
+
+### 2.2 Techniques per instrument (extended ones in bold)
+Common to all winds/strings: ordinario (3 dynamic layers, almost no vibrato), sforzando/fortepiano, staccato, trills (maj/min 2nd), note durations (0.5 s, 1 s), crescendo / decrescendo / cresc-decresc transitions, chromatic scale, quarter-tone ordinario (ordinario-1q).
+
+- **Flute:** aeolian, aeolian<->ordinario, flatterzunge (+ transitions), **jet whistle, key click, tongue ram, whistle tones (+sweeping), play-and-sing (unison / glissando), harmonic and discoloured fingering, pizzicato, multiphonics**.
+- **Oboe:** vibrato, flatterzunge, double trills, **blow without reed, kiss, key click, lip glissando (up/down, slow/med/fast), harmonic and discoloured fingering, multiphonics**, con sordina.
+- **Clarinet:** aeolian, flatterzunge (+high register), glissando (slow/med/fast), **key click, multiphonics**, high register.
+- **Bassoon:** vibrato, flatterzunge, **throat glissando (up/down), blow without reed, key click, harmonic fingering, multiphonics**, con sordina.
+- **Alto sax:** aeolian, flatterzunge, double tonguing, glissando, **slap (pitched / unpitched / exploding), bell movement (down-up, left-right), bisbigliando, play-and-sing (unison / M2 / glissando), backwards, harmonics glissando, kiss, blow without reed, key click, multiphonics, harmonic and discoloured fingering**.
+- **Horn:** cuivre (+transitions), flatterzunge (+stopped), **stopped, open<->stopped, slap pitched**, con sordina.
+- **Trumpet:** cuivre, flatterzunge, mutes (cup, harmon, straight, wah-wah open/closed/transitions), **embouchure glissando, half-valve glissando, harmonics glissando, pedal tone, vocalize on harmonics, increasing intervals legato, slap pitched**.
+- **Trombone:** cuivre, flatterzunge, glissando, mutes (as trumpet), **no mouthpiece, pedal tone, slap pitched**.
+- **Bass tuba:** cuivre, flatterzunge, glissando, **growl, buzz, breath, blow, inhaled, kiss, speak into instrument, filtered by voice, percussion embouchure, slap, exploding slap, play-and-sing (5 intervals), pedal tone, bisbigliando, multiphonics**.
+- **Accordion:** register combinations (DBL1-5), **bellows shake, breath, difference tones, key click, tap on body, backwards**.
+- **Guitar:** pizzicato, sul ponticello, sul tasto, **dedillo, rasguado, Bartok pizzicato, harmonic fingering, slide, bottleneck, scratch with nail, tap on body/with stick, drum effect, bell effect, behind the frog**.
+- **Harp:** ordinario soft/hard, damped, xylophonic, bisbigliando, **glissando (fingers / stick / pedal / nail / near board), near the board, near the pegs, harmonic in wood, tap, scratch, buzzing pedal, clusters, tremolo with fingertips**.
+- **Violin / Viola / Cello / Bass:** non-vibrato, tremolo, pizzicato (secco, l.vib, **Bartok**), sul tasto, sul ponticello (+tremolo, +transitions), pressured<->ordinario, **col legno battuto/tratto, artificial harmonics (+tremolo), natural-harmonic glissandi (up/down, 3 speeds), behind the bridge, behind the fingerboard, on the bridge, on the tailpiece, on the tuning pegs, hit on body, on the frog (viola/cello)**, mutes (sordina, piombo). String select (G/D/A/E) keyswitches on the string family.
+
+### 2.3 How techniques are selected
+- Each instrument is one UVI patch family with **keyswitch layers** ("Classical KS", "Extended KS", "Transitions KS", sub-menus such as Trills, FX, Finger Modes, Glissando Menu). Layers are chosen from the UI or by a note, not one patch per articulation. Keyswitch note numbers are listed per instrument in the manual (pp. 10-49) and differ by instrument and layer. The same note number means different things in different layers, so the engine must track the active layer.
+- Convention: keyswitches 60 = C3 (same as the UVI Workstation and Cubase; see `delta-midi/docs/active-integration/11_REMOTE_ARTICULATION_MAPS_AND_PRESET_CARDS_DRAFT.md`). The manual's instrument ranges use 60 = C4.
+- Some items open "menus" (Multiphonics Menu, Glissando Slow/Medium/Fast Menu), i.e. a second selection step. **UNVERIFIED:** whether a menu entry can be chosen by one keyswitch note or needs a second one; check on the Mac.
+- Manual typo to watch: trombone Mute Straight and Mute Harmon list different notes on pp. 29 and 30. Verify on the instrument.
+- Transposition lines in the manual (clarinet, alto sax, horn, guitar, bass) are score hints only, not MIDI transposition.
+
+### 2.4 Controls (UI page 8-9) and what the manual does not say
+- Play modes: Polyphonic, Monophonic, Legato, Poly Legato, Portamento, Poly Portamento (+ Portamento On Pedal, Range, Time, Auto).
+- Expression mode: Velocity / Modwheel / Poly Aftertouch / MPE. Dynamic Amount and Curve remap the chosen source. Timbre "Color". Equalizer +-15 dB. **IR Reverb block with Power, Dry, Wet** (this is the reverb to switch off).
+- **NOT in the manual text read:** any CC numbers, microphone controls, RAM figures, the velocity-versus-crossfade mechanism. The default expression mode is therefore a Mac check item: set Expression = Modwheel (CC1) or the closest option and measure whether the unified CC scheme can drive it. Disk: 10.53 GB.
+
+## 3. Modelled instruments
+
+Facts below are from public reviews (2012 and 2019) and a vendor knowledge-base page; they may be out of date. The Mac files `delta-m1/HORN_CONTROLS.md` and `FLUTE_CONTROLS.md` are the authoritative CC tables and were not reachable from this session. The Owner's decision of 2026-12-03 for UVI Acoustic Samples instruments is: CC1 vibrato, CC11 dynamics/breath, mics CC109-112, Virtual Space CC113, EQ CC88-90, other controls CC14-18 and CC20-31; CC91/93 and CC102-108 are taken by script/preset.
+
+| Family | Instruments | Articulation selection | Main controllers |
+|---|---|---|---|
+| Sample Modeling (Kontakt) | Trumpet, Trombone (+valve, bass), Horn/Tuba, Mr Sax A/T/B, Ms Sax S, Flutes, Cello/strings (our M0 cello) | Keyswitches (trombone: falls, doits, growl, flutter, wah, five mutes; horn: sforzando, falls), automatic legato and portamento by note overlap | CC11 dynamics (needs CC11 before notes, as found in M0), mod wheel vibrato. Other CCs UNVERIFIED |
+| Audio Modeling SWAM | Flutes (piccolo to bass), clarinet, double reeds, saxes (soprano to bari), solo strings (violin to bass) | Keyswitches plus GUI items mapped to CC (falls, overblow, growl, flutter, strings: arco, pizz, col legno, harmonics, tremolo, sordino) | CC11 or CC7 dynamics, CC2 breath; all remappable on the SWAM MIDI Mapping page. Two legato modes (glissando / expressive) |
+| UVI Acoustic Samples | Horn, flute, alto sax, others | Per DELTA decision, see CC scheme above | CC1 vibrato, CC11 dynamics |
+
+Not established: which of these products the Owner owns in which version, and whether SWAM alto sax or the Acoustic Samples alto sax is used. The Owner named "Acoustic Samples alto sax"; I did not find its CC table. **UNVERIFIED.**
+
+## 4. Mapping IRCAM techniques to modelled instruments (proposed rule)
+
+A note's articulation is a token in a small DELTA vocabulary:
+- **Core (modelled instrument plays it):** ordinario/sustain, legato, staccato, sforzando, trill, vibrato, tremolo (strings), pizzicato (strings), muted (where the modelled instrument has mutes).
+- **Extended (IRCAM plays it):** everything in bold in 2.2 plus per-instrument transitions that the modelled instrument cannot do (sul pont <-> ordinario, flatterzunge transitions, etc.).
+The part keeps one expression lane. For a modelled note the lane drives CC1/CC11 as per the unified scheme. For an IRCAM note the engine must translate the same lane into IRCAM's expression source (mod wheel mode, **UNVERIFIED** CC) so a phrase does not jump in level when it switches source.
+Level matching between sources is a one-time calibration per instrument (a gain offset stored with the token), measured from sustained ordinario at equal CC value.
+
+## 5. One instance with keyswitches vs one sampler per articulation
+
+Facts: IRCAM is built as one patch with keyswitch layers (no multi needed). Modelled instruments (SM, SWAM) hold one engine in memory and switch articulation by keyswitch/CC; SWAM strings use under 10 MB each; Sample Modeling instruments are 0.5-0.7 GB each (SOS review). **I have no RAM measurement for IRCAM; the manual gives none.** M0 data: Kontakt 8 with the SM cello is about 830 MB, 3.5% CPU while playing.
+
+Recommendation (to be confirmed by measurement):
+1. **One IRCAM instance per player instrument (e.g. flute), keyswitch-driven**, not one instance per technique. A second instance duplicates sample memory only if layers share no samples; one instance loads only the layers used, and the engine can pre-select the layer. The cost to design for is that a layer change needs a keyswitch before the note (a few ms of lead).
+2. **One modelled instance per voice, separate from IRCAM.** Keeps the unified CC scheme and legato behaviour intact.
+3. A "player" in a DELTA template = modelled instance + (only when used) the IRCAM instance of the same instrument family. The engine can load the IRCAM instance lazily when a part first uses an extended technique, saving RAM for parts that never do.
+4. Measure before fixing the template: RAM and load time of IRCAM flute and cello with Classical-only vs all layers; whether a layer switch is audible-gap-free.
+
+## 6. Free/downloadable libraries with extended techniques
+
+Licence summary, with confidence. Delta is commercial and the Owner's music is commercial, so two questions matter: (A) may music made with the sounds be released commercially, (B) may the samples ship inside Delta.
+
+| Library | Extended techniques | Licence as stated on its page | A: music | B: ship in Delta |
+|---|---|---|---|---|
+| OrchideaSOL (IRCAM Studio On Line subset, 14 instruments, 13,265 notes, mono 44.1k/16) | **Yes**: mutes and many extended techniques (same family as IRCAM Solo) | Audio under the **Ircam Forum License** (registration on Ircam Forum), metadata CC BY 4.0 | **UNVERIFIED**: page says use "for creative purposes" if compliant; licence text not read | **UNVERIFIED, assume NO** until the Forum licence is read |
+| University of Iowa MIS | Few (arco, pizz, vibrato / non-vibrato; more techniques announced) | "may be downloaded and used for any projects, without restrictions" | Yes (wording) | Not stated; ask the university |
+| Sonatina Symphonic Orchestra | Some (col legno, tremolo, harmonics, spiccato) | CC Sampling Plus 1.0 (text not read); some source samples of unclear origin | Probably yes | **UNVERIFIED**, origin risk |
+| VSCO 2 Community Edition | Mostly conventional | **CC0** | Yes | Yes |
+| Versilian Community Sample Library (VCSL) | Broad instrument range, mostly conventional articulations | CC0 | Yes | Yes |
+| Philharmonia Orchestra samples | Not stated | Free for use in commercial works; **may not be sold or provided as samples or a sampler instrument** | Yes | **NO** (a sampler is exactly what Delta would be) |
+| Karoryfer "Vengeful" strings (Cello, Viola, Violin, Bass) | **Yes: "wide range of extended techniques"** | Marked "Commercial" (paid) on the SFZ list; terms not read | Paid licence | Not for free redistribution |
+| Karoryfer CC0 strings (Bigcat Cello, Meatbass, String Cyborgs...) | Little | CC0-1.0 | Yes | Yes |
+
+Conclusion: the only broad extended-technique source that is free is OrchideaSOL, and its licence is the gating question. If the Ircam Forum licence permits commercial music but not redistribution, it can be a **private source for Bartek's own sessions** (like IRCAM Solo itself), not something Delta bundles. Delta must not ship any non-CC0 library inside its installer without a separate written licence. For shipped content only CC0 (VSCO, VCSL) is clearly safe.
+Next step for licence certainty: read the Ircam Forum licence, the CC Sampling Plus 1.0 text, and the Karoryfer terms.
+
+## 7. Decisions needed from Bartek
+
+1. Confirm the vocabulary split in section 4 (core vs extended) and that the engine, not the user, routes a note to IRCAM.
+2. Accept the keyswitch-in-one-instance recommendation for a measured trial (flute and cello) on the Mac.
+3. Name the exact modelled alto sax and flute/oboe/clarinet products in the template (SWAM or Acoustic Samples or Sample Modeling).
+4. Decide whether to chase OrchideaSOL: register with Ircam Forum and read the licence (private use only unless the licence says otherwise).
+5. Set IRCAM reverb off and expression = mod wheel in the saved state for every IRCAM instance (Mac action).
