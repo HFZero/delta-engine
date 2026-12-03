@@ -657,31 +657,30 @@ TEST_CASE("acoustics: hall switch large to small remaps sources instead of faili
     auto r = rig.send(R"({"id":1,"cmd":"acoustics.hall.set","hall":"steel_tank"})");
     REQUIRE(isOk(r));
     CHECK(r["hall"].toString() == "steel_tank");
-    // named: the hall's nearest / default position
+    // A19: everything keeps its place relative to the mic array; the named seat becomes coordinates and keeps its directivity
     const auto t = remapOf(r, "T");
     REQUIRE(t.isObject());
     CHECK(t["from"]["position"].toString() == "concertmaster");
-    CHECK(t["to"]["position"].toString().isNotEmpty());
-    CHECK(t["reason"].toString().isNotEmpty());
-    // coordinates: clamped into the region [1,1,0 .. 7,4,1.5]
+    CHECK(t["to"]["position"].isVoid());
+    CHECK(t["to"]["directivity"].toString() == "strings");
+    CHECK(t["reason"].toString().contains("mic array"));
+    for (const char* tok : { "T", "U", "V", "W" })
+    {
+        const auto m = remapOf(r, tok);
+        REQUIRE(m.isObject());
+        const double x = m["to"]["x"], y = m["to"]["y"], z = m["to"]["z"];
+        CHECK((x >= 1.0 && x <= 7.0 && y >= 1.0 && y <= 4.0 && z >= 0.0 && z <= 1.5)); // inside the tank's source region
+    }
     const auto u = remapOf(r, "U");
-    REQUIRE(u.isObject());
-    CHECK(static_cast<double>(u["to"]["x"]) == Catch::Approx(7.0));
-    CHECK(static_cast<double>(u["to"]["y"]) == Catch::Approx(4.0));
-    CHECK(static_cast<double>(u["to"]["z"]) == Catch::Approx(1.5));
-    CHECK(static_cast<double>(u["to"]["az"]) == Catch::Approx(10.0));
-    const auto v = remapOf(r, "V");
-    REQUIRE(v.isObject());
-    CHECK(static_cast<double>(v["to"]["y"]) == Catch::Approx(4.0));
-    CHECK(static_cast<double>(v["to"]["x"]) == Catch::Approx(5.0));
+    CHECK(u["reason"].toString().contains("pulled in")); // 30 m from the array does not fit a 7 m tank
 
     // the store and the library agree, and every source is live again
     settle(rig);
     auto st = statusOf(rig);
     for (const char* tok : { "T", "U", "V", "W" })
         CHECK(static_cast<bool>(sourceOf(st, tok)["attached"]));
-    CHECK(static_cast<double>(sourceOf(st, "U")["placement"]["x"]) == Catch::Approx(7.0));
-    CHECK(sourceOf(st, "T")["placement"]["position"].toString() == t["to"]["position"].toString());
+    CHECK(static_cast<double>(sourceOf(st, "U")["placement"]["x"]) == Catch::Approx(static_cast<double>(u["to"]["x"])));
+    CHECK(sourceOf(st, "T")["placement"]["directivity"].toString() == "strings");
     CHECK(st["lastError"].isVoid());
 
     // and it sounds
@@ -703,18 +702,21 @@ TEST_CASE("acoustics: hall switch small to large with out-of-range coordinates",
 
     auto r = rig.send(R"({"id":1,"cmd":"acoustics.hall.set","hall":"cathedral_gothic"})");
     REQUIRE(isOk(r));
-    CHECK(remapOf(r, "T").isObject());
-    const auto u = remapOf(r, "U");
-    REQUIRE(u.isObject());
-    CHECK(static_cast<double>(u["to"]["y"]) == Catch::Approx(18.0));
-    CHECK(static_cast<double>(u["to"]["x"]) == Catch::Approx(5.0));
+    for (const char* tok : { "T", "U" })
+    {
+        const auto m = remapOf(r, tok);
+        REQUIRE(m.isObject());
+        const double x = m["to"]["x"], y = m["to"]["y"];
+        CHECK((x >= 2.0 && x <= 100.0 && y >= 18.0 && y <= 47.0)); // the cathedral's source region
+        CHECK(m["reason"].toString().contains("mic array"));
+    }
     settle(rig);
     auto st = statusOf(rig);
     for (const char* tok : { "T", "U" })
         CHECK(static_cast<bool>(sourceOf(st, tok)["attached"]));
 }
 
-TEST_CASE("acoustics: a position that exists in both halls stays; a disabled hall switch remaps too", "[acoustics][remap]")
+TEST_CASE("acoustics: a position that exists in both halls follows the mic array too; a disabled hall switch remaps as well", "[acoustics][remap]")
 {
     Rig rig;
     REQUIRE(isOk(rig.load("T")));
@@ -722,9 +724,10 @@ TEST_CASE("acoustics: a position that exists in both halls stays; a disabled hal
     REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"T","position":"concertmaster"})")));
     auto r = rig.send(R"({"id":1,"cmd":"acoustics.hall.set","hall":"cathedral_gothic"})");
     REQUIRE(isOk(r));
-    CHECK(r["remapped"].size() == 0);
+    CHECK(r["remapped"].size() == 1);
     settle(rig);
-    CHECK(sourceOf(statusOf(rig), "T")["placement"]["position"].toString() == "concertmaster");
+    CHECK(sourceOf(statusOf(rig), "T")["placement"]["position"].isVoid()); // coordinates now, not the cathedral's own 'concertmaster'
+    CHECK(sourceOf(statusOf(rig), "T")["placement"]["directivity"].toString().isNotEmpty());
     CHECK(static_cast<bool>(sourceOf(statusOf(rig), "T")["attached"]));
 
     REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.disable"})")));
@@ -733,13 +736,42 @@ TEST_CASE("acoustics: a position that exists in both halls stays; a disabled hal
     REQUIRE(isOk(d));
     const auto u = remapOf(d, "U");
     REQUIRE(u.isObject());
-    CHECK(static_cast<double>(u["to"]["x"]) == Catch::Approx(34.0)); // foyer region [2,2,0 .. 34,13,3]
-    CHECK(static_cast<double>(u["to"]["y"]) == Catch::Approx(13.0));
+    CHECK((static_cast<double>(u["to"]["x"]) >= 2.0 && static_cast<double>(u["to"]["x"]) <= 34.0)); // foyer region [2,2,0 .. 34,13,3]
+    CHECK((static_cast<double>(u["to"]["y"]) >= 2.0 && static_cast<double>(u["to"]["y"]) <= 13.0));
     // enabling afterwards works with the stored, remapped placements
     REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.enable"})")));
     REQUIRE(isOk(rig.load("U")));
     rig.acoustics.reconcile();
     CHECK(static_cast<bool>(sourceOf(statusOf(rig), "U")["attached"]));
+}
+
+TEST_CASE("acoustics: a source squeezed by a small hall gets its original distance back", "[acoustics][remap]")
+{
+    Rig rig;
+    REQUIRE(isOk(rig.load("U")));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.enable","hall":"cathedral_gothic","mix":"blumlein"})")));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"U","x":52,"y":30,"z":1.0,"az":170})")));
+    settle(rig);
+    auto there = rig.send(R"({"id":1,"cmd":"acoustics.hall.set","hall":"steel_tank"})");
+    REQUIRE(isOk(there));
+    REQUIRE(remapOf(there, "U").isObject());
+    settle(rig);
+    auto back = rig.send(R"({"id":1,"cmd":"acoustics.hall.set","hall":"cathedral_gothic","mix":"blumlein"})");
+    REQUIRE(isOk(back));
+    settle(rig);
+    const auto pl = sourceOf(statusOf(rig), "U")["placement"];
+    CHECK(static_cast<double>(pl["x"]) == Catch::Approx(52.0).margin(0.02));
+    CHECK(static_cast<double>(pl["y"]) == Catch::Approx(30.0).margin(0.02));
+    CHECK(static_cast<double>(pl["z"]) == Catch::Approx(1.0).margin(0.02));
+    CHECK(static_cast<double>(pl["az"]) == Catch::Approx(170.0).margin(0.1));
+    // a move in between forgets the original distance (the new placement is the truth)
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.hall.set","hall":"steel_tank"})")));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"U","x":3,"y":2,"z":1,"az":0})")));
+    settle(rig);
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.hall.set","hall":"cathedral_gothic","mix":"blumlein"})")));
+    settle(rig);
+    const auto moved = sourceOf(statusOf(rig), "U")["placement"];
+    CHECK(static_cast<double>(moved["x"]) != Catch::Approx(52.0).margin(1.0));
 }
 
 TEST_CASE("acoustics: retryWhilePending retries only the pending hand-off, within its budget", "[acoustics][retry]")

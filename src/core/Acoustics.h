@@ -37,6 +37,7 @@ struct AcousticsPlacement
     juce::String position; // non-empty = named stage position (x..az ignored)
     float x = 0.0f, y = 0.0f, z = 0.0f, az = 0.0f;
     float el = 0.0f; // elevation in degrees (-90..90), coordinate placements only; rendered via dacoust_live >= 1.2.0
+    juce::String directivity; // coordinate placements only: a directivity of the library (directivity.json), e.g. kept from the stage position the source left; empty = omni
     bool named() const { return position.isNotEmpty(); }
     juce::var toVar() const;
     static std::optional<AcousticsPlacement> fromVar(const juce::var& v, juce::String& error);
@@ -158,6 +159,15 @@ private:
         std::optional<AcousticsPlacement> pending; // a move the library has not taken yet
         int tries = 0;
     };
+    /** A19: the layout of a source relative to the mic array of the hall it was last placed in ({d, theta, face, z}, see dacoust_stage_to_rel).
+        Kept across hall switches so that a smaller hall that squeezed a source does not lose its original distance. Valid only while the
+        stored placement is still `expected` (not moved since the switch that made it) and no mic override is set. */
+    struct RelEntry
+    {
+        float rel[4] = { 0, 0, 0, 0 };
+        AcousticsPlacement expected;
+    };
+    std::map<juce::String, RelEntry> relCache; // opMutex
     struct Live; // library object + sink (defined in the .cpp)
 
     juce::var statusLocked() const;
