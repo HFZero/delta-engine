@@ -247,3 +247,22 @@ BBC strings are dropped (the Owner no longer uses them); the BBC row in 9.2 is a
 3. **The same class covers future AI-generated or procedural instruments:** a generative profile declares trigger, parameters, and whether it is tempo-synced. This is a requirement for the open model, so worth confirming as a profile type.
 
 **To verify:** identify the products behind `SA_` and `SMOT_`; what Symphonic Motions' two parts do (clock sync, what the controls are); whether `SA_` is the Owner's "Symphonix".
+
+### 9.9 Prefixes decoded from `master_registry_taxonomy.yaml` (Owner, 2026-12-03)
+
+Source: Mac `Orchestral_Taxonomy_System/registry/master_registry_taxonomy.yaml` (V_Set vendors, L_Set libraries, S_Set section sizes). This supersedes the guesses in 9.2, 9.3 and 9.8; profiles are built on these registry tokens.
+
+| Template prefix | Registry token | Meaning |
+|---|---|---|
+| `SM_` | V `SM` | Sample Modeling (vendor) |
+| `Ens`, `Ch`, `Solo`, `Div`, `Tutti`, `Sml`, `Big` in track names | S_Set | Section size/scale. `SM_<grp>_Ens` = Ensemble (symphonic), `_Ch_` = Chamber |
+| `SecA/B/C` | S_Set `A/B/C` | "A/B/C Section": three named sections of the Chamber size class (separate sections, e.g. for divisi), not three sizes or mic setups |
+| `SA_` (Swarms parts) | V `SFA` (Spitfire Audio), L `SWRM` | Swarms (the folder is "Swarms \| SFA"). Template track prefix `SA` is not in the registry as such; the registry vendor token is `SFA` |
+| `SMOT_` | L `SMT` | Symphonic Motions (Spitfire Audio, per the folder) |
+| `FS_`, `IS_` | L `FS`, L `IS` | Frozen Strings, Intimate Strings (Spitfire Audio, folders `_SFA`) |
+| `LIK_` | L `LIK`, V `PLSA` | Liikkuva, Pulse Audio |
+| `HFI_` | L `HFI` | Hello Free Instruments (a library; its vendor is not in V_Set) |
+| `EO2_` | L `EO` | Epic Orchestra (vendor not in V_Set; "2" read as version, UNVERIFIED) |
+| `BBC_` | V `BBC` | Dropped by the Owner, not carried into Delta |
+
+Consequences: (1) the `EO2_`/`HFI_` "VSL free strings" are Epic Orchestra and Hello Free Instruments; the Owner's "free VSL" claim and these vendors' licences still need confirming. (2) Registry tokens (vendor, library, instrument, section size) are the keys for profiles; a profile is addressed as vendor + library + instrument + section. (3) `SA_` should be normalised to `SFA` when the template becomes data. (4) Techniques for these libraries are not in the registry sources read here beyond names; unchanged.
