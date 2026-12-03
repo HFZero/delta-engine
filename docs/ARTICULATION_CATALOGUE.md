@@ -37,7 +37,7 @@ Common to all winds/strings: ordinario (3 dynamic layers, almost no vibrato), sf
 - **Violin / Viola / Cello / Bass:** non-vibrato, tremolo, pizzicato (secco, l.vib, **Bartok**), sul tasto, sul ponticello (+tremolo, +transitions), pressured<->ordinario, **col legno battuto/tratto, artificial harmonics (+tremolo), natural-harmonic glissandi (up/down, 3 speeds), behind the bridge, behind the fingerboard, on the bridge, on the tailpiece, on the tuning pegs, hit on body, on the frog (viola/cello)**, mutes (sordina, piombo). String select (G/D/A/E) keyswitches on the string family.
 
 ### 2.3 How techniques are selected
-- Each instrument is one UVI patch family with **keyswitch layers** ("Classical KS", "Extended KS", "Transitions KS", sub-menus such as Trills, FX, Finger Modes, Glissando Menu). Layers are chosen from the UI or by a note, not one patch per articulation. Keyswitch note numbers are listed per instrument in the manual (pp. 10-49) and differ by instrument and layer. The same note number means different things in different layers, so the engine must track the active layer.
+- Each instrument has **keyswitch layers** ("Classical KS", "Extended KS", "Transitions KS", sub-menus such as Trills, FX, Finger Modes, Glissando Menu), offered as separate presets; the Owner's template loads each as its own part (section 5). Keyswitch note numbers are listed per instrument in the manual (pp. 10-49) and differ by instrument and layer. The same note number means different things in different layers, so the engine must track the active layer.
 - Convention: keyswitches 60 = C3 (same as the UVI Workstation and Cubase; see `delta-midi/docs/active-integration/11_REMOTE_ARTICULATION_MAPS_AND_PRESET_CARDS_DRAFT.md`). The manual's instrument ranges use 60 = C4.
 - Some items open "menus" (Multiphonics Menu, Glissando Slow/Medium/Fast Menu), i.e. a second selection step. **UNVERIFIED:** whether a menu entry can be chosen by one keyswitch note or needs a second one; check on the Mac.
 - Manual typo to watch: trombone Mute Straight and Mute Harmon list different notes on pp. 29 and 30. Verify on the instrument.
@@ -46,7 +46,7 @@ Common to all winds/strings: ordinario (3 dynamic layers, almost no vibrato), sf
 ### 2.4 Controls (UI page 8-9) and what the manual does not say
 - Play modes: Polyphonic, Monophonic, Legato, Poly Legato, Portamento, Poly Portamento (+ Portamento On Pedal, Range, Time, Auto).
 - Expression mode: Velocity / Modwheel / Poly Aftertouch / MPE. Dynamic Amount and Curve remap the chosen source. Timbre "Color". Equalizer +-15 dB. **IR Reverb block with Power, Dry, Wet** (this is the reverb to switch off).
-- **NOT in the manual text read:** any CC numbers, microphone controls, RAM figures, the velocity-versus-crossfade mechanism. The default expression mode is therefore a Mac check item: set Expression = Modwheel (CC1) or the closest option and measure whether the unified CC scheme can drive it. Disk: 10.53 GB.
+- **NOT in the manual text read:** any CC numbers, microphone controls, RAM figures, the velocity-versus-crossfade mechanism. The default expression mode is therefore a Mac check item (the template parts named `KSWh` suggest the wheel is used): set Expression = Modwheel (CC1) or the closest option and measure whether the unified CC scheme can drive it. Disk: 10.53 GB.
 
 ## 3. Modelled instruments
 
@@ -68,15 +68,28 @@ A note's articulation is a token in a small DELTA vocabulary:
 The part keeps one expression lane. For a modelled note the lane drives CC1/CC11 as per the unified scheme. For an IRCAM note the engine must translate the same lane into IRCAM's expression source (mod wheel mode, **UNVERIFIED** CC) so a phrase does not jump in level when it switches source.
 Level matching between sources is a one-time calibration per instrument (a gain offset stored with the token), measured from sustained ordinario at equal CC value.
 
-## 5. One instance with keyswitches vs one sampler per articulation
+## 5. How IRCAM is actually split, and what that means for RAM (revised after the Owner's template)
 
-Facts: IRCAM is built as one patch with keyswitch layers (no multi needed). Modelled instruments (SM, SWAM) hold one engine in memory and switch articulation by keyswitch/CC; SWAM strings use under 10 MB each; Sample Modeling instruments are 0.5-0.7 GB each (SOS review). **I have no RAM measurement for IRCAM; the manual gives none.** M0 data: Kontakt 8 with the SM cello is about 830 MB, 3.5% CPU while playing.
+**Correction (2026-12-03):** my first version recommended one IRCAM instance per instrument driven by keyswitches. That is not workable and the Owner's Cubase template shows why. Source: Mac `~/DELTA-Agent-Lab/reaper-discovery/orchestra_map_draft.tsv` (read-only analysis of `vep_2machines_test_template.cpr`, 2026-11-24).
 
-Recommendation (to be confirmed by measurement):
-1. **One IRCAM instance per player instrument (e.g. flute), keyswitch-driven**, not one instance per technique. A second instance duplicates sample memory only if layers share no samples; one instance loads only the layers used, and the engine can pre-select the layer. The cost to design for is that a layer change needs a keyswitch before the note (a few ms of lead).
-2. **One modelled instance per voice, separate from IRCAM.** Keeps the unified CC scheme and legato behaviour intact.
-3. A "player" in a DELTA template = modelled instance + (only when used) the IRCAM instance of the same instrument family. The engine can load the IRCAM instance lazily when a part first uses an extended technique, saving RAM for parts that never do.
-4. Measure before fixing the template: RAM and load time of IRCAM flute and cello with Classical-only vs all layers; whether a layer switch is audible-gap-free.
+### 5.1 What the template does
+IRCAM Solo 2 lives in one VEP slot (with the AS library), and **every IRCAM "technique group" is a separate UVI part on its own MIDI channel**: 159 MIDI tracks for 16 instruments. Track names follow `IR2_<inst>_<group>_<mode>`:
+- Winds, brass: 3 parts per instrument: `Cls_KSWh` (classical keyswitches), `Ext_KSWh` (extended), `Trns_KSWh` (transitions). Alto sax has a fourth, `Eff_KS`. Trombone also `Trns_Chrom`. Accordion 5, harp 2, guitar 2.
+- Strings: 21-23 parts each. `Cls_KSWh`, `Sord_KSWh` (muted), `Trns_*` (Chrom, cresc_to_dim, Ord_to_Press / SP / ST / Trem, SP_to_ST), and **one part per extended technique**: `Ext_AH_ByStr` (artificial harmonics), `AH_Trem`, `BBridge`, `CLeg_Batt`, `CLeg_Trtt`, `Hit_Body`, `NH_Gliss_KS`, `TunPegs`, `PizzBartok_ByStr`, `SP_ByStr`, `SP_Trem`, `ST_ByStr`, `ST_Trem`.
+- Tuba: 16 parts, one per extended technique (AltFing, Bisbig, Cuivre, VoxFilt, Flz_PlaySing, Eff, Altiss, Sord, PedTone, PlaySing, QtrTone, SglTng, Slap).
+- Suffixes: `KSWh` = keyswitch part also driven by wheel (mod wheel expression, **UNVERIFIED** reading), `KS` = keyswitch only, `ByStr` = "by string" mode (string choice per note).
+- The modelled libraries are the opposite: one part per instrument voice (AS winds/brass: 33 and 18 channels on one port; SM strings 41), articulation inside the instrument.
+- A single VEP port has 16 channels, so one string instrument (21 parts) spans two ports.
+
+### 5.2 Why one instance per instrument does not work (what is known, what is inferred)
+Known: the Owner states it cannot be done that way, and his template uses one part per technique group. Known from the manual: each preset exposes one keyswitch layer map (pp. 10-49), the same note number means different things in the Classical, Extended and Transitions layers, "ByStr" modes keep string-select state, and menu entries need a second selection. The manual also says a MIDI note can switch layers, so one preset could in principle be keyswitched, but a keyswitch must arrive before the note and changes the layer for everything sounding, which breaks overlapping notes with different techniques (a legato line with a sul pont note on top). **This reason is my inference; confirm it with the Owner.** The robust rule either way: **send each note to the part that holds its technique**, which gives per-note, overlap-safe selection.
+
+### 5.3 Consequences for Delta (proposal)
+1. **Articulation -> part routing table per instrument** in the DELTA Registry (the token for a player maps to a set of parts), derived from the template: e.g. `Vc` + `sul_pont` -> `IR2_Vc_Ext_SP_ByStr`. The engine, not the user, picks the part per note. The per-note keyswitch then is only the part's internal setting (string select, etc.).
+2. **The cost is RAM**: a string player is about 22 parts, 16 instruments are 159 parts. I have no per-part RAM measurement (the manual gives none; disk 10.53 GB for the whole library). **Lazy loading is the main lever:** Delta knows from the score which articulations a part uses, so it loads only the parts that appear (always `Cls` and `Trns` as needed; extended parts on demand). Loading time of a part is the other unknown.
+3. **One expression lane:** every part of one player receives the same CC lane (the wheel/CC the `KSWh` parts follow, matched to CC1/CC11 of the modelled instrument). Parts that are not sounding need no data.
+4. **Do not duplicate what modelling does.** Classical IRCAM parts (`Cls`, `Sord`, many `Trns`) overlap with the modelled instrument. Candidate rule: load IRCAM only for `Ext_*` parts and for transitions modelling cannot do; load `Cls` only for instruments with no modelled equivalent (accordion, guitar, harp, tuba, English horn is absent anyway).
+5. **To measure on the Mac before fixing the design:** RAM and load time per part (cello: `Cls`, one `Ext_SP_ByStr`, `Trns_Ord_to_SP`); whether a part that is loaded but silent costs CPU; whether the 16-channel-per-port limit applies inside the Delta engine (it should not: the engine addresses parts directly, no VEP).
 
 ## 6. Free/downloadable libraries with extended techniques
 
@@ -99,7 +112,7 @@ Next step for licence certainty: read the Ircam Forum licence, the CC Sampling P
 ## 7. Decisions needed from Bartek
 
 1. Confirm the vocabulary split in section 4 (core vs extended) and that the engine, not the user, routes a note to IRCAM.
-2. Accept the keyswitch-in-one-instance recommendation for a measured trial (flute and cello) on the Mac.
+2. Accept the part-per-technique routing with lazy loading (section 5) and a measured trial on the Mac (cello parts).
 3. Name the exact modelled alto sax and flute/oboe/clarinet products in the template (SWAM or Acoustic Samples or Sample Modeling).
 4. Decide whether to chase OrchideaSOL: register with Ircam Forum and read the licence (private use only unless the licence says otherwise).
 5. Set IRCAM reverb off and expression = mod wheel in the saved state for every IRCAM instance (Mac action).
