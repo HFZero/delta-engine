@@ -3,11 +3,11 @@ cc(p, d) -> CC overrides for a note of pitch p (MIDI 60..84) at the IRCAM dynami
 import json, os
 import numpy as np
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
-_L = json.load(open(f"{DATA}/level3.json")); _E = json.load(open(f"{DATA}/eq.json"))["global"]; DYN = _L["dyn"]
+_L = json.load(open(f"{DATA}/" + os.environ.get("TIMBRE_LEVEL", "level3.json"))); _E = json.load(open(f"{DATA}/eq.json"))["global"]; DYN = _L["dyn"]
 ALLM = {109: 127, 110: 127, 111: 127}; MIX = {109: 127, 110: 0, 111: 2}
 def _p(p): return min(84, max(60, int(round(p))))
 def mics(p): return ALLM if _L["curves"][str(_p(p))]["cfg"] == "all" else MIX
-def cc11(p, d): return int(round(float(np.interp(min(105, max(30, d)), DYN, _L["table"][str(_p(p))]))))
+def cc11(p, d): return int(round(float(np.interp(min(DYN[-1], max(DYN[0], d)), DYN, _L["table"][str(_p(p))]))))
 def cc_for_level(p, level_db, cfg=None):
     """wind CC giving the steady total-power level (dB, dry mono) at pitch p with mic config cfg ('mix'/'all', default the rule's); no extrapolation below the
     lowest calibrated wind (15): the wind response falls off steeply there"""
