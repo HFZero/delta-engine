@@ -1,7 +1,7 @@
 # Generates the bassoon library profiles and performers/bassoon_1.performer.json from the oboe ones (same scheme, bassoon keyswitch numbers).
 # Keyswitch notes: IRCAM Solo Instruments 2 "08 Bassoon" preset layer names, read from the loaded presets 2026-12-04 (= manual p.18-19). The bassoon keyswitches
-# sit an octave lower than the other woodwinds: C0 = 24 (verified by render: D#0 = 27 selects staccato). A#0 = 34 (Transitions: chromatic scale) is also
-# the bassoon's lowest note Bb1, so Bb1 cannot be played on the Transitions part.
+# sit at C0..A#0 = 24..34 in the factory presets (verified by render: D#0 = 27 selects staccato); A#0 = 34 is also the bassoon's lowest note Bb1.
+# The engine states move them one octave down with scripts/ircam_ks_transpose.py (-12): C-1..A#-1 = 12..22, below the playing range (Owner's request 2026-12-04).
 # Level trims come from scripts/timbre/data/bassoon_scan.json (scripts/demo/bassoon_scan.py), see the rule below.
 import json, os
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -12,20 +12,20 @@ def tech(id, path, note, extra=None):
     return t
 P = "PROPOSED token (not in Master Registry v1.9.0)."
 KS = {
- "cls": ("Cls", "Classical", [("ordinario","Ord",24,None),("vibrato","Vib",25,P+" Sampled vibrato (IRCAM 'Vibrato'); as on the oboe."),("sforzando","sfz",26,None),("staccato","Stac",27,None),
-         ("flutter","Flz",28,"IRCAM 'Flatterzunge'."),("trill_min2","Trill",29,"Trill of a minor second."),("trill_maj2","TrillMaj2",30,P+" Trill of a major second."),
-         ("fixed_0_5s","Fixed05",31,P+" fixed duration 0.5 s, not mapped in the performer"),("fixed_1s","Fixed1",32,P+" fixed duration 1 s, not mapped in the performer"),
-         ("fortepiano","sfp",33,"IRCAM 'Fortepiano'.")]),
- "ext": ("Ext", "Extended", [("mute_ordinario","MuteOrd",24,P+" Muted ordinario (as on the oboe)."),("quartertones","QtrTone",25,"Quartertones ordinario."),
-         ("harmonic_fingering","NH",26,"IRCAM 'Harmonic Fingering' (as on the oboe)."),("multiphonics","Mphon",27,P+" Multiphonics menu (the preset's default menu entry)."),
-         ("blow_without_reed","BlowNoReed",28,P+" Blowing without the reed (as on the oboe).")]),
- "trns": ("Trns", "Transitions", [("ordinario_t","OrdT",24,P+" Ordinario of the Transitions preset."),("crescendo","cresc",25,None),("crescendo_decrescendo","swell",26,None),
-         ("decrescendo","dim",27,None),
-         ("throat_gliss_down_slow","ThroatGlissDnSlow",28,P+" Throat glissando down, slow (Gliss is in the registry, the throat/direction/speed variants are not)."),
-         ("throat_gliss_down_med","ThroatGlissDnMed",29,P+" Throat glissando down, medium."),("throat_gliss_down_fast","ThroatGlissDnFast",30,P+" Throat glissando down, fast."),
-         ("throat_gliss_up_slow","ThroatGlissUpSlow",31,P+" Throat glissando up, slow."),("throat_gliss_up_med","ThroatGlissUpMed",32,P+" Throat glissando up, medium."),
-         ("throat_gliss_up_fast","ThroatGlissUpFast",33,P+" Throat glissando up, fast."),
-         ("chromatic_scale","ChromScale",34,P+" Chromatic scale gesture (registry Chrom is a harmony token, not a technique). Keyswitch A#0 = 34 = Bb1.")]),
+ "cls": ("Cls", "Classical", [("ordinario","Ord",12,None),("vibrato","Vib",13,P+" Sampled vibrato (IRCAM 'Vibrato'); as on the oboe."),("sforzando","sfz",14,None),("staccato","Stac",15,None),
+         ("flutter","Flz",16,"IRCAM 'Flatterzunge'."),("trill_min2","Trill",17,"Trill of a minor second."),("trill_maj2","TrillMaj2",18,P+" Trill of a major second."),
+         ("fixed_0_5s","Fixed05",19,P+" fixed duration 0.5 s, not mapped in the performer"),("fixed_1s","Fixed1",20,P+" fixed duration 1 s, not mapped in the performer"),
+         ("fortepiano","sfp",21,"IRCAM 'Fortepiano'.")]),
+ "ext": ("Ext", "Extended", [("mute_ordinario","MuteOrd",12,P+" Muted ordinario (as on the oboe)."),("quartertones","QtrTone",13,"Quartertones ordinario."),
+         ("harmonic_fingering","NH",14,"IRCAM 'Harmonic Fingering' (as on the oboe)."),("multiphonics","Mphon",15,P+" Multiphonics menu (the preset's default menu entry)."),
+         ("blow_without_reed","BlowNoReed",16,P+" Blowing without the reed (as on the oboe).")]),
+ "trns": ("Trns", "Transitions", [("ordinario_t","OrdT",12,P+" Ordinario of the Transitions preset."),("crescendo","cresc",13,None),("crescendo_decrescendo","swell",14,None),
+         ("decrescendo","dim",15,None),
+         ("throat_gliss_down_slow","ThroatGlissDnSlow",16,P+" Throat glissando down, slow (Gliss is in the registry, the throat/direction/speed variants are not)."),
+         ("throat_gliss_down_med","ThroatGlissDnMed",17,P+" Throat glissando down, medium."),("throat_gliss_down_fast","ThroatGlissDnFast",18,P+" Throat glissando down, fast."),
+         ("throat_gliss_up_slow","ThroatGlissUpSlow",19,P+" Throat glissando up, slow."),("throat_gliss_up_med","ThroatGlissUpMed",20,P+" Throat glissando up, medium."),
+         ("throat_gliss_up_fast","ThroatGlissUpFast",21,P+" Throat glissando up, fast."),
+         ("chromatic_scale","ChromScale",22,P+" Chromatic scale gesture (registry Chrom is a harmony token, not a technique). Keyswitch A#-1 = 22 (factory A#0 = 34, moved).")]),
 }
 for k, (C, name, ts) in KS.items():
     d = load(f"ircam_solo2_oboe_{k}")
@@ -34,7 +34,7 @@ for k, (C, name, ts) in KS.items():
     d["expression"]["vibrato"]["note"] = "The bassoon samples have no vibrato control (the Classical preset has a sampled 'Vibrato' layer, token Vib). Composer CC1 (vibrato) is dropped for this part, because CC1 is its dynamics."
     d["techniques"] = [tech(*t) for t in ts]
     d["provenance"] = {"sources": ["IRCAM Solo Instruments 2 manual p.18-19", "layer names of the loaded presets (engine state IR_Bn_*, 2026-12-04)"], "verified_by_owner": False,
-                       "unverified": ["Keyswitch numbers from the layer names (C0=24, render-checked on Stac); others heard-checked by level only."]}
+                       "unverified": ["Keyswitches moved one octave down in the engine state (C-1=12, scripts/ircam_ks_transpose.py); render-checked on Stac (factory) and Ord/cresc (moved), others by level only."]}
     json.dump(d, open(f"{R}/profiles/ircam_solo2_bassoon_{k}.profile.json", "w"), indent=2)
 m = load("as_oboe_modelled")
 m["profile_id"] = "as.bassoon.modelled"; m["key"]["I"] = ["Bsn"]

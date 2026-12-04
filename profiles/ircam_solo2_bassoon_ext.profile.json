@@ -29,7 +29,7 @@
     ],
     "verified_by_owner": false,
     "unverified": [
-      "Keyswitch numbers from the layer names (C0=24, render-checked on Stac); others heard-checked by level only."
+      "Keyswitches moved one octave down in the engine state (C-1=12, scripts/ircam_ks_transpose.py); render-checked on Stac (factory) and Ord/cresc (moved), others by level only."
     ]
   },
   "expression": {
@@ -59,7 +59,7 @@
       "support": "native",
       "select": {
         "method": "keyswitch",
-        "note": 24
+        "note": 12
       },
       "overlap": "global_state",
       "note": "PROPOSED token (not in Master Registry v1.9.0). Muted ordinario (as on the oboe)."
@@ -70,7 +70,7 @@
       "support": "native",
       "select": {
         "method": "keyswitch",
-        "note": 25
+        "note": 13
       },
       "overlap": "global_state",
       "note": "Quartertones ordinario."
@@ -81,7 +81,7 @@
       "support": "native",
       "select": {
         "method": "keyswitch",
-        "note": 26
+        "note": 14
       },
       "overlap": "global_state",
       "note": "IRCAM 'Harmonic Fingering' (as on the oboe)."
@@ -92,7 +92,7 @@
       "support": "native",
       "select": {
         "method": "keyswitch",
-        "note": 27
+        "note": 15
       },
       "overlap": "global_state",
       "note": "PROPOSED token (not in Master Registry v1.9.0). Multiphonics menu (the preset's default menu entry)."
@@ -103,7 +103,7 @@
       "support": "native",
       "select": {
         "method": "keyswitch",
-        "note": 28
+        "note": 16
       },
       "overlap": "global_state",
       "note": "PROPOSED token (not in Master Registry v1.9.0). Blowing without the reed (as on the oboe)."

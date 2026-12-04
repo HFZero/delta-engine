@@ -11,11 +11,11 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)) + "/../timbre")
 PITCHES = list(range(34, 77, 3))
 SHORT = ("Stac",)   # short sounds: level 0..0.25 s after the onset, against the sustained IRCAM Ord (0.3..1.3 s)
-# IRCAM Solo Instruments 2, Bassoon (08): keyswitch layers read from the loaded presets 2026-12-04, C0 = 24 (verified by render: D#0 = 27 selects staccato), = manual p.18-19
-KS = {"cls": ("IR_Bn_Cls", [("Ord", 24), ("Vib", 25), ("sfz", 26), ("Stac", 27), ("Flz", 28), ("Trill", 29), ("TrillMaj2", 30), ("Fixed05", 31), ("Fixed1", 32), ("sfp", 33)]),
-      "ext": ("IR_Bn_Ext", [("MuteOrd", 24), ("QtrTone", 25), ("NH", 26), ("Mphon", 27), ("BlowNoReed", 28)]),
-      "trns": ("IR_Bn_Trns", [("OrdT", 24), ("cresc", 25), ("swell", 26), ("dim", 27), ("ThroatGlissDnSlow", 28), ("ThroatGlissDnMed", 29), ("ThroatGlissDnFast", 30),
-                              ("ThroatGlissUpSlow", 31), ("ThroatGlissUpMed", 32), ("ThroatGlissUpFast", 33), ("ChromScale", 34)])}
+# IRCAM Solo Instruments 2, Bassoon (08): keyswitch layers read from the loaded presets 2026-12-04, factory C0 = 24 (= manual p.18-19), moved one octave down in the engine states (scripts/ircam_ks_transpose.py -12): C-1 = 12
+KS = {"cls": ("IR_Bn_Cls", [("Ord", 12), ("Vib", 13), ("sfz", 14), ("Stac", 15), ("Flz", 16), ("Trill", 17), ("TrillMaj2", 18), ("Fixed05", 19), ("Fixed1", 20), ("sfp", 21)]),
+      "ext": ("IR_Bn_Ext", [("MuteOrd", 12), ("QtrTone", 13), ("NH", 14), ("Mphon", 15), ("BlowNoReed", 16)]),
+      "trns": ("IR_Bn_Trns", [("OrdT", 12), ("cresc", 13), ("swell", 14), ("dim", 15), ("ThroatGlissDnSlow", 16), ("ThroatGlissDnMed", 17), ("ThroatGlissDnFast", 18),
+                              ("ThroatGlissUpSlow", 19), ("ThroatGlissUpMed", 20), ("ThroatGlissUpFast", 21), ("ChromScale", 22)])}
 
 def plan(part):
     c = []
@@ -23,12 +23,12 @@ def plan(part):
         for d in (50, 80, 110):
             for p in PITCHES:
                 c.append(dict(id=f"M|Ord|{p}|{d}", token="V_Bn_1", ks=None, pitch=p, vel=64, dur=1.6, cc={"11": d}))
-                c.append(dict(id=f"I|Ord|{p}|{d}", token="IR_Bn_Cls", ks=24, pitch=p, vel=100, dur=1.6, cc={"1": d}))
+                c.append(dict(id=f"I|Ord|{p}|{d}", token="IR_Bn_Cls", ks=12, pitch=p, vel=100, dur=1.6, cc={"1": d}))
     else:
         tok, ts = KS[part]
         for tech, ks in ts:
             for p in PITCHES:
-                if part == "trns" and p <= 34: continue   # A#0 = 34 is the Chromatic Scale keyswitch of the Transitions preset
+                if part == "trns" and p <= 34: continue   # the Transitions samples start at B1 = 35
                 c.append(dict(id=f"I|{tech}|{p}|80", token=tok, ks=ks, pitch=p, vel=100, dur=1.6, cc={"1": 80}))
     return {"cells": c, "base": "none", "tail": 0.8}
 

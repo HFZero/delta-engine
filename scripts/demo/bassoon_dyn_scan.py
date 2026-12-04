@@ -18,7 +18,7 @@ try:
     for k, dyn in enumerate(DYN):
         x = U.uvi_xml(U.split(keep)[2]).decode(); x = re.sub(r'Dynamic="[^"]*"', f'Dynamic="{dyn}"', x); U.build(keep, x, orig, "IR_Bn_Cls")
         e.call({"cmd": "instrument.state.restore", "token": "IR_Bn_Cls"})
-        cells = [dict(id=f"I|{p}|{c}", token="IR_Bn_Cls", ks=24, pitch=p, vel=100, dur=1.6, cc={"1": c}) for c in CCS for p in PS]
+        cells = [dict(id=f"I|{p}|{c}", token="IR_Bn_Cls", ks=12, pitch=p, vel=100, dur=1.6, cc={"1": c}) for c in CCS for p in PS]
         if k == 0: cells += [dict(id=f"M|{p}|{c}", token="V_Bn_1", ks=None, pitch=p, vel=64, dur=1.6, cc={"11": c}) for c in CCS for p in PS]
         R = f"{OUT}/d{dyn}"; json.dump({"cells": cells, "base": "none", "tail": .8}, open(R + ".plan.json", "w"))
         subprocess.run([PY, HERE + "/../timbre/render.py", SOCK, R + ".plan.json", R], check=True)
