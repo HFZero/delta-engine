@@ -8,4 +8,5 @@ Woodwind performers merged into the default branch (it acts as main), Owner's de
 - Each stage was accepted by the Owner after listening. Engine states (`delta-engine-m0/run/<instrument>/state`) stay outside the repo.
 - Build on macOS with `-DDELTA_ACOUSTICS_DIR=<delta-acoustics>`: no warnings, all tests pass (150 test cases, 2026-12-04).
 - Known issue: a build without acoustics (`DELTA_WITH_ACOUSTICS=OFF`) fails in `src/core/Acoustics.cpp` (calls `dacoust_stage_to_rel` / `dacoust_stage_from_rel` outside the acoustics guard; from PR 2).
+- Violin (branch `claude/violin-performer-wt`, draft PR 9, Owner: "sounds coherent"; Timbral Shaping bars set 2026-12-05): `performers/violin_1.performer.json` = Samplemodeling Violin Solo (Kontakt) + 21 IRCAM presets, `docs/VIOLIN_HANDOFF.md`. Engine: performers take up to 32 parts and a keyswitch `select.before` (reset keyswitch for latching scripts).
 - Open: engine EQ module, per-pitch gain, separate IRCAM instances per part, fixed durations.

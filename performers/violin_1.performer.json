@@ -1,0 +1,197 @@
+{
+  "name": "violin_1",
+  "leader": "SM_Vn_Solo",
+  "channel": 1,
+  "default": "Ord",
+  "parts": [
+    {
+      "token": "SM_Vn_Solo",
+      "profilePath": "../profiles/sm_violin_solo.profile.json"
+    },
+    {
+      "token": "IR_Vn_Cls",
+      "profilePath": "../profiles/ircam_solo2_violin_cls.profile.json",
+      "level_trim_db": {
+        "ordinario": -8.0,
+        "non_vibrato": -8.0,
+        "tremolo": -8.0,
+        "fortepiano": -17.5,
+        "sforzando": -22.0,
+        "staccato": -19.5,
+        "pizzicato": -8.5,
+        "pizzicato_secco": -8.5,
+        "trill_maj2": -9.0,
+        "trill_min2": -10.0,
+        "fixed_0_5s": -21.0,
+        "fixed_1s": -22.5
+      }
+    },
+    {
+      "token": "IR_Vn_Mute",
+      "profilePath": "../profiles/ircam_solo2_violin_mute.profile.json",
+      "level_trim_db": {
+        "lead_mute_ordinario": -9.0,
+        "lead_mute_non_vibrato": -9.5,
+        "lead_mute_tremolo": -8.0,
+        "mute_ordinario": -9.0,
+        "mute_non_vibrato": -10.0,
+        "mute_tremolo": -8.0
+      }
+    },
+    {
+      "token": "IR_Vn_AH",
+      "profilePath": "../profiles/ircam_solo2_violin_ah.profile.json",
+      "level_trim_db": {
+        "artificial_harmonic": -8.0
+      }
+    },
+    {
+      "token": "IR_Vn_AHTrem",
+      "profilePath": "../profiles/ircam_solo2_violin_ahtrem.profile.json",
+      "level_trim_db": {
+        "artificial_harmonic_tremolo": -8.0
+      }
+    },
+    {
+      "token": "IR_Vn_BB",
+      "profilePath": "../profiles/ircam_solo2_violin_bb.profile.json",
+      "level_trim_db": {
+        "behind_the_bridge": -8.0
+      }
+    },
+    {
+      "token": "IR_Vn_CLB",
+      "profilePath": "../profiles/ircam_solo2_violin_clb.profile.json",
+      "level_trim_db": {
+        "col_legno_battuto": -8.0
+      }
+    },
+    {
+      "token": "IR_Vn_CLT",
+      "profilePath": "../profiles/ircam_solo2_violin_clt.profile.json",
+      "level_trim_db": {
+        "col_legno_tratto": -8.0
+      }
+    },
+    {
+      "token": "IR_Vn_Hit",
+      "profilePath": "../profiles/ircam_solo2_violin_hit.profile.json",
+      "level_trim_db": {
+        "hit_on_body": -8.0
+      }
+    },
+    {
+      "token": "IR_Vn_NHGl",
+      "profilePath": "../profiles/ircam_solo2_violin_nhgl.profile.json",
+      "level_trim_db": {
+        "nh_gliss_up_slow": -8.0,
+        "nh_gliss_down_slow": -8.0,
+        "nh_gliss_up_med": -8.0,
+        "nh_gliss_down_med": -8.0,
+        "nh_gliss_up_fast": -8.0,
+        "nh_gliss_down_fast": -8.0
+      }
+    },
+    {
+      "token": "IR_Vn_Pegs",
+      "profilePath": "../profiles/ircam_solo2_violin_pegs.profile.json",
+      "level_trim_db": {
+        "on_the_pegs": -9.0
+      }
+    },
+    {
+      "token": "IR_Vn_Bartok",
+      "profilePath": "../profiles/ircam_solo2_violin_bartok.profile.json",
+      "level_trim_db": {
+        "pizzicato_bartok": -8.0
+      }
+    },
+    {
+      "token": "IR_Vn_SP",
+      "profilePath": "../profiles/ircam_solo2_violin_sp.profile.json",
+      "level_trim_db": {
+        "sul_ponticello": -8.0
+      }
+    },
+    {
+      "token": "IR_Vn_SPTrem",
+      "profilePath": "../profiles/ircam_solo2_violin_sptrem.profile.json",
+      "level_trim_db": {
+        "sul_ponticello_tremolo": -8.0
+      }
+    },
+    {
+      "token": "IR_Vn_ST",
+      "profilePath": "../profiles/ircam_solo2_violin_st.profile.json",
+      "level_trim_db": {
+        "sul_tasto": -8.0
+      }
+    },
+    {
+      "token": "IR_Vn_Chrom",
+      "profilePath": "../profiles/ircam_solo2_violin_chrom.profile.json",
+      "level_trim_db": {
+        "chromatic_scale": -8.0
+      }
+    },
+    {
+      "token": "IR_Vn_Cresc",
+      "profilePath": "../profiles/ircam_solo2_violin_cresc.profile.json",
+      "level_trim_db": {
+        "crescendo": -8.0,
+        "crescendo_decrescendo": -8.0,
+        "decrescendo": -10.5
+      }
+    },
+    {
+      "token": "IR_Vn_Press",
+      "profilePath": "../profiles/ircam_solo2_violin_press.profile.json",
+      "level_trim_db": {
+        "ord_to_pressured": -8.0,
+        "pressured_to_ord": -16.5
+      }
+    },
+    {
+      "token": "IR_Vn_Pont",
+      "profilePath": "../profiles/ircam_solo2_violin_pont.profile.json",
+      "level_trim_db": {
+        "ord_to_sp": -8.0,
+        "sp_to_ord": -8.0
+      }
+    },
+    {
+      "token": "IR_Vn_Tasto",
+      "profilePath": "../profiles/ircam_solo2_violin_tasto.profile.json",
+      "level_trim_db": {
+        "ord_to_st": -16.5,
+        "st_to_ord": -8.0
+      }
+    },
+    {
+      "token": "IR_Vn_Trem",
+      "profilePath": "../profiles/ircam_solo2_violin_trem.profile.json",
+      "level_trim_db": {
+        "ord_to_trem": -8.0,
+        "trem_to_ord": -8.0
+      }
+    },
+    {
+      "token": "IR_Vn_PoTa",
+      "profilePath": "../profiles/ircam_solo2_violin_pota.profile.json",
+      "level_trim_db": {
+        "sp_to_st": -8.0,
+        "st_to_sp": -8.0
+      }
+    }
+  ],
+  "init": [
+    {
+      "controller": 11,
+      "value": 70
+    },
+    {
+      "controller": 1,
+      "value": 40
+    }
+  ]
+}

@@ -32,6 +32,7 @@ struct PerformerTechnique
     juce::String method;        // always | keyswitch | controller | other (unsupported by the engine: reported)
     int ksNote = -1;            // keyswitch: MIDI note
     int ksVelocity = 127;
+    int ksBefore = -1;          // keyswitch: optional note pressed (on/off) right before ksNote, e.g. a "reset" keyswitch of latching scripts
     int ctlNumber = -1;         // controller: CC number
     int ctlValue = -1;          // controller: value sent when the technique is selected (-1 = not set in the profile)
     int ctlReset = 0;           // controller: value sent when another technique of this part is selected

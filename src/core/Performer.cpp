@@ -159,8 +159,11 @@ PerformerPart PerformerService::parsePart(const var& part, const juce::File& bas
         {
             pt.ksNote = intOr(sel["note"], -1);
             pt.ksVelocity = intOr(sel["velocity"], 127);
+            pt.ksBefore = intOr(sel["before"], -1);
             if (pt.ksNote < 0 || pt.ksNote > 127)
                 pr::fail(pr::err::invalidField, "keyswitch technique '" + pt.id + "' of '" + out.token + "' needs select.note 0..127");
+            if (pt.ksBefore < -1 || pt.ksBefore > 127 || pt.ksVelocity < 1 || pt.ksVelocity > 127)
+                pr::fail(pr::err::invalidField, "keyswitch technique '" + pt.id + "' of '" + out.token + "' needs select.before 0..127 and select.velocity 1..127");
         }
         else if (pt.method == "controller")
         {
@@ -194,8 +197,8 @@ PerformerService::Parsed PerformerService::parse(const var& request) const
     const var parts = request["parts"];
     if (!parts.isArray() || parts.getArray()->isEmpty())
         pr::fail(pr::err::missingField, "'parts' must be a non-empty array");
-    if (parts.getArray()->size() > 16)
-        pr::fail(pr::err::invalidField, "at most 16 parts per performer");
+    if (parts.getArray()->size() > 32) // note -> part masks are 32-bit
+        pr::fail(pr::err::invalidField, "at most 32 parts per performer");
     for (auto& p : *parts.getArray())
     {
         auto part = parsePart(p, base, r.warnings);
@@ -561,6 +564,13 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                     if (part.held > 0)
                         warnings.add("event " + String(index) + ": keyswitch " + String(tech.ksNote) + " changed on '" + part.token + "' while "
                                      + String(part.held) + " note(s) are sounding (" + tech.overlap + "); keep techniques that change a part's state on their own part");
+                    if (tech.ksBefore >= 0 && tech.ksBefore != tech.ksNote && part.currentKs != tech.ksBefore)
+                    {
+                        // latching scripts (Samplemodeling strings): release the previous articulation with a reset keyswitch first
+                        o.add(note("noteOn", at, channel, tech.ksBefore, tech.ksVelocity));
+                        o.add(note("noteOff", at, channel, tech.ksBefore, 0));
+                        ++ksSent;
+                    }
                     o.add(note("noteOn", at, channel, tech.ksNote, tech.ksVelocity));
                     o.add(note("noteOff", at + 1, channel, tech.ksNote, 0));
                     part.currentKs = tech.ksNote;
