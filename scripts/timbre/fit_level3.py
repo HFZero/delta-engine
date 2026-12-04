@@ -3,11 +3,11 @@
 the IRCAM sustain levels IR|p|d of all other feature files give the target T(d) = isotonic (monotone in d) mean over all pitches.
 Per pitch: mic config 'mix' if the wind reaches T(105) with CC11 <= 125, else 'all'; CC11 for d in 30/55/80/105 is the inverse of the rendered level curve
 (piecewise linear in c, linear extrapolation below the lowest wind). The stored curves also give CC11 for any target level (crescendo lanes, shorts)."""
-import json, sys
+import json, os, sys
 import numpy as np
 cal = json.load(open(sys.argv[1])); irs = {}
 for a in sys.argv[2:-1]: irs.update(json.load(open(a)))
-out = sys.argv[-1]; D = [30, 55, 80, 105]; C = [15, 30, 60, 90, 127]; P = list(range(60, 85))
+out = sys.argv[-1]; D = [int(x) for x in os.environ.get("DYN", "30,55,80,105").split(",")]; C = [15, 30, 60, 90, 127]; P = list(range(60, 85))
 raw = [np.mean([v["level"] for k, v in irs.items() if k.startswith("IR|") and k.endswith(f"|{d}")]) for d in D]
 def pav(y):
     y = list(y); w = [1] * len(y); i = 0
@@ -22,7 +22,7 @@ def inv(y, t):
     return float(np.interp(t, y, C)) if t <= y[-1] else 999.0
 for p in P:
     cy = {n: np.array([cal[f"C-{n}|{p}|{c}"]["level"] for c in C]) for n in ("mix", "all")}
-    cfg = "mix" if inv(cy["mix"], T[105]) <= 125 else "all"; y = cy[cfg]
+    cfg = "mix" if inv(cy["mix"], T[D[-1]]) <= 125 else "all"; y = cy[cfg]
     row = [inv(y, T[d]) for d in D]
     if min(row) < 8 or max(row) > 127: flags.append((p, cfg, [round(x) for x in row]))
     curves[p] = {"cfg": cfg, "winds": C, "levels": [float(v) for v in y], "levels_mix": [float(v) for v in cy["mix"]], "levels_all": [float(v) for v in cy["all"]]}; table[p] = [int(round(min(127, max(8, v)))) for v in row]
