@@ -1,0 +1,60 @@
+{
+  "name": "bassoon_1",
+  "leader": "V_Bn_1",
+  "channel": 1,
+  "default": "Ord",
+  "parts": [
+    {
+      "token": "V_Bn_1",
+      "profilePath": "../profiles/as_bassoon_modelled.profile.json"
+    },
+    {
+      "token": "IR_Bn_Cls",
+      "profilePath": "../profiles/ircam_solo2_bassoon_cls.profile.json",
+      "level_trim_db": {
+        "ordinario": -8.0,
+        "vibrato": -13.0,
+        "sforzando": -10.5,
+        "staccato": -8.0,
+        "flutter": -11.5,
+        "trill_min2": -11.0,
+        "trill_maj2": -10.5,
+        "fortepiano": -8.0
+      }
+    },
+    {
+      "token": "IR_Bn_Ext",
+      "profilePath": "../profiles/ircam_solo2_bassoon_ext.profile.json",
+      "level_trim_db": {
+        "mute_ordinario": -12.0,
+        "quartertones": -10.0,
+        "harmonic_fingering": -8.0,
+        "multiphonics": -9.5,
+        "blow_without_reed": -8.0
+      }
+    },
+    {
+      "token": "IR_Bn_Trns",
+      "profilePath": "../profiles/ircam_solo2_bassoon_trns.profile.json",
+      "level_trim_db": {
+        "ordinario_t": -8.5,
+        "crescendo": -8.0,
+        "crescendo_decrescendo": -8.0,
+        "decrescendo": -10.0,
+        "throat_gliss_down_slow": -13.0,
+        "throat_gliss_down_med": -12.0,
+        "throat_gliss_down_fast": -10.0,
+        "throat_gliss_up_slow": -11.0,
+        "throat_gliss_up_med": -11.0,
+        "throat_gliss_up_fast": -10.0,
+        "chromatic_scale": -8.0
+      }
+    }
+  ],
+  "init": [
+    {
+      "controller": 11,
+      "value": 80
+    }
+  ]
+}

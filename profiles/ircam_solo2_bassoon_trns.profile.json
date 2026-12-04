@@ -1,0 +1,185 @@
+{
+  "schema": "delta.library_profile/v1",
+  "profile_id": "ircam.solo2.bassoon.trns",
+  "revision": 1,
+  "status": "draft",
+  "kind": "sampled",
+  "key": {
+    "V": "UVI",
+    "L": "IR2",
+    "I": [
+      "Bsn"
+    ],
+    "S": [
+      "Solo"
+    ],
+    "C": [
+      "Trns"
+    ]
+  },
+  "label": "IRCAM Solo Instruments 2, Bassoon, Transitions (UVI preset '_Bassoon Transitions KS')",
+  "roles": {
+    "standalone": true,
+    "layer_of": []
+  },
+  "provenance": {
+    "sources": [
+      "IRCAM Solo Instruments 2 manual p.18-19",
+      "layer names of the loaded presets (engine state IR_Bn_*, 2026-12-04)"
+    ],
+    "verified_by_owner": false,
+    "unverified": [
+      "Keyswitch numbers from the layer names (C0=24, render-checked on Stac); others heard-checked by level only."
+    ]
+  },
+  "expression": {
+    "dynamics": {
+      "lane": "CC11",
+      "target": {
+        "type": "cc",
+        "number": 1
+      },
+      "translate": {
+        "from_cc": 11,
+        "to_cc": 1,
+        "forward_original": false
+      },
+      "note": "The script's expression mode is Modwheel (MidiModeMenu 2, ModwheelCC 1, as in the Owner's VEP template): CC1 sets note volume and timbre. CC11 would only act on the part gain, so the composer's CC11 is translated to CC1 and not forwarded."
+    },
+    "vibrato": {
+      "lane": "CC1",
+      "target": null,
+      "note": "The bassoon samples have no vibrato control (the Classical preset has a sampled 'Vibrato' layer, token Vib). Composer CC1 (vibrato) is dropped for this part, because CC1 is its dynamics."
+    }
+  },
+  "techniques": [
+    {
+      "id": "ordinario_t",
+      "path": "OrdT",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 24
+      },
+      "overlap": "global_state",
+      "note": "PROPOSED token (not in Master Registry v1.9.0). Ordinario of the Transitions preset."
+    },
+    {
+      "id": "crescendo",
+      "path": "cresc",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 25
+      },
+      "overlap": "global_state"
+    },
+    {
+      "id": "crescendo_decrescendo",
+      "path": "swell",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 26
+      },
+      "overlap": "global_state"
+    },
+    {
+      "id": "decrescendo",
+      "path": "dim",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 27
+      },
+      "overlap": "global_state"
+    },
+    {
+      "id": "throat_gliss_down_slow",
+      "path": "ThroatGlissDnSlow",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 28
+      },
+      "overlap": "global_state",
+      "note": "PROPOSED token (not in Master Registry v1.9.0). Throat glissando down, slow (Gliss is in the registry, the throat/direction/speed variants are not)."
+    },
+    {
+      "id": "throat_gliss_down_med",
+      "path": "ThroatGlissDnMed",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 29
+      },
+      "overlap": "global_state",
+      "note": "PROPOSED token (not in Master Registry v1.9.0). Throat glissando down, medium."
+    },
+    {
+      "id": "throat_gliss_down_fast",
+      "path": "ThroatGlissDnFast",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 30
+      },
+      "overlap": "global_state",
+      "note": "PROPOSED token (not in Master Registry v1.9.0). Throat glissando down, fast."
+    },
+    {
+      "id": "throat_gliss_up_slow",
+      "path": "ThroatGlissUpSlow",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 31
+      },
+      "overlap": "global_state",
+      "note": "PROPOSED token (not in Master Registry v1.9.0). Throat glissando up, slow."
+    },
+    {
+      "id": "throat_gliss_up_med",
+      "path": "ThroatGlissUpMed",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 32
+      },
+      "overlap": "global_state",
+      "note": "PROPOSED token (not in Master Registry v1.9.0). Throat glissando up, medium."
+    },
+    {
+      "id": "throat_gliss_up_fast",
+      "path": "ThroatGlissUpFast",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 33
+      },
+      "overlap": "global_state",
+      "note": "PROPOSED token (not in Master Registry v1.9.0). Throat glissando up, fast."
+    },
+    {
+      "id": "chromatic_scale",
+      "path": "ChromScale",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 34
+      },
+      "overlap": "global_state",
+      "note": "PROPOSED token (not in Master Registry v1.9.0). Chromatic scale gesture (registry Chrom is a harmony token, not a technique). Keyswitch A#0 = 34 = Bb1."
+    }
+  ],
+  "fallback_policy": "Declared fallback first, then another part of the same performer, then ordinario with a visible report. Nothing is silent.",
+  "mics": {
+    "scheme": "acoustic_samples_109",
+    "note": "IRCAM samples are one stereo close recording with no mic positions.",
+    "channels": []
+  },
+  "load": {
+    "residency": "resident",
+    "note": "UVI streams the sample starts; RAM is measured in docs/PERFORMER.md."
+  }
+}
