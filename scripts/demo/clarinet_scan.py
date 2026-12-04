@@ -3,13 +3,14 @@
 Level scan of the clarinet performer parts (dry, one note per cell, plan for scripts/timbre/render.py with "base":"none").
 plan parts: "ord" = model V_Cl_1 (CC11, vel 64 = normal attack) and IRCAM Cls Ord (CC1) at CC 50/80/110 on pitches 50..92 step 3;
             "cls"/"ext"/"trns" = every keyswitch layer of that IRCAM preset at CC1 80 on the same pitches.
-analyse: level of each cell = mean power 0.3..1.3 s after the onset (dB re full scale, dual mono mean; -180 = silent). Writes
+analyse: level of each cell = mean power 0.3..1.3 s after the onset (Stac, KeyC: 0..0.25 s) (dB re full scale, dual mono mean; -180 = silent). Writes
   ord: per pitch and CC the model and IRCAM Ord levels and their difference (paired per note), the mean gap per CC;
   techniques: per technique the median offset re IRCAM Ord at the same pitch (CC 80) and the sounding range (cells within 30 dB of Ord)."""
 import json, os, sys
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)) + "/../timbre")
 PITCHES = list(range(50, 93, 3))
+SHORT = ("Stac", "KeyC")   # short sounds: level 0..0.25 s after the onset, against the sustained IRCAM Ord (0.3..1.3 s)
 # IRCAM Solo Instruments 2, Clarinet in Bb (07): keyswitch layers read from the loaded presets 2026-12-04 (C1 = 36), = manual p.16-17
 KS = {"cls": ("IR_Cl_Cls", [("Ord", 36), ("sfz", 37), ("Stac", 38), ("Flz", 39), ("Trill", 40), ("TrillMaj2", 41), ("Fixed05", 42), ("Fixed1", 43), ("sfp", 44)]),
       "ext": ("IR_Cl_Ext", [("AeolTone_Ord", 36), ("QtrTone", 37), ("Mphon", 38), ("KeyC", 39)]),
@@ -37,6 +38,7 @@ def analyse(dirs, out):
             t = c["token"]
             if t not in W: W[t] = read_wav(f"{R}/{t}.wav").mean(1)
             x = W[t][c["on"] + int(.3 * sr):c["on"] + int(1.3 * sr)]; L[c["id"]] = max(-180.0, round(float(10 * np.log10(np.mean(x ** 2) + 1e-18)), 1))
+            x = W[t][c["on"]:c["on"] + int(.25 * sr)]; L["short:" + c["id"]] = max(-180.0, round(float(10 * np.log10(np.mean(x ** 2) + 1e-18)), 1))
     res = {"levels": L, "ord": {}, "techniques": {}}
     for d in (50, 80, 110):
         rows = {p: (L.get(f"M|Ord|{p}|{d}"), L.get(f"I|Ord|{p}|{d}")) for p in PITCHES}
@@ -46,7 +48,7 @@ def analyse(dirs, out):
         for tech, _ in ts:
             offs = []; rng = []
             for p in PITCHES:
-                v = L.get(f"I|{tech}|{p}|80"); o = L.get(f"I|Ord|{p}|80")
+                k = "short:" if tech in SHORT else ""; v = L.get(f"{k}I|{tech}|{p}|80"); o = L.get(f"I|Ord|{p}|80")
                 if v is None or o is None or o < -90: continue
                 if v > o - 30: rng.append(p); offs.append(v - o)
             if offs or f"I|{tech}|{PITCHES[0]}|80" in L:

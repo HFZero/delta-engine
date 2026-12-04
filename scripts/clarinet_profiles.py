@@ -48,6 +48,9 @@ perf = {"name": "clarinet_1", "leader": "V_Cl_1", "channel": 1, "default": "Ord"
 
 # Level trims (dB, <= 0) per technique, engine-owned. Rule (as the oboe): every IRCAM technique gets GLOBAL = -(IRCAM Ord - model at CC 80, paired per note,
 # rounded to 0.5 dB); techniques measured louder than IRCAM Ord at the same note get the excess on top, quieter ones (air, clicks, stac) keep their natural softness.
+# EXTRA: KeyC peaks only ~8 dB under the sustained Ord (scan); key clicks in the flute reference recordings sit ~15 dB under the tone
+# (docs/TIMBRE_MATCH.md stage 7b), so -7 dB more. Estimate, to be judged by ear.
+EXTRA = {"KeyC": -7.0}
 SCAN = f"{R}/scripts/timbre/data/clarinet_scan.json"
 if os.path.exists(SCAN):
     sc = json.load(open(SCAN)); GLOBAL = -round(2 * sc["ord"]["80"]["ircam_minus_model_mean"]) / 2
@@ -56,7 +59,7 @@ if os.path.exists(SCAN):
         for t in KS[k][2]:
             o = sc["techniques"].get(t[1], {}).get("offset_db")
             if t[1] in ("Fixed05", "Fixed1"): continue
-            trims[t[0]] = round(2 * (GLOBAL - max(0.0, o if o is not None else 0.0))) / 2
+            trims[t[0]] = round(2 * (GLOBAL - max(0.0, o if o is not None else 0.0) + EXTRA.get(t[1], 0.0))) / 2
         part["level_trim_db"] = trims
 json.dump(perf, open(f"{R}/performers/clarinet_1.performer.json", "w"), indent=2)
 print("ok")
