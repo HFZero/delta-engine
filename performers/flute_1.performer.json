@@ -14,7 +14,16 @@
     },
     {
       "token": "IR_Fl_Ext",
-      "profilePath": "../profiles/ircam_solo2_flute_ext.profile.json"
+      "profilePath": "../profiles/ircam_solo2_flute_ext.profile.json",
+      "level_trim_db": {
+        "aeolian": -15,
+        "key_click": -4.5,
+        "tongue_ram": -2,
+        "play_and_sing": -4,
+        "aeolian_ordinario": -3,
+        "sing_unison": -4,
+        "jet_whistle": -2
+      }
     },
     {
       "token": "IR_Fl_Trns",

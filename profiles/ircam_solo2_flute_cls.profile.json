@@ -31,7 +31,7 @@
     "unverified": [
       "Keyswitch note numbers follow the manual's names (C1 etc.) read with UVI naming (C3 = 60, so C1 = 36); to be confirmed against the instrument (see docs/PERFORMER.md, check list).",
       "Token mapping of IRCAM names to the registry is approximate where marked 'approximated'.",
-      "Not mapped (no registry token or no way to select per note): Trill major 2 (F1), fixed durations 0.5 s and 1 s (G1, G#1)."
+      "Mapped later (2026-12-04): trill major 2 (F1, proposed token TrillMaj2). Not mapped: fixed durations 0.5 s and 1 s (G1, G#1)."
     ]
   },
   "expression": {
@@ -127,6 +127,17 @@
       },
       "overlap": "global_state",
       "note": "Flute pizzicato (key slap)."
+    },
+    {
+      "id": "trill_maj2",
+      "path": "TrillMaj2",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 41
+      },
+      "overlap": "global_state",
+      "note": "Trill of a major second (F1). Token is a PROPOSAL, not in Master Registry v1.9.0 (Owner decides)."
     }
   ],
   "fallback_policy": "Declared fallback first, then another part of the same performer, then ordinario with a visible report. Nothing is silent.",

@@ -31,7 +31,7 @@
     "unverified": [
       "Keyswitch note numbers follow the manual's names (C1 etc.) read with UVI naming (C3 = 60, so C1 = 36); to be confirmed against the instrument (see docs/PERFORMER.md, check list).",
       "Token mapping of IRCAM names to the registry is approximate where marked 'approximated'.",
-      "Not mapped (no registry token or no way to select per note): Aeolian & Ordinario (C1), quartertones (D1), play & sing unison (F#1), multiphonics menu (G1), jet whistle (G#1)."
+      "All keyswitch layers mapped (2026-12-04); tokens marked PROPOSAL in the technique notes are not in Master Registry v1.9.0."
     ]
   },
   "expression": {
@@ -117,6 +117,61 @@
       },
       "overlap": "global_state",
       "note": "Play & Sing C4; unison (F#1) is not mapped."
+    },
+    {
+      "id": "aeolian_ordinario",
+      "path": "AeolTone_Ord",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 36
+      },
+      "overlap": "global_state",
+      "note": "Aeolian & Ordinario (C1), breath tone blended with ordinario."
+    },
+    {
+      "id": "quartertones",
+      "path": "QtrTone",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 38
+      },
+      "overlap": "global_state",
+      "note": "Quartertones ordinario (D1)."
+    },
+    {
+      "id": "sing_unison",
+      "path": "SingUni",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 42
+      },
+      "overlap": "global_state",
+      "note": "Play & sing in unison (F#1). Token is a PROPOSAL, not in Master Registry v1.9.0 (Owner decides)."
+    },
+    {
+      "id": "multiphonics",
+      "path": "Mphon",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 43
+      },
+      "overlap": "global_state",
+      "note": "Multiphonics menu (G1). Token is a PROPOSAL, not in Master Registry v1.9.0 (Owner decides)."
+    },
+    {
+      "id": "jet_whistle",
+      "path": "JetWh",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 44
+      },
+      "overlap": "global_state",
+      "note": "Jet whistle (G#1). Token is a PROPOSAL, not in Master Registry v1.9.0 (Owner decides)."
     }
   ],
   "fallback_policy": "Declared fallback first, then another part of the same performer, then ordinario with a visible report. Nothing is silent.",

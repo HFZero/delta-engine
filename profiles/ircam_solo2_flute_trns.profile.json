@@ -31,7 +31,7 @@
     "unverified": [
       "Keyswitch note numbers follow the manual's names (C1 etc.) read with UVI naming (C3 = 60, so C1 = 36); to be confirmed against the instrument (see docs/PERFORMER.md, check list).",
       "Token mapping of IRCAM names to the registry is approximate where marked 'approximated'.",
-      "Not mapped (no registry token or no way to select per note): Ordinario/Aeolian and Ordinario/Flatterzunge transitions (C#1-E1), chromatic scale (G#1)."
+      "All keyswitch layers mapped (2026-12-04); tokens marked PROPOSAL in the technique notes are not in Master Registry v1.9.0."
     ]
   },
   "expression": {
@@ -84,6 +84,61 @@
         "note": 43
       },
       "overlap": "global_state"
+    },
+    {
+      "id": "ord_to_aeol",
+      "path": "OrdToAeol",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 37
+      },
+      "overlap": "global_state",
+      "note": "Transition ordinario to aeolian (C#1). Token is a PROPOSAL, not in Master Registry v1.9.0 (Owner decides)."
+    },
+    {
+      "id": "aeol_to_ord",
+      "path": "AeolToOrd",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 38
+      },
+      "overlap": "global_state",
+      "note": "Transition aeolian to ordinario (D1). Token is a PROPOSAL, not in Master Registry v1.9.0 (Owner decides)."
+    },
+    {
+      "id": "ord_to_flz",
+      "path": "OrdToFlz",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 39
+      },
+      "overlap": "global_state",
+      "note": "Transition ordinario to flutter tongue (D#1). Token is a PROPOSAL, not in Master Registry v1.9.0 (Owner decides)."
+    },
+    {
+      "id": "flz_to_ord",
+      "path": "FlzToOrd",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 40
+      },
+      "overlap": "global_state",
+      "note": "Transition flutter tongue to ordinario (E1). Token is a PROPOSAL, not in Master Registry v1.9.0 (Owner decides)."
+    },
+    {
+      "id": "chromatic",
+      "path": "Chrom",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 44
+      },
+      "overlap": "global_state",
+      "note": "Chromatic scale (G#1), a sample that plays a whole scale from the note."
     }
   ],
   "fallback_policy": "Declared fallback first, then another part of the same performer, then ordinario with a visible report. Nothing is silent.",

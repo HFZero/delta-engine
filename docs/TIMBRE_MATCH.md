@@ -163,3 +163,85 @@ alternating phrases (mf, p). In pair files the modelled note is RMS-matched to t
 
 - Per-pitch mic mix solved together with the level (shape recovery), short-note level, a profile/performer integration of the per-semitone table (`rule.cc`) instead of fixed init CCs.
 - Range above C6 and below C4 is not calibrated (the table is clamped to 60..84).
+
+## Stage 4 (2026-12-04): per-note correction of IRCAM Ord towards the modelled flute (offline, proposal for the engine)
+
+Reverse direction to stage 2: the modelled flute stays untouched (CC11 = CC1, default mics, no EQ, i.e. the leader's own dynamics) and the IRCAM part gets a
+per-note gain table plus a small EQ. Scripts: `plan_s4.py`, `fit_s4.py`, `compose_s4.py`. Data: `delta-engine-m0/run/timbre/r16` (500 cells: IRCAM Ord, every
+semitone C4..C6, CC1 = 20/60/64/68/72/88/92/96/100/127, 2 repeats, dry), model reference r10 (25 semitones x 5 winds). Results: `r16/fit_s4_a{0,0.5,1}.json`, A/B `ab_stage4/`.
+
+Measurements:
+- IRCAM has **no round-robin** for these notes (repeat 0 vs 1 differ by 0.0003 dB), so a note-by-note table corrects a deterministic scatter exactly.
+- IRCAM level is not monotone in CC1: from the layer border at CC1 64 it **falls 1-2 dB** by CC 88 (mean -10.4 -> -11.5 dB), then rises again to 127 (-6.4). The target is made monotone.
+- IRCAM per-note scatter around its own smooth curve: 1.5 dB mean. Register tilt C4->C6 -4..+3 dB, dynamic span CC 20->127 9.8 dB (median over pitches); model: +15..22 dB tilt, 19.5 dB span.
+- Spectral shape, model minus IRCAM (octave bands, level removed), consistent over pitches/CC: 400-1600 Hz +3..+5 dB, 1.6-3.2 kHz -4..-7 dB, 3.2-6.4 kHz +2..+3 dB, above 6.4 kHz -5 dB.
+
+Rule: gain G[pitch][CC1] in dB (linear between the 10 CC points, table for 60..84) so that the level hits T = (1-alpha) IRCAM smooth + alpha model natural (model anchored to IRCAM's
+mean at CC 60..100, offset K = 9.14 dB), plus **one global EQ**: peak 800 Hz +2.2 dB (Q 0.8), peak 2.2 kHz -4.5 dB (Q 1.0), high shelf 6 kHz +0.6 dB.
+alpha = 0 only removes scatter and the sawtooth, 0.5 is the recommended start, 1 reproduces the model fully (needs cuts to -20 dB and boosts to +12 dB).
+
+| alpha | dynamic span CC 20->127 | tilt C4->C6 at CC 60 | gain table range |
+|---|---|---|---|
+| IRCAM raw | 9.8 dB | -0.9 dB | - |
+| 0 | 11.0 | +2.5 | -5.7..+10.6 |
+| 0.5 | 15.5 | +10.7 | -14..+11.3 |
+| 1 | 20.0 | +18.9 | -20..+12.5 |
+| model | 19.5 | +22.1 | - |
+
+EQ is **marginal**: shape distance to the model 4.48 -> 4.09 dB (fit pitches); held-out pitches improve by only 0..0.5 dB; per-CC fits gave erratic gains and did not generalise, so one global
+setting is kept. The 4-5 dB floor is per-note partial structure, which three smooth bands cannot change. Level is the real gain of this correction.
+The corrected audio hits the target within 0.1-0.5 dB (checked on the A/B files).
+
+Engine proposal (not implemented): on the IRCAM parts of a performer, a gain stage plus a 3-band biquad EQ in the part's insert chain; the engine looks up G[pitch][CC1] at note-on and ramps it with
+CC1 (2 ms), the EQ is static. Cost: 3 biquads per part. Note: stage 2's per-semitone CC11 rule for the model becomes unnecessary with this direction (use one or the other).
+Open: attenuating headroom (table has boosts up to +11 dB at alpha 0.5; float path is fine, the master limiter decides), keyswitch articulations other than Ord (Stac, Flz, Trns not measured), range above C6.
+
+## Stage 5: attack/release by velocity, vibrato (narrowed to 7 pitches, every major third C4..C6)
+
+Scripts `plan_s5.py`, `fit_s5.py`, `compose_s5.py`; data `delta-engine-m0/run/timbre/r17` (model: 7 pitches x 8 velocities 20..127, dense around 64, x 4 winds), `r18` (vibrato).
+- Velocity does shape the model attack: time to within 1 dB of steady falls from ~0.2 s (vel 20) to 0.04-0.07 s (vel 127); peak overshoot rises (0 -> +3..6 dB). Low notes (C4) stay slow (0.2 s) up to vel ~88.
+- IRCAM Ord attack: 20-60 ms to -10 dB, 50-100 ms to -1 dB (some notes have slow 0.2-0.6 s layer swells), release to -20 dB in 55-65 ms. The model release is 40-100 ms.
+- Envelope distance (dB rms, attack+release): vel 20 = 6.0, 40 = 5.3, 56 = 5.0, 64 = 5.1, 72 = 5.0, 88 = 4.8, 100 = 4.8, 127 = 5.0; per-pitch best 4.4. So 56..127 is flat, soft velocities (<=40) are clearly worse; the per-pitch table (`r17/vel_table.json`) is noisy. vel 64 is a safe normal attack.
+- Vibrato: IRCAM Ord has none (f0 modulation 0.6-4 cents, no consistent rate). Model CC1 = 0 gives 1-1.5 cents (matched). Model vibrato rate is fixed ~5.3 Hz at default CC28-31, depth grows with CC1 (25: 2.8, 50: 2.7, 75: 5, 100: 6.3, 127: 8.3 cents), equal across register (no growth/decay with pitch).
+
+### Flute 2 check (C4, G4; p/mf/f; vel 64, CC1 0, close mic only CC109, Virtual Space off)
+Token `V_Fl_2` (state `delta-engine-m0/run/timbre/state/V_Fl_2.state.json`, UVI Flute 2 model), data `r19`, A/B `ab_stage6/`, script `compose_s6.py`. Close mic only is 6-15 dB below IRCAM even at CC11 = 127 (C4 mf/f: flute 1 -11 dB, flute 2 -15 dB), level needs output gain. Flute 2 overtone balance at C4 is closer to IRCAM (flat, centroid 2.2 vs IRCAM 1.2-2.9); flute 1 C4 at CC11 127 has partials 3-4 above the fundamental (centroid 4.5). First render had Flute 2 not engaged (identical to flute 1).
+
+## Stage 7 (2026-12-04): loudness of IRCAM extended techniques vs ordinario, model/technique phrases
+
+Scripts `plan_s7.py`, `analyse_s7.py`, `compose_s7.py`; data `delta-engine-m0/run/timbre/r20` (+ `s7.json`), A/B `ab_stage7/`. 10 IRCAM techniques x 5 pitches (C4,G4,C5,G5,C6) x CC1 50/100, plus modelled V_Fl_1 (close mic only, vel 64, CC1 0) at CC11 50/100. K-weighted LUFS (BS.1770, FFT filter), dry.
+Literature search: no measured SPL / relative loudness data for flute extended techniques found (only qualitative); so IRCAM samples are the reference. Offsets vs IRCAM Ord (CC1 50 / 100, mean over pitches): Flz -1.6/-0.4, NH -1.1/+1.6, AltF +3.2/+4.2, PlaySing +1.8/+2.7, Aeol -2.8/-1.6, TongueRam -17/-14, Stac -14/-13, KeyC -15/-14, Pizz -23/-21. Aeolian is too loud as shipped; proposed trim -8 dB (estimate, by ear).
+Model needs +6..+21 dB (CC11 50) and 0..+6 dB (CC11 100) to reach IRCAM Ord, strongly pitch dependent -> per-semitone table, not a flat output gain. Both sources are digitally silent between notes (no noise bed to match). Wet render needs a per-part gain stage in the engine (none exists).
+
+Stage 7b (2026-12-04, reference recordings, local analysis only): Ferneyhough "Cassandra's Dream Song" (YouTube, Owner-marked click passages): key clicks 0:24-0:32 are ~15-17 dB under the blown swells (400 ms / 50 ms peaks); 5:40-5:48 pianissimo clicks reach -44..-57 dB (50 ms peaks), i.e. a click dynamic range of ~13 dB and soft clicks ~28-30 dB under swell peaks. IRCAM KeyC: velocity has no effect (identical for 20..127); CC1 20/64/127 gives -29.2/-23.3/-18.6 (50 ms peak, C5/G5 mean), span 10.6 dB. Proposal: drive KeyC level only by CC1 over the full range, trim KeyC -2 dB, soft end still ~3-5 dB too loud (pp clicks). Tongue ram not yet measured against a reference. Scripts ref_levels.py, ref_events.py, ref_levels_lib.py.
+
+Stage 7c (2026-12-04): level corrections implemented as performer `level_trim_db` (src/core/Performer.cpp/.h, docs/PERFORMER.md): aeolian -15, key click -2, tongue ram -2, play & sing -4 dB on IR_Fl_Ext (estimates). Not yet in the live engine (needs a restart of the M1 build; scratch engine tested).
+
+## Stage 9 (2026-12-04): improvised phrases with all IRCAM techniques (listening set)
+
+`scripts/demo/flute_improv.py` (179 s, 134 notes) plays one flute performer (V_Fl_1 + IR_Fl_Cls/Ext/Trns) through `performer.events.schedule`:
+breath piece (pp with a lot of air noise CC20/CC22, cresc with noise, dim into noise), aeolian and its transitions, arpeggios and fast notes with
+different attacks (velocity, CC17, CC23, CC24), a legato line with flautist-style dynamics and vibrato (CC1 after the attack), staccato / sfz / sfp / pizzicato,
+trills min2 and maj2, modelled flutter (CC15) and the flutter transitions, harmonic and discoloured fingerings, play & sing, sing unison, multiphonics,
+jet whistle, quartertones, tongue ram, key clicks, cresc / swell / dim and the chromatic scale, a coda with a noise crescendo dissolving into aeolian.
+- Level plan: all IRCAM techniques carry a global trim -12 dB; the model plays on its close mic only (CC109) and gets its wind from the stage 2 per-semitone
+  table (`target(p, d) - 12`, `levels_mix`), no mic mix, no EQ. Dynamics are raw part CCs (model CC11, IRCAM CC1), not the composer CC11.
+- Key clicks: -4.5 dB re Ord (was -2). Techniques that have no registry token (multiphonics, jet whistle -2, quartertones, sing unison -4, aeolian+ordinario -3,
+  ord/aeol/flz transitions, chromatic, trill maj2) ran on a scratch copy of the definition (`run/timbre/demo/build_perf.py`), not in `performers/`; trims are estimates.
+  Keyswitch map from the layer names (C1 = 36): Ext 36 aeol&ord, 37 aeol, 38 quartertones, 39 NH, 40 AltF, 41 play&sing, 42 sing unison, 43 multiphonics, 44 jet, 45 key click,
+  46 tongue ram; Trns 36 ord, 37 ord>aeol, 38 aeol>ord, 39 ord>flz, 40 flz>ord, 41 cresc, 42 swell, 43 dim, 44 chromatic; Cls 41 trill maj2, 43 0.5 s, 44 1 s.
+- Pitfall: the engine FIFO holds 8192 events. Scheduling the whole piece at once (9046 events) silently dropped the tail (stuck note, silent last notes);
+  the script now feeds 20 s ahead. A killed render leaves queued events in the engine: restart the scratch engine (`scripts/demo/setup_scratch.sh`).
+- Wet: scratch engine, Elbphilharmonie, Decca, compose, balance -6/-3/-2, V_Fl_1 at x 19.0 y 21.4 z 1.6 (about 5 m behind the tree; the default soloist_front is 1.2 m in front of it).
+- Export: `export.py` (dry = sum of the part captures, wet = master, same LUFS). Listening artifact: https://claude.ai/artifact/FuS8XH4h9zqeCt8Xtvd3b5
+
+## Stage 10 (2026-12-04): chromatic scale of IRCAM reproduced on the modelled flute
+IRCAM `Chrom` (Trns KS 44) at pitch 67, CC1 72: ascending chromatic scale G4..G6, 25 notes in about 3 s (about 0.105 s per note), legato, level rising from -45 to -23 dB, last note decays from 3.9 s; note pitches deviate -13..+30 cents.
+`scripts/demo/chrom_capture.py`, `chrom_analyse.py` (f0 segmentation, level envelope), `chrom_model.py` (closed loop: Leg notes, CC11 50 Hz lane from the stage 2 mix level table, per-note time correction), `chrom_compare.py` (A/B, spectra).
+Result (4 iterations): note starts within 0-3 ms, level error mean 2.3 dB (it0 6.7 dB). Model settings untouched (neutral V_BASE, close mic only, no EQ).
+Timbre (model minus IRCAM, mean over notes): 0-1 kHz +0.2 dB, 1-3 kHz -4.7, 3-6 kHz -10.5, 6-12 kHz -8.0, 12-20 kHz +9.7 (relative band shares); spectral centroid ratio 0.83. Not corrected (Owner: no EQ). Detuning not reproduced.
+
+## Stage 11 (2026-12-04): air controls and a global matching EQ (IRCAM -> model)
+- Air on the chromatic scale (closed-loop level, only CC changed): CC20 127, CC22 127, CC21, close vs far mics change 3-12 kHz by at most 1-3 dB; far mics (CC110/111) are worse (3-6 kHz -12..-13 dB re IRCAM, base -10.8). The model's air controls do not add the hiss in fast legato notes.
+- Global matching EQ (`scripts/demo/eq_plan.py`, `eq_match.py`, `eq_apply.py`): 10 pitches (60..91) x 3 dynamics, IRCAM Ord vs model, 1/3-octave band shares, mean over notes; 6-section biquad fit (150 low shelf +4.3, 500 +3.3, 1500 +0.5, 4000 +2.7, 8000 -5.2, 12000 high shelf +4.0 dB), bands above 13 kHz excluded. RMS spectral error 3.2 -> 2.1 dB. Chromatic scale: 6-12 kHz -8.4 -> -3.0 dB, 3-6 kHz only -10.8 -> -9.6 dB. Per-pitch differences reach +-10 dB, so a global EQ cannot catch them.
+- The engine has no EQ stage for IRCAM parts (UVI parameters not reachable): applying it live needs an engine insert/biquad per part; demo applied offline (zero phase). Listening: artifact BQxAtK61hfBsr2ifKo3eub.

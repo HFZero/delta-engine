@@ -52,6 +52,8 @@ struct PerformerPart
     // run state (guarded by the service mutex)
     int currentKs = -1;
     std::map<int, int> ctlState;       // technique controllers: last value sent
+    std::map<juce::String, double> trimDb; // part definition `level_trim_db`: technique id -> level trim in dB (<= 0), sent as the part gain CC11 (parts whose dynamics CC is not CC11)
+    int gainState = -1;                // last part-gain CC11 value sent for the trim
     int held = 0;                      // notes on this part that have not been released
     int slot = -1;                     // engine slot (refreshed on every call)
 };

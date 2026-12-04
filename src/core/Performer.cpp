@@ -1,3 +1,4 @@
+#include <cmath>
 #include "Performer.h"
 #include <algorithm>
 
@@ -101,6 +102,9 @@ PerformerPart PerformerService::parsePart(const var& part, const juce::File& bas
     if (!profile.isObject())
         pr::fail(pr::err::missingField, "part '" + out.token + "' needs 'profile' (object) or 'profilePath'");
     out.profileId = profile["profile_id"].toString();
+    if (auto* tr = part["level_trim_db"].getDynamicObject())
+        for (auto& nv : tr->getProperties())
+            out.trimDb[nv.name.toString()] = static_cast<double>(nv.value);
 
     const var expr = profile["expression"];
     if (expr.isObject())
@@ -381,6 +385,7 @@ var PerformerService::init(const String& name)
         {
             part.currentKs = -1;
             part.ctlState.clear();
+            part.gainState = -1;
             part.held = 0;
         }
         p.active.clear();
@@ -535,6 +540,20 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                         setAt(e, at);
                         o.add(e);
                         part.ctlState[number] = value;
+                    }
+                }
+                if (!part.trimDb.empty() && part.dynTo != composerDynamics)
+                {
+                    // per-technique level trim: the IRCAM parts take CC11 as part gain (linear), their dynamics come from CC1
+                    const auto it = part.trimDb.find(tech.id);
+                    const double db = it != part.trimDb.end() ? std::min(it->second, 0.0) : 0.0;
+                    const int v = juce::jlimit(1, 127, static_cast<int>(std::lround(127.0 * std::pow(10.0, db / 20.0))));
+                    if (part.gainState != v)
+                    {
+                        auto e = cc(channel, composerDynamics, v);
+                        setAt(e, at);
+                        o.add(e);
+                        part.gainState = v;
                     }
                 }
                 if (tech.method == "keyswitch" && part.currentKs != tech.ksNote)

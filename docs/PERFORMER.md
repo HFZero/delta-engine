@@ -55,8 +55,9 @@ Ties go to the earlier part, so `Ord` and `Flz` play on the modelled flute. IRCA
 (read from the VEP project, read only): expression mode Modwheel, `ModwheelCC` 1, reverb off; Part 0 set to omni.
 Keyswitch notes follow the manual with C1 = 36 (UVI naming). Heard check on the Mac (probe below): Stac is short and decays,
 sfz and cresc sustain, KeyC is a click, so the numbers are right at least for those.
-Not mapped (no registry token or no per-note selection): trill major 2, fixed durations, quartertones, multiphonics, jet
-whistle, play & sing unison, the Ordinario/Aeolian/Flatterzunge transitions, chromatic scale.
+Mapped 2026-12-04 (checked live on M1 with `performer_probe.py`, each sounds on exactly its part): `TrillMaj2`, `AeolTone_Ord`, `QtrTone`, `SingUni`, `Mphon`, `JetWh`,
+`OrdToAeol`, `AeolToOrd`, `OrdToFlz`, `FlzToOrd`, `Chrom`. `QtrTone`, `Chrom`, `AeolTone`, `Ord` exist in Master Registry v1.9.0; the rest are PROPOSED tokens (marked in the technique notes).
+Not mapped: fixed durations 0.5 s / 1 s.
 
 Building the IRCAM states: `scripts/uvi_state.py build <template.state.json> <multi.xml> <out.state.json> <token>` with the
 program XML taken from a UVI4 chunk of the VEP template (Part 0 `MidiChannel` set to 0). States live in
@@ -76,3 +77,11 @@ program XML taken from a UVI4 chunk of the VEP template (Part 0 `MidiChannel` se
 1. Stac / sfz / KeyC / cresc on `IR_Fl_*` sound like their names (keyswitch numbers are from the manual).
 2. Is the CC11 -> CC1 dynamics curve on IRCAM right next to the modelled flute at equal CC11? (`Dynamic`, `VelocityCurve` are the template's.)
 3. IRCAM Trill (min 2 only) and Pizz tokens are approximate; the profile says so.
+
+### Per-technique level trim (`level_trim_db`)
+
+A part of a performer definition may carry `level_trim_db: {"<technique id>": dB}` (dB <= 0; engine-owned, not part of the library profile). When a note selects a technique of that part,
+the engine first sends the trim as CC11 to that part (`round(127 * 10^(dB/20))`, only when the value changes; reset on `performer.init`). On the IRCAM parts CC11 is the part gain
+(linear in amplitude, 127 = 0 dB; dynamics are CC1), so it works as a trim without a gain stage. Parts whose dynamics CC is CC11 (the modelled flute) ignore it.
+`performers/flute_1.performer.json`: IR_Fl_Ext `aeolian` -15, `key_click` -4.5 (was -2; Owner found it still too loud, 2026-12-04), `tongue_ram` -2, `play_and_sing` -4 (estimates from the reference recordings, see TIMBRE_MATCH.md stage 7; to be judged by ear).
+Measured with `performer_probe.py` (dry, one note per technique): aeolian -15.0 dB, tongue ram -2.0, play & sing -4.0, key click -4.0 (key click varies by note), harmonic fingering unchanged.
