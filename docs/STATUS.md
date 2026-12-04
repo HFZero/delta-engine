@@ -1,9 +1,11 @@
-# Status (delta-engine, branch claude/flute-performer)
+# Status (delta-engine, default branch claude/project-thread-21t01u), updated 2026-12-04
 
-Timbre matching modelled flute (`V_Fl_1`) to IRCAM (`IR_Fl_*`), updated 2026-12-04:
-- Stage 1 (mics, level problem): done, see `docs/TIMBRE_MATCH.md`.
-- Stage 2 (level rule per semitone, EQ CC88=24/CC90=80, classes, A/B set): done; level error 11 dB -> 1.8 dB on long notes, spectral shape about 1-1.5 dB worse,
-  short notes unresolved (+9 dB), crescendo/diminuendo and flutter improved. Accepted fit only for level (long, flutter, cresc, dim) and EQ; shapes and shorts open.
-- A/B set for listening: `delta-engine-m0/run/timbre/ab_stage2/index.html` (not in the repo). Judgement of the sound is the Owner's.
-- Scratch engine for renders: `scripts/timbre/start_scratch.sh` (own socket, live engine untouched); stopped after stage 2.
-- Not merged to main.
+Woodwind performers merged into the default branch (it acts as main), Owner's decision 2026-12-04:
+- Flute (PR 3): `performer.*` commands (technique routing across resident parts) + flute performer; timbre matching stages in `docs/TIMBRE_MATCH.md`.
+- Oboe (PR 6): `performers/oboe_1.performer.json`, `docs/OBOE_HANDOFF.md`.
+- Clarinet (PR 4): `performers/clarinet_1.performer.json`, `docs/CLARINET_HANDOFF.md`.
+- Bassoon (PR 5): `performers/bassoon_1.performer.json`, `docs/BASSOON_HANDOFF.md` (IRCAM keyswitches moved to 12..22 with `scripts/ircam_ks_transpose.py`).
+- Each stage was accepted by the Owner after listening. Engine states (`delta-engine-m0/run/<instrument>/state`) stay outside the repo.
+- Build on macOS with `-DDELTA_ACOUSTICS_DIR=<delta-acoustics>`: no warnings, all tests pass (150 test cases, 2026-12-04).
+- Known issue: a build without acoustics (`DELTA_WITH_ACOUSTICS=OFF`) fails in `src/core/Acoustics.cpp` (calls `dacoust_stage_to_rel` / `dacoust_stage_from_rel` outside the acoustics guard; from PR 2).
+- Open: engine EQ module, per-pitch gain, separate IRCAM instances per part, fixed durations.
