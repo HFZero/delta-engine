@@ -1,0 +1,31 @@
+{
+  "name": "oboe_1",
+  "leader": "V_Ob_1",
+  "channel": 1,
+  "default": "Ord",
+  "parts": [
+    {
+      "token": "V_Ob_1",
+      "profilePath": "../profiles/as_oboe_modelled.profile.json"
+    },
+    {
+      "token": "IR_Ob_Cls",
+      "profilePath": "../profiles/ircam_solo2_oboe_cls.profile.json"
+    },
+    {
+      "token": "IR_Ob_Ext",
+      "profilePath": "../profiles/ircam_solo2_oboe_ext.profile.json",
+      "level_trim_db": {}
+    },
+    {
+      "token": "IR_Ob_Trns",
+      "profilePath": "../profiles/ircam_solo2_oboe_trns.profile.json"
+    }
+  ],
+  "init": [
+    {
+      "controller": 11,
+      "value": 80
+    }
+  ]
+}
