@@ -22,7 +22,9 @@ namespace
 {
 constexpr const char* stateFormat = "delta-acoustics-state";
 constexpr const char* sceneFormat = "delta-acoustics-scene";
+#if DELTA_WITH_ACOUSTICS
 constexpr int maxMoveTries = 500; // x 20 ms = 10 s of waiting for the audio thread to take a scene
+#endif
 
 bool validMode(const String& m) { return m == "compose" || m == "mix" || m == "render"; }
 
@@ -1062,6 +1064,11 @@ void AcousticsService::switchHallLocked(const String& hall, const std::optional<
     }
 #endif
     auto relativeFit = [&](const String& token, const AcousticsPlacement& p, AcousticsPlacement& to, String& why) -> bool {
+#if !DELTA_WITH_ACOUSTICS
+        // without the library there are no array reference points (haveRefs stays false), so this is never reached
+        juce::ignoreUnused(token, p, to, why, oldRef, newRef);
+        return false;
+#else
         // where the source stands now, in the old hall
         float x = p.x, y = p.y, z = p.z, az = p.az, el = p.el;
         String dir = p.directivity;
@@ -1094,6 +1101,7 @@ void AcousticsService::switchHallLocked(const String& hall, const std::optional<
         e.expected = to;
         newRels[token] = e;
         return true;
+#endif
     };
     auto makePlanRelative = [&](bool forceDefault) {
         plan.clear();
