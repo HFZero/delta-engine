@@ -1,6 +1,6 @@
 # Violin stage handoff (2026-12-04)
 
-Listening page: artifact JMhi6sLs5aYHjyvpdjMVA9 (not yet judged by the Owner). Branch `claude/violin-performer-wt` (worktree
+Listening page: artifact JMhi6sLs5aYHjyvpdjMVA9 (Owner, first listen 2026-12-04: "Brzmi spójnie" = sounds coherent; v2 adds the Timbral Shaping before/after). Draft PR HFZero/delta-engine#9. Branch `claude/violin-performer-wt` (worktree
 `~/DELTA-Agent-Lab/delta-engine-violin`), from the default branch `claude/project-thread-21t01u` at ec0b6fa. Same process as the woodwinds
 (docs/BASSOON_HANDOFF.md), with a different model and many more IRCAM parts.
 
@@ -22,10 +22,14 @@ Listening page: artifact JMhi6sLs5aYHjyvpdjMVA9 (not yet judged by the Owner). B
   `select.before: 36` (new engine field: the reset keyswitch is pressed first). Spic / Marc / Mart select by CC38 (100 / 20 / 8, reset 64).
   Render-checked through the performer (probe): Det sustains after note-off (bow-change mode), Pizz and CLeg decay, Harm and Trem differ from Ord,
   each switch after a reset.
-- Timbral Shaping: the template's harmonic bars are all zero (CC91-93 change nothing measurable), so the CCs are inactive. The bars are GUI only
-  (not host parameters), and the engine's plugin windows are not reachable by screen control (the engine is not a registered app). Proposed:
-  harmonics 3-9 as one group, +1..+2 dB (IRCAM Ord has harmonics 3-9 2-6 dB stronger relative to the fundamental than the model with body S2),
-  then CC91 drives that group live.
+- Timbral Shaping (2026-12-05): the template's harmonic bars were all zero (CC91-93 inactive). The Owner raised bars 3-9 by eye in the
+  Kontakt window (the GUI has no dB scale) and saved Timbral Shaping preset #2; state saved (`SM_Vn_Solo.state.json`, previous
+  `SM_Vn_Solo.state.before-ts.json`). Measured (7 pitches G3..C#6, CC11 80, harmonic levels re the fundamental, median): +1.2 / +1.1 / +0.8 / +0.4 /
+  -0.3 / -0.1 / -0.1 / +1.2 / +2.5 dB on harmonics 2..10; single-note scatter is about +-1.5 dB (vibrato, dyn mod). The bars form one active group:
+  CC91 now works, 127 vs 64 gives +3..+6 dB on harmonics 2..10, 0 vs 64 gives -3..-9 dB (G4 and D5). The IRCAM-model harmonic gap (h2..10 rms)
+  moves 4.0 -> 3.9 dB, so the bars mostly make CC91 usable; for a brighter default send CC91 ~80 (+~1.5 dB) rather than redraw the bars.
+  The engine's plugin windows are reachable by screen control only from a lab copy of the app with LSUIElement off
+  (`run/violin/DeltaEngineLab.app`, bundle id com.delta.enginelab, started with `open -n -a ... --args ...`); the access card needs the Owner at the Mac.
 
 ## IRCAM: 21 parts `IR_Vn_*`
 
@@ -75,5 +79,5 @@ started from this worktree's build. VEP copies in `run/violin/vep` (the original
 
 ## Open
 
-Timbral Shaping bars (GUI); by-ear check of body, trims and EQ; model pizz / col legno / harmonics are ~14 dB quieter than ord; per-pitch gain;
+By-ear check of the bars (listening page v2), CC91 default; by-ear check of body, trims and EQ; model pizz / col legno / harmonics are ~14 dB quieter than ord; per-pitch gain;
 engine EQ module; IRCAM high-pass; RAM of 22 parts (scratch engine RSS 5.4 GB with all 22 parts loaded, acoustics on).
