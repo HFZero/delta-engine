@@ -10,16 +10,47 @@
     },
     {
       "token": "IR_Ob_Cls",
-      "profilePath": "../profiles/ircam_solo2_oboe_cls.profile.json"
+      "profilePath": "../profiles/ircam_solo2_oboe_cls.profile.json",
+      "level_trim_db": {
+        "ordinario": -10.0,
+        "vibrato": -11.5,
+        "sforzando": -12.0,
+        "staccato": -10.0,
+        "flutter": -11.5,
+        "fortepiano": -11.5,
+        "trill_min2": -10.0,
+        "trill_maj2": -10.0
+      }
     },
     {
       "token": "IR_Ob_Ext",
       "profilePath": "../profiles/ircam_solo2_oboe_ext.profile.json",
-      "level_trim_db": {}
+      "level_trim_db": {
+        "mute_ordinario": -12.0,
+        "quartertones": -10.0,
+        "harmonic_fingering": -13.5,
+        "discolored_fingering": -12.5,
+        "double_trill_maj2": -11.5,
+        "double_trill_min2": -10.5,
+        "multiphonics": -11.0,
+        "blow_without_reed": -10.0,
+        "kiss": -10.0,
+        "key_click": -10.0
+      }
     },
     {
       "token": "IR_Ob_Trns",
-      "profilePath": "../profiles/ircam_solo2_oboe_trns.profile.json"
+      "profilePath": "../profiles/ircam_solo2_oboe_trns.profile.json",
+      "level_trim_db": {
+        "ordinario_t": -10.0,
+        "crescendo": -10.0,
+        "crescendo_decrescendo": -10.0,
+        "decrescendo": -12.0,
+        "lip_gliss_down_slow": -12.0,
+        "lip_gliss_down_med": -12.5,
+        "lip_gliss_down_fast": -13.0,
+        "chromatic": -10.0
+      }
     }
   ],
   "init": [
