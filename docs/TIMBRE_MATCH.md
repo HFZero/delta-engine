@@ -85,3 +85,81 @@ background, no UI.
   smooth by interpolation only in the modelled instrument. A/B listening decides.
 - Vibrato: IRCAM has none by control, so vibrato matching means choosing the modelled depth/speed that matches IRCAM's
   natural vibrato rate and depth, measured from f0 modulation of the IRCAM Ord sustains.
+
+## Results, stage 1 (2026-12-04, flute, sustained notes, 5 pitches x 4 dynamics, scratch engine)
+
+Scripts: `scripts/timbre/` (`start_scratch.sh`, `plan_base.py`, `render.py`, `analyse.py`, `fit_mics.py`, `fit2.py`; numpy only,
+run with the delta-acoustics `.venv`). Data: `delta-engine-m0/run/timbre/r1` (wav + `feat.json`, `fit2.json`).
+
+1. Mics are an exact linear power sum (predicted vs rendered default mix: mean 0.28 dB error). The mic mix can be solved offline.
+2. **Level is the big mismatch.** IRCAM is flat across register (about -17 dB at CC1 30, -10 dB at CC1 105, C4..C6). The
+   modelled flute at equal CC11 climbs 22 dB from C4 to C6 (pp: -39.7 -> -17.6). With CC11 at 105 and all three mics at 127,
+   C4 still lacks about 5 dB at IRCAM ff. So a per-register level compensation is needed (CC11 as a function of pitch, and
+   mics up). Mic level 127 on all three gives +11.5 dB at C4 compared to the default mix.
+3. **Mic mix barely changes timbre**: shape distance (1/3-octave, level removed) 5.84 dB baseline -> 5.70 dB best mix per
+   cell; octave bands 5.33 -> 5.24. The residual is a broad spectral shape difference (modelled: -8..-14 dB around 1.8-2.3 kHz
+   at pp, +7 dB near 700 Hz, -8 dB above 7 kHz at ff), which the EQ (CC88-90) can address, not the mics.
+4. Script pitfall (fixed in `render.py`): the flute script ignores a CC11 that repeats the previous value, and the note-off
+   resets the wind to a default (about -19.7 dB). A CC11 must differ from the last one, then be re-sent after the note-on.
+
+Next stage: EQ (CC88-90) and IRCAM EQ fit on the same data, register level curve (extend wind grid to 127, mics 127), then
+air/articulation classes, vibrato, cresc, A/B set.
+
+## Results, stage 2 (2026-12-04, flute, scratch engine; level curve, EQ, classes)
+
+Scripts (all in `scripts/timbre/`, numpy only): `plan_s2.py` `fit_level2.py` `fit_eq.py` (first level/EQ pass), `plan_cal.py` `fit_level3.py` (per-semitone level
+calibration), `rule.py` (the fitted rule, data in `data/level3.json`, `data/eq.json`), `plan_s3.py` `plan_s3b.py` `analyse_s3.py` `f0track.py` (classes), `plan_final.py`
+`verify*.py` (checks), `plan_ab.py` `setup_acoustics.py` `compose_ab.py` (A/B set). Raw renders: `delta-engine-m0/run/timbre/r7..r14`.
+Engine time used: about 55 min of real-time rendering in total; the analysis is seconds. No extra audio tool was used: only CC11, CC109-111, CC88/90, CC15, CC17.
+
+### 1. Level rule (accepted: error falls from 7-15 dB to about 1-2 dB)
+
+- The modelled flute's level is **not smooth in pitch**: at the same CC11 and mics some semitones are 8-10 dB quieter (65, 74, 77, 83) and 78 is about 20 dB louder than 77.
+  A rule interpolated between 5 or 9 pitches left 8.5 dB bias at new pitches, so the rule is a table **per semitone C4..C6** (`data/level3.json`, calibration render r10:
+  25 pitches x 5 winds x {default mics, all three mics 127}).
+- IRCAM target: mean level over the 14 pitches that were rendered with IRCAM, made monotone in CC1 (isotonic): -17.0 / -11.8 / -11.5 / -8.9 dB at CC1 30/55/80/105
+  (IRCAM's per-pitch scatter is +-4 dB between layers, fitting it per pitch would fit noise; CC1 55 and 80 are the same level in IRCAM).
+- Rule: mics = all three at 127 for C4..G5-ish (default mix 127/0/2 only at C6, where it reaches the target); CC11 = table(pitch, dynamic), linear in dynamic between 30/55/80/105.
+  `rule.cc(pitch, d)` returns the CC set. CC11 at C4 cannot reach IRCAM ff (CC1 105 needs about 125, clamped at 127 for the loudest cases).
+- Check (render r11, 25 semitones x 3 dynamics, winds between the calibration points): mean |level error| against the target 1.15 dB (max 3.6); against the real IRCAM cell at the
+  pitches that have one: 1.9 dB (0.9 dB vs target at the five pitches used in the first fit, 1.1 dB at the others). Level range over C4..C6: model before 19-22 dB, IRCAM 7-11 dB,
+  model after 3-5 dB. In the A/B render (6 long cells): level error before 11.3 dB, after 1.8 dB.
+
+### 2. EQ (accepted, small gain)
+
+- Probe (r7): CC88 = low shelf (below about 600 Hz, +-11 dB over 0..127), CC89 = broadband mid/level (+-18 dB, tilts), CC90 = high shelf (above about 1 kHz, +-20 dB). Gains per octave band measured.
+- Fit on the octave-band shape (offset removed, bands within 45 dB of IRCAM's peak), limited to +-6 dB: **CC88 = 24, CC90 = 80** (low shelf down, high shelf up), CC89 stays 64. A per-dynamic EQ
+  was no better than the global one on held-out pitches. Shape distance with all mics: flat 7.09 dB -> 6.29 dB (fit pitches), 5.98 -> 5.51 dB (other pitches). A free 3-band fit
+  (CC88 80, CC89 56, CC90 120) would give 5.6 dB but leaves the +-6 dB limit; not used.
+- The IRCAM built-in EQ is **not reachable**: the UVI plugin exposes only "Host Automation 1..n" parameters (2209), no EQ parameter. Not used.
+
+### 3. Net effect on spectral shape (honest trade-off)
+
+Making the level match needs all three mics at 127, and that costs shape: sustained shape distance default mix (CC11 = d) 5.52 dB (fit pitches), 3.99 dB (others) -> with the rule
+6.29 / 5.51 dB. In the A/B render (long, 6 cells): 4.07 -> 5.55 dB. So the **level error drops by about 10 dB, the shape error grows by about 1-1.5 dB**; whether that sounds better is for listening.
+Ideas not done: mic mix per pitch solved jointly with level (fit2 style, using the r10 mix/all curves and a third mic split), CC89 as a level trim instead of the extra mics (leaves +-6 dB / gain rules).
+
+### 4. Classes
+
+| class | before | after | note |
+|---|---|---|---|
+| vibrato | IRCAM Ord has no vibrato: f0 modulation 0.8-3 cents, no coherent rate (r1 sustains); model CC1 = 0: 1-2 cents | unchanged, CC1 = 0 | no vibrato matching to do; CC1 / CC28-31 untouched |
+| long, straight | level error 11.3 dB | 1.8 dB | see 1 |
+| flutter (IRCAM Flz) | CC15 = 64: AM rate 26.1 Hz, depth 0.16, level error 8.5 dB | CC15 = 80: rate 26.5 Hz, depth 0.19 (IRCAM 28.9 Hz, 0.19), level error 3.0 dB | CC15 = 127 overshoots depth (0.28) |
+| crescendo (Trns cresc, 3 s) | naive CC11 20->120: envelope error 7.5 dB, span 7.5 dB | linear CC11 ramp from table(pp) to table(f): 3.1 dB, span 4.8 dB (IRCAM 11.8 dB) | the wind responds slowly, so a ramp reaches only part of IRCAM's span; "wide" 15->127 gives span 10 dB but 4.1 dB error |
+| diminuendo (Trns dim) | naive 120->20: 11.6 dB, span -11.6 dB | ramp 127 -> table(pp): 2.0 dB, span -7.7 dB (IRCAM -4.6 dB) | |
+| short (IRCAM Stac) | CC11 = d: level +10.3 dB too loud, attack-time diff 20 ms | **not resolved**: level +9.1 dB, attack 21 ms | CC17 = 100 gave 12 ms vs 18 ms on r9 but the final set did not repeat it; the modelled short note cannot go as quiet as Stac at low wind (C6 is +12..16 dB); closest-mic variant tested (r12): no better on average |
+| air (IRCAM AeolTone) | noise-to-harmonic ratio 29 dB below IRCAM | CC20 = 127 and CC22 = 127: no measurable change | the aeolian tone is not reachable with CC20-22 on a normal note; left at defaults |
+
+Metrics for the A/B cells are in `scripts/timbre/data/ab_metrics.json`.
+
+### 5. A/B set for listening
+
+`delta-engine-m0/run/timbre/ab_stage2/index.html` (169 MB; `/mnt/project-files` was not available in this session). Pairs "IRCAM note, then modelled note" (before / after, dry and
+with acoustics: Abbey Road Studio 1, Decca, balance -6/-3/-2, both at the `flute` position) for long, short, flutter, crescendo, diminuendo at MIDI 60 / 72 / 84, plus two 8-note
+alternating phrases (mf, p). In pair files the modelled note is RMS-matched to the IRCAM note (gain printed). Whether the match sounds good is for the Owner to judge.
+
+### Not done / next
+
+- Per-pitch mic mix solved together with the level (shape recovery), short-note level, a profile/performer integration of the per-semitone table (`rule.cc`) instead of fixed init CCs.
+- Range above C6 and below C4 is not calibrated (the table is clamped to 60..84).
