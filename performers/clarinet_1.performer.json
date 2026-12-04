@@ -1,0 +1,54 @@
+{
+  "name": "clarinet_1",
+  "leader": "V_Cl_1",
+  "channel": 1,
+  "default": "Ord",
+  "parts": [
+    {
+      "token": "V_Cl_1",
+      "profilePath": "../profiles/as_clarinet_modelled.profile.json"
+    },
+    {
+      "token": "IR_Cl_Cls",
+      "profilePath": "../profiles/ircam_solo2_clarinet_cls.profile.json",
+      "level_trim_db": {
+        "ordinario": -7.0,
+        "sforzando": -8.5,
+        "staccato": -8.0,
+        "flutter": -7.0,
+        "trill_min2": -9.0,
+        "trill_maj2": -8.5,
+        "fortepiano": -7.0
+      }
+    },
+    {
+      "token": "IR_Cl_Ext",
+      "profilePath": "../profiles/ircam_solo2_clarinet_ext.profile.json",
+      "level_trim_db": {
+        "aeolian_ordinario": -7.0,
+        "quartertones": -8.0,
+        "multiphonics": -7.5,
+        "key_click": -14.0
+      }
+    },
+    {
+      "token": "IR_Cl_Trns",
+      "profilePath": "../profiles/ircam_solo2_clarinet_trns.profile.json",
+      "level_trim_db": {
+        "ordinario_t": -7.0,
+        "crescendo": -7.0,
+        "crescendo_decrescendo": -7.0,
+        "decrescendo": -9.5,
+        "gliss_slow": -9.0,
+        "gliss_med": -8.5,
+        "gliss_fast": -7.0
+      }
+    }
+  ],
+  "init": [
+    {
+      "controller": 11,
+      "value": 80
+    }
+  ]
+}
