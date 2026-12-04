@@ -1,5 +1,6 @@
 # IRCAM Solo Instruments 2 UVI state: set the script's "Dynamic" (dynamic range of the expression CC) and make sure the expression CC is CC1.
 # Clarinet: Dynamic 1.0 brings the IRCAM level span CC20..127 closest to the modelled clarinet (scripts/demo/clarinet_dyn_scan.py, 2026-12-04).
+# Bassoon: Dynamic 1.0 as well (span CC20..127 18.3 dB vs model 17.0; scripts/demo/bassoon_dyn_scan.py, data scripts/timbre/data/bassoon_dyn.json).
 #   python3 ircam_dynamic.py <in.state.json> <out.state.json> <dynamic 0..1>
 import json, re, sys
 sys.path.insert(0, "/Users/work/DELTA-Agent-Lab/delta-m1")
