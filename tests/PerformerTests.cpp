@@ -185,3 +185,47 @@ TEST_CASE("performer: persisted definition reloads", "[performer]")
     CHECK(loaded["parts"].getArray()->size() == 2);
     CHECK(static_cast<int>(loaded["mixedIntoLeader"]) == 1);
 }
+
+TEST_CASE("performer: a keyswitch with select.before presses the reset keyswitch first, once per change", "[performer]")
+{
+    // Samplemodeling strings latch articulation keyswitches; C1 (36) resets the script before another articulation is pressed.
+    Rig r;
+    auto sink = std::make_shared<Sink>();
+    r.hub.subscribe(sink, delta::topic::played);
+    REQUIRE(isOk(r.load("S")));
+    REQUIRE(isOk(r.send(R"({"id":1,"cmd":"performer.define","name":"vn","leader":"S","parts":[
+ {"token":"S","profile":{"profile_id":"s","techniques":[
+   {"id":"ord","path":"Ord","select":{"method":"keyswitch","note":36,"velocity":127}},
+   {"id":"pizz","path":"Pizz","select":{"method":"keyswitch","note":41,"velocity":127,"before":36}},
+   {"id":"trem","path":"Trem","select":{"method":"keyswitch","note":40,"velocity":127,"before":36}}]}}]})")));
+    auto reply = r.send(R"({"id":2,"cmd":"performer.events.schedule","name":"vn","events":[
+        {"at":"now","type":"noteOn","note":60,"technique":"Pizz"},{"at":"now","type":"noteOff","note":60},
+        {"at":"now","type":"noteOn","note":62,"technique":"Trem"},{"at":"now","type":"noteOff","note":62},
+        {"at":"now","type":"noteOn","note":64,"technique":"Ord"},{"at":"now","type":"noteOff","note":64}]})");
+    REQUIRE(isOk(reply));
+    CHECK(static_cast<int>(reply["keyswitches"]) == 5); // 36+41, 36+40, 36
+    flush(r);
+    const auto s = sink->played("S", 16);
+    REQUIRE(s.size() == 16);
+    juce::Array<int> ons;
+    for (auto& e : s)
+        if (e["type"].toString() == "noteOn")
+            ons.add(static_cast<int>(e["note"]));
+    CHECK(ons == juce::Array<int>({ 36, 41, 60, 36, 40, 62, 36, 64 }));
+    CHECK(static_cast<int>(s[0]["velocity"]) == 127);
+}
+
+TEST_CASE("performer: up to 32 parts", "[performer]")
+{
+    Rig r;
+    auto def = [](int n) {
+        juce::String p;
+        for (int i = 0; i < n; ++i)
+            p << (i ? "," : "") << R"({"token":"P)" << i << R"(","profile":{"profile_id":"p","techniques":[{"id":"t)" << i << R"(","path":"Ord"}]}})";
+        return juce::String(R"({"id":1,"cmd":"performer.define","name":"big","leader":"P0","parts":[)") + p + "]}";
+    };
+    for (int i = 0; i < 33; ++i)
+        REQUIRE(isOk(r.load("P" + juce::String(i))));
+    CHECK(isOk(r.send(def(32))));
+    CHECK(errCode(r.send(def(33))) == "invalid_field");
+}

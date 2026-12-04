@@ -36,7 +36,10 @@ techniques and CC numbers come from the profiles; the engine routes and translat
 Definition: `{name, leader, channel, default, parts:[{token, profile | profilePath}], init:[{controller,value}]}`.
 Relative `profilePath` resolves against `baseDir` (set automatically by `performer.load` with a `path`).
 Profile fields used per part: `expression.dynamics.translate`, `expression.vibrato.target`, `mics.channels`, and
-`techniques[]` (`id`, `path`, `support`, `select{method: always|keyswitch|controller, note | target+value+reset}`, `overlap`).
+`techniques[]` (`id`, `path`, `support`, `select{method: always|keyswitch|controller, note [velocity, before] | target+value+reset}`, `overlap`).
+Keyswitch `velocity` (default 127) is the keyswitch note's velocity; `before` is an optional note pressed (on/off) right before the
+keyswitch when the part's keyswitch changes and the current one is not already `before`: latching scripts (Samplemodeling strings latch
+every articulation keyswitch at velocity > 86 and must not have two latched) use their reset keyswitch here. Up to 32 parts per performer.
 Anything else the engine cannot execute (`patch`, `velocity`) is reported as a warning and treated as unsupported.
 
 ## flute_1
