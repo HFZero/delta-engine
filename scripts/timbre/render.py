@@ -20,7 +20,7 @@ now = e.call({"cmd": "engine.status"})["anchor"]["position"]
 t = now + int(1.5 * sr); index = []; ev = {tok: [] for tok in tokens}
 for c in cells:
     tok = c["token"]; q = ev[tok]; ch = 1; dur = c["dur"]; slot = int((c["slot"] if "slot" in c else dur + tail + 0.4) * sr); s0 = t
-    ccs = dict(V_BASE) if tok.startswith("V_") else {}
+    ccs = dict(V_BASE) if tok.startswith("V_") and plan.get("base", "flute") == "flute" else {}
     ccs.update({int(k): v for k, v in c.get("cc", {}).items()})
     # the script does not always apply a CC11 sent before the note (a repeat of the previous value is ignored, the note-off
     # resets the wind), so dynamics CCs are also sent right after the note-on, like a played wind lane
