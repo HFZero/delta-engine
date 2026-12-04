@@ -1,0 +1,684 @@
+#include <cmath>
+#include "Performer.h"
+#include <algorithm>
+
+namespace delta
+{
+
+using juce::String;
+using juce::StringArray;
+using juce::var;
+namespace pr = protocol;
+
+namespace
+{
+constexpr int composerDynamics = 11;
+constexpr int composerVibrato = 1;
+constexpr int micFirst = 109, micLast = 113;
+
+int ccOf(const var& target, const char* what)
+{
+    if (!target.isObject())
+        return -1;
+    const var n = target["number"];
+    if (!(n.isInt() || n.isInt64() || n.isDouble()))
+        return -1;
+    const int v = static_cast<int>(n);
+    if (v < 0 || v > 127)
+        pr::fail(pr::err::invalidField, String(what) + ": CC number must be 0..127");
+    return v;
+}
+
+int intOr(const var& v, int def)
+{
+    return (v.isInt() || v.isInt64() || v.isDouble()) ? static_cast<int>(v) : def;
+}
+
+StringArray tokenList(const var& v)
+{
+    StringArray out;
+    if (v.isString())
+        out = PerformerService::splitPath(v.toString());
+    else if (v.isArray())
+        for (auto& item : *v.getArray())
+        {
+            if (!item.isString())
+                pr::fail(pr::err::invalidField, "technique entries must be strings");
+            out.addArray(PerformerService::splitPath(item.toString()));
+        }
+    else if (!v.isVoid())
+        pr::fail(pr::err::invalidField, "'technique' must be a token path string or an array of tokens");
+    return out;
+}
+
+var cc(int channel, int controller, int value)
+{
+    auto* o = new juce::DynamicObject();
+    o->setProperty("type", "cc");
+    o->setProperty("channel", channel);
+    o->setProperty("controller", controller);
+    o->setProperty("value", juce::jlimit(0, 127, value));
+    return var(o);
+}
+
+var note(const char* type, juce::int64 at, int channel, int n, int velocity)
+{
+    auto* o = new juce::DynamicObject();
+    o->setProperty("type", type);
+    o->setProperty("at", at);
+    o->setProperty("channel", channel);
+    o->setProperty("note", n);
+    o->setProperty("velocity", velocity);
+    return var(o);
+}
+
+void setAt(var& ev, juce::int64 at) { ev.getDynamicObject()->setProperty("at", at); }
+} // namespace
+
+StringArray PerformerService::splitPath(const String& path)
+{
+    StringArray out;
+    for (auto& t : StringArray::fromTokens(path, "_", ""))
+        if (t.isNotEmpty())
+            out.add(t);
+    return out;
+}
+
+PerformerPart PerformerService::parsePart(const var& part, const juce::File& baseDir, StringArray& warnings) const
+{
+    if (!part.isObject())
+        pr::fail(pr::err::invalidField, "parts[] entries must be objects");
+    PerformerPart out;
+    out.token = pr::requireToken(part);
+
+    var profile = part["profile"];
+    if (pr::has(part, "profilePath"))
+    {
+        const juce::File f = baseDir.getChildFile(part["profilePath"].toString()); // absolute paths stay as they are
+        if (!f.existsAsFile())
+            pr::fail(pr::err::invalidField, "profilePath not found: " + f.getFullPathName());
+        profile = juce::JSON::parse(f);
+    }
+    if (!profile.isObject())
+        pr::fail(pr::err::missingField, "part '" + out.token + "' needs 'profile' (object) or 'profilePath'");
+    out.profileId = profile["profile_id"].toString();
+    if (auto* tr = part["level_trim_db"].getDynamicObject())
+        for (auto& nv : tr->getProperties())
+            out.trimDb[nv.name.toString()] = static_cast<double>(nv.value);
+
+    const var expr = profile["expression"];
+    if (expr.isObject())
+    {
+        const var dyn = expr["dynamics"];
+        if (dyn.isObject() && dyn["translate"].isObject())
+        {
+            const var t = dyn["translate"];
+            out.dynFrom = intOr(t["from_cc"], 11);
+            out.dynTo = intOr(t["to_cc"], 11);
+            out.dynForwardOriginal = static_cast<bool>(t["forward_original"]);
+            if (out.dynFrom != composerDynamics)
+                warnings.add(out.token + ": dynamics.translate.from_cc is " + String(out.dynFrom) + ", composer dynamics is CC11; using CC11");
+            out.dynFrom = composerDynamics;
+        }
+        const var vib = expr["vibrato"];
+        if (vib.isObject() && vib.hasProperty("target"))
+            out.vibTo = vib["target"].isObject() ? ccOf(vib["target"], "vibrato") : -1;
+    }
+
+    const var mics = profile["mics"];
+    if (mics.isObject() && mics["channels"].isArray())
+        for (auto& ch : *mics["channels"].getArray())
+        {
+            const int composer = intOr(ch["composer_cc"], -1);
+            if (composer < micFirst || composer > micLast)
+                continue;
+            const int native = ccOf(ch["native"], "mics.native");
+            out.mic[composer] = native;
+            if (native < 0)
+                warnings.add(out.token + ": mic CC" + String(composer) + " has no native control in the profile; it is dropped");
+        }
+
+    const var techs = profile["techniques"];
+    if (!techs.isArray())
+        pr::fail(pr::err::missingField, "profile of '" + out.token + "' has no techniques[]");
+    for (auto& t : *techs.getArray())
+    {
+        PerformerTechnique pt;
+        pt.id = t["id"].toString();
+        pt.tokens = splitPath(t["path"].toString());
+        pt.support = t["support"].toString().isEmpty() ? String("native") : t["support"].toString();
+        pt.overlap = t["overlap"].toString();
+        pt.note = t["note"].toString();
+        if (pt.tokens.isEmpty())
+            pr::fail(pr::err::invalidField, "technique '" + pt.id + "' of '" + out.token + "' has no path");
+        const var sel = t["select"];
+        pt.method = sel.isObject() ? sel["method"].toString() : String("always");
+        if (pt.method.isEmpty())
+            pt.method = "always";
+        if (pt.method == "keyswitch")
+        {
+            pt.ksNote = intOr(sel["note"], -1);
+            pt.ksVelocity = intOr(sel["velocity"], 127);
+            if (pt.ksNote < 0 || pt.ksNote > 127)
+                pr::fail(pr::err::invalidField, "keyswitch technique '" + pt.id + "' of '" + out.token + "' needs select.note 0..127");
+        }
+        else if (pt.method == "controller")
+        {
+            pt.ctlNumber = ccOf(sel["target"], "select.target");
+            pt.ctlValue = intOr(sel["value"], -1);
+            pt.ctlReset = intOr(sel["reset"], 0);
+            if (pt.ctlNumber < 0 || pt.ctlValue < 0)
+            {
+                warnings.add(out.token + ": technique '" + pt.id + "' selects by controller without a CC number and select.value in the profile; treated as unsupported");
+                pt.support = "unsupported";
+            }
+        }
+        else if (pt.method != "always")
+        {
+            if (pt.support != "unsupported")
+                warnings.add(out.token + ": technique '" + pt.id + "' uses select.method '" + pt.method + "', which a performer cannot execute; treated as unsupported");
+            pt.support = "unsupported";
+        }
+        out.techniques.push_back(std::move(pt));
+    }
+    return out;
+}
+
+PerformerService::Parsed PerformerService::parse(const var& request) const
+{
+    Parsed r;
+    r.performer.name = pr::requireString(request, "name");
+    if (!pr::isValidToken(r.performer.name))
+        pr::fail(pr::err::invalidToken, "'name' must match ^[A-Za-z0-9_]{1,64}$");
+    const juce::File base = request["baseDir"].toString().isNotEmpty() ? juce::File(request["baseDir"].toString()) : store.directory();
+    const var parts = request["parts"];
+    if (!parts.isArray() || parts.getArray()->isEmpty())
+        pr::fail(pr::err::missingField, "'parts' must be a non-empty array");
+    if (parts.getArray()->size() > 16)
+        pr::fail(pr::err::invalidField, "at most 16 parts per performer");
+    for (auto& p : *parts.getArray())
+    {
+        auto part = parsePart(p, base, r.warnings);
+        for (auto& q : r.performer.parts)
+            if (q.token == part.token)
+                pr::fail(pr::err::invalidField, "part '" + part.token + "' is listed twice");
+        r.performer.parts.push_back(std::move(part));
+    }
+    r.performer.leader = pr::optString(request, "leader").value_or(r.performer.parts.front().token);
+    bool found = false;
+    for (auto& p : r.performer.parts)
+        found = found || p.token == r.performer.leader;
+    if (!found)
+        pr::fail(pr::err::invalidField, "'leader' must be one of the parts");
+    r.performer.channel = static_cast<int>(pr::optInt(request, "channel", 1, 16).value_or(1));
+    r.performer.defaultTechnique = tokenList(request["default"]);
+    if (r.performer.defaultTechnique.isEmpty())
+        r.performer.defaultTechnique.add("Ord");
+    r.performer.currentTechnique = r.performer.defaultTechnique;
+
+    if (request["init"].isArray())
+        for (auto& e : *request["init"].getArray())
+        {
+            const int c = static_cast<int>(pr::requireInt(e, "controller", 0, 127));
+            (void) pr::requireInt(e, "value", 0, 127);
+            (void) c;
+        }
+    r.performer.init = request["init"];
+    return r;
+}
+
+var PerformerService::partBody(const PerformerPart& part) const
+{
+    juce::Array<var> techs;
+    for (auto& t : part.techniques)
+        techs.add(pr::makeObject({ { "id", t.id }, { "path", t.tokens.joinIntoString("_") }, { "support", t.support },
+                                   { "method", t.method }, { "overlap", t.overlap } }));
+    juce::Array<var> mics;
+    for (auto& [composer, native] : part.mic)
+        mics.add(pr::makeObject({ { "composerCc", composer }, { "nativeCc", native < 0 ? var() : var(native) } }));
+    const auto slot = controller.slotOf(part.token);
+    return pr::makeObject({ { "token", part.token }, { "profile", part.profileId }, { "loaded", slot.has_value() },
+                            { "slot", slot ? var(*slot) : var() },
+                            { "dynamics", pr::makeObject({ { "fromCc", part.dynFrom }, { "toCc", part.dynTo }, { "forwardOriginal", part.dynForwardOriginal } }) },
+                            { "vibratoCc", part.vibTo < 0 ? var() : var(part.vibTo) }, { "mics", mics },
+                            { "keyswitch", part.currentKs < 0 ? var() : var(part.currentKs) }, { "heldNotes", part.held },
+                            { "techniques", techs } });
+}
+
+var PerformerService::describeLocked(const Performer& p) const
+{
+    juce::Array<var> parts;
+    for (auto& part : p.parts)
+        parts.add(partBody(part));
+    StringArray cur = p.currentTechnique, def = p.defaultTechnique;
+    int mixed = 0;
+    for (auto& part : p.parts)
+        if (const auto slot = controller.slotOf(part.token))
+            mixed += (part.token != p.leader && engine.mixInto(*slot) >= 0) ? 1 : 0;
+    return pr::makeObject({ { "name", p.name }, { "leader", p.leader }, { "channel", p.channel }, { "parts", parts },
+                            { "default", def.joinIntoString("_") }, { "current", cur.joinIntoString("_") },
+                            { "mixedIntoLeader", mixed } });
+}
+
+void PerformerService::syncLocked(Performer& p)
+{
+    const auto leaderSlot = controller.slotOf(p.leader);
+    for (auto& part : p.parts)
+    {
+        const auto slot = controller.slotOf(part.token);
+        part.slot = slot ? *slot : -1;
+        if (!slot || part.token == p.leader)
+            continue;
+        engine.setMixInto(*slot, leaderSlot ? *leaderSlot : -1);
+    }
+    if (leaderSlot)
+        engine.setMixInto(*leaderSlot, -1);
+}
+
+void PerformerService::sync()
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    for (auto& [n, p] : performers)
+        syncLocked(p);
+}
+
+Performer& PerformerService::requireLocked(const String& name)
+{
+    auto it = performers.find(name);
+    if (it == performers.end())
+        pr::fail(pr::err::invalidField, "unknown performer '" + name + "'");
+    return it->second;
+}
+
+var PerformerService::define(const var& request)
+{
+    auto parsed = parse(request);
+    parsed.performer.definition = request;
+    const auto name = parsed.performer.name;
+
+    // Persist (previous file kept as <name>.performer.<timestamp>.json; nothing is deleted).
+    const auto file = store.directory().getChildFile(name + ".performer.json");
+    if (store.directory().createDirectory().failed())
+        pr::fail(pr::err::internal, "cannot create the state directory");
+    if (file.existsAsFile())
+        file.copyFileTo(store.directory().getChildFile(name + ".performer." + StateStore::nowIso(true) + ".json"));
+    auto def = request;
+    if (auto* o = def.getDynamicObject())
+        o->removeProperty("cmd"), o->removeProperty("id");
+    if (!file.replaceWithText(juce::JSON::toString(def, false)))
+        pr::fail(pr::err::internal, "cannot write " + file.getFullPathName());
+
+    std::lock_guard<std::mutex> lock(mutex);
+    performers[name] = std::move(parsed.performer);
+    auto& p = performers[name];
+    syncLocked(p);
+    juce::Array<var> missing, warnings;
+    for (auto& part : p.parts)
+        if (part.slot < 0)
+            missing.add(part.token);
+    for (auto& w : parsed.warnings)
+        warnings.add(w);
+    auto body = describeLocked(p);
+    auto* o = body.getDynamicObject();
+    o->setProperty("path", file.getFullPathName());
+    o->setProperty("missingParts", var(missing));
+    o->setProperty("warnings", var(warnings));
+    return body;
+}
+
+var PerformerService::load(const String& name, const std::optional<String>& path)
+{
+    if (!pr::isValidToken(name) && !path)
+        pr::fail(pr::err::invalidToken, "'name' must match ^[A-Za-z0-9_]{1,64}$");
+    const juce::File file = path ? juce::File(*path) : store.directory().getChildFile(name + ".performer.json");
+    if (!file.existsAsFile())
+        pr::fail(pr::err::stateError, "performer file not found: " + file.getFullPathName());
+    var def = juce::JSON::parse(file);
+    if (!def.isObject())
+        pr::fail(pr::err::stateError, "performer file is not a JSON object: " + file.getFullPathName());
+    if (!def.hasProperty("name"))
+        def.getDynamicObject()->setProperty("name", name);
+    if (!def.hasProperty("baseDir")) // relative profilePath values are resolved against the definition file
+        def.getDynamicObject()->setProperty("baseDir", file.getParentDirectory().getFullPathName());
+    return define(def);
+}
+
+var PerformerService::remove(const String& name)
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    auto& p = requireLocked(name);
+    for (auto& part : p.parts)
+        if (const auto slot = controller.slotOf(part.token))
+            engine.setMixInto(*slot, -1);
+    performers.erase(name);
+    return pr::makeObject({ { "name", name }, { "removed", true } });
+}
+
+var PerformerService::list()
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    juce::Array<var> out;
+    for (auto& [n, p] : performers)
+    {
+        syncLocked(p);
+        out.add(describeLocked(p));
+    }
+    return pr::makeObject({ { "performers", var(out) } });
+}
+
+var PerformerService::describe(const String& name)
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    auto& p = requireLocked(name);
+    syncLocked(p);
+    return describeLocked(p);
+}
+
+var PerformerService::init(const String& name)
+{
+    var initEvents;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        auto& p = requireLocked(name);
+        syncLocked(p);
+        for (auto& part : p.parts)
+        {
+            part.currentKs = -1;
+            part.ctlState.clear();
+            part.gainState = -1;
+            part.held = 0;
+        }
+        p.active.clear();
+        p.currentTechnique = p.defaultTechnique;
+        initEvents = p.init;
+    }
+    if (!initEvents.isArray() || initEvents.getArray()->isEmpty())
+        return pr::makeObject({ { "name", name }, { "sent", 0 } });
+    juce::Array<var> events;
+    for (auto& e : *initEvents.getArray())
+        events.add(pr::makeObject({ { "type", "cc" }, { "at", "now" }, { "controller", e["controller"] }, { "value", e["value"] } }));
+    const auto r = scheduleEvents(name, var(events)); // same translation as live events
+    return pr::makeObject({ { "name", name }, { "sent", events.size() }, { "accepted", r["accepted"] } });
+}
+
+PerformerService::Choice PerformerService::choose(const Performer& p, const StringArray& wantedIn) const
+{
+    StringArray wanted = wantedIn.isEmpty() ? p.currentTechnique : wantedIn;
+    auto scoreOf = [&](const PerformerTechnique& t) -> int {
+        if (t.support == "unsupported")
+            return -1;
+        bool subset = true;
+        for (auto& tok : t.tokens)
+            subset = subset && wanted.contains(tok);
+        if (!subset)
+            return -1;
+        const bool exact = t.tokens.size() == wanted.size();
+        return (exact ? 1000 : 0) + t.tokens.size() * 10 + (t.support == "native" ? 1 : 0);
+    };
+
+    Choice best;
+    int bestScore = -1;
+    for (size_t pi = 0; pi < p.parts.size(); ++pi)
+        for (size_t ti = 0; ti < p.parts[pi].techniques.size(); ++ti)
+        {
+            const int s = scoreOf(p.parts[pi].techniques[ti]);
+            if (s > bestScore) // strict: ties keep the earlier part / technique
+            {
+                bestScore = s;
+                best.part = static_cast<int>(pi);
+                best.technique = static_cast<int>(ti);
+                best.exact = s >= 1000;
+            }
+        }
+    if (best.part >= 0)
+    {
+        for (auto& tok : wanted)
+            if (!p.parts[static_cast<size_t>(best.part)].techniques[static_cast<size_t>(best.technique)].tokens.contains(tok))
+                best.dropped.add(tok);
+        return best;
+    }
+
+    // Nothing holds the requested tokens: play the performer's default technique and say so.
+    Choice fb;
+    fb.fallback = true;
+    fb.dropped = wanted;
+    for (size_t pi = 0; pi < p.parts.size() && fb.part < 0; ++pi)
+        for (size_t ti = 0; ti < p.parts[pi].techniques.size(); ++ti)
+        {
+            const auto& t = p.parts[pi].techniques[ti];
+            bool all = t.support != "unsupported";
+            for (auto& tok : t.tokens)
+                all = all && p.defaultTechnique.contains(tok);
+            if (all && t.tokens.size() == p.defaultTechnique.size())
+            {
+                fb.part = static_cast<int>(pi);
+                fb.technique = static_cast<int>(ti);
+                break;
+            }
+        }
+    return fb; // part -1: even the default is missing
+}
+
+var PerformerService::scheduleEvents(const String& name, const var& events)
+{
+    if (!events.isArray())
+        pr::fail(events.isVoid() ? pr::err::missingField : pr::err::invalidField, "'events' must be an array");
+    if (events.getArray()->size() > 4096)
+        pr::fail(pr::err::invalidField, "at most 4096 events per call");
+
+    std::lock_guard<std::mutex> lock(mutex);
+    auto& p = requireLocked(name);
+    syncLocked(p);
+
+    const auto nParts = p.parts.size();
+    std::vector<juce::Array<var>> out(nParts);
+    juce::Array<var> routed, warnings, errors;
+    int ksSent = 0;
+
+    auto toAll = [&](const var& ev) {
+        for (size_t i = 0; i < nParts; ++i)
+            out[i].add(ev.clone());
+    };
+
+    int index = 0;
+    for (const auto& ev : *events.getArray())
+    {
+        try
+        {
+            if (!ev.isObject())
+                pr::fail(pr::err::invalidField, "event must be an object");
+            const auto type = pr::requireString(ev, "type");
+            const int channel = static_cast<int>(pr::optInt(ev, "channel", 1, 16).value_or(p.channel));
+
+            if (type == "technique")
+            {
+                p.currentTechnique = tokenList(ev["technique"]);
+                if (p.currentTechnique.isEmpty())
+                    p.currentTechnique = p.defaultTechnique;
+                ++index;
+                continue;
+            }
+
+            juce::int64 at = 0;
+            if (!pr::has(ev, "at"))
+                pr::fail(pr::err::missingField, "missing field 'at'");
+            if (ev["at"].isString())
+            {
+                if (ev["at"].toString() != "now")
+                    pr::fail(pr::err::invalidField, "'at' must be an integer sample position or \"now\"");
+                at = engine.position();
+            }
+            else
+                at = pr::requireInt(ev, "at", 0, std::numeric_limits<juce::int64>::max() / 2);
+
+            if (type == "noteOn")
+            {
+                const int n = static_cast<int>(pr::requireInt(ev, "note", 0, 127));
+                const int vel = static_cast<int>(pr::optInt(ev, "velocity", 0, 127).value_or(100));
+                const auto wanted = pr::has(ev, "technique") ? tokenList(ev["technique"]) : StringArray();
+                const auto c = choose(p, wanted);
+                if (c.part < 0)
+                    pr::fail(pr::err::invalidField, "no part holds technique '" + (wanted.isEmpty() ? p.currentTechnique : wanted).joinIntoString("_")
+                                                      + "' and the default technique is not available");
+                auto& part = p.parts[static_cast<size_t>(c.part)];
+                const auto& tech = part.techniques[static_cast<size_t>(c.technique)];
+                auto& o = out[static_cast<size_t>(c.part)];
+
+                // Technique controllers of this part: set the one this technique wants, reset the others.
+                std::map<int, int> want;
+                for (auto& t : part.techniques)
+                    if (t.method == "controller" && t.support != "unsupported")
+                        want[t.ctlNumber] = t.ctlReset;
+                if (tech.method == "controller")
+                    want[tech.ctlNumber] = tech.ctlValue;
+                for (auto& [number, value] : want)
+                {
+                    auto it = part.ctlState.find(number);
+                    if (it == part.ctlState.end() || it->second != value)
+                    {
+                        auto e = cc(channel, number, value);
+                        setAt(e, at);
+                        o.add(e);
+                        part.ctlState[number] = value;
+                    }
+                }
+                if (!part.trimDb.empty() && part.dynTo != composerDynamics)
+                {
+                    // per-technique level trim: the IRCAM parts take CC11 as part gain (linear), their dynamics come from CC1
+                    const auto it = part.trimDb.find(tech.id);
+                    const double db = it != part.trimDb.end() ? std::min(it->second, 0.0) : 0.0;
+                    const int v = juce::jlimit(1, 127, static_cast<int>(std::lround(127.0 * std::pow(10.0, db / 20.0))));
+                    if (part.gainState != v)
+                    {
+                        auto e = cc(channel, composerDynamics, v);
+                        setAt(e, at);
+                        o.add(e);
+                        part.gainState = v;
+                    }
+                }
+                if (tech.method == "keyswitch" && part.currentKs != tech.ksNote)
+                {
+                    if (part.held > 0)
+                        warnings.add("event " + String(index) + ": keyswitch " + String(tech.ksNote) + " changed on '" + part.token + "' while "
+                                     + String(part.held) + " note(s) are sounding (" + tech.overlap + "); keep techniques that change a part's state on their own part");
+                    o.add(note("noteOn", at, channel, tech.ksNote, tech.ksVelocity));
+                    o.add(note("noteOff", at + 1, channel, tech.ksNote, 0));
+                    part.currentKs = tech.ksNote;
+                    ++ksSent;
+                }
+                o.add(note("noteOn", at, channel, n, vel));
+                ++part.held;
+                const int key = (channel << 8) | n;
+                p.active[key].push_back(1u << c.part);
+
+                juce::Array<var> dropped;
+                for (auto& d : c.dropped)
+                    dropped.add(d);
+                routed.add(pr::makeObject({ { "index", index }, { "part", part.token }, { "technique", tech.id }, { "path", tech.tokens.joinIntoString("_") },
+                                            { "support", tech.support }, { "exact", c.exact }, { "fallback", c.fallback }, { "dropped", var(dropped) } }));
+                if (!c.dropped.isEmpty())
+                    warnings.add("event " + String(index) + ": tokens not played: " + c.dropped.joinIntoString(", "));
+            }
+            else if (type == "noteOff")
+            {
+                const int n = static_cast<int>(pr::requireInt(ev, "note", 0, 127));
+                const int vel = static_cast<int>(pr::optInt(ev, "velocity", 0, 127).value_or(0));
+                const int key = (channel << 8) | n;
+                std::uint32_t mask = 0;
+                auto it = p.active.find(key);
+                if (it != p.active.end() && !it->second.empty())
+                {
+                    mask = it->second.front(); // oldest first: pairs with the earliest unreleased noteOn
+                    it->second.erase(it->second.begin());
+                    if (it->second.empty())
+                        p.active.erase(it);
+                }
+                else
+                {
+                    mask = (nParts >= 32 ? 0xffffffffu : ((1u << nParts) - 1u)); // unknown note: release everywhere
+                    warnings.add("event " + String(index) + ": noteOff for a note this performer did not start; sent to every part");
+                }
+                for (size_t i = 0; i < nParts; ++i)
+                    if (mask & (1u << i))
+                    {
+                        out[i].add(note("noteOff", at, channel, n, vel));
+                        p.parts[i].held = std::max(0, p.parts[i].held - 1);
+                    }
+            }
+            else if (type == "cc")
+            {
+                const int c = static_cast<int>(pr::requireInt(ev, "controller", 0, 127));
+                const int v = static_cast<int>(pr::requireInt(ev, "value", 0, 127));
+                const auto only = pr::optString(ev, "part");
+                for (size_t i = 0; i < nParts; ++i)
+                {
+                    const auto& part = p.parts[i];
+                    if (only && *only != part.token)
+                        continue;
+                    auto emit = [&](int number) { auto e = cc(channel, number, v); setAt(e, at); out[i].add(e); };
+                    if (only)
+                        emit(c); // addressed to one part: raw control, no translation
+                    else if (c == composerDynamics)
+                    {
+                        emit(part.dynTo);
+                        if (part.dynForwardOriginal && part.dynTo != composerDynamics)
+                            emit(composerDynamics);
+                    }
+                    else if (c == composerVibrato)
+                    {
+                        if (part.vibTo >= 0)
+                            emit(part.vibTo);
+                    }
+                    else if (c >= micFirst && c <= micLast)
+                    {
+                        auto it = part.mic.find(c);
+                        if (it != part.mic.end() && it->second >= 0)
+                            emit(it->second);
+                    }
+                    else
+                        emit(c);
+                }
+            }
+            else if (type == "pitchBend")
+            {
+                const int v = static_cast<int>(pr::requireInt(ev, "value", 0, 16383));
+                auto e = pr::makeObject({ { "type", "pitchBend" }, { "channel", channel }, { "value", v } });
+                setAt(e, at);
+                toAll(e);
+            }
+            else
+                pr::fail(pr::err::invalidField, "'type' must be noteOn, noteOff, cc, pitchBend or technique");
+        }
+        catch (pr::ProtocolError& e)
+        {
+            e.error.message = "events[" + String(index) + "]: " + e.error.message;
+            throw;
+        }
+        ++index;
+    }
+
+    int accepted = 0;
+    for (size_t i = 0; i < nParts; ++i)
+    {
+        if (out[i].isEmpty())
+            continue;
+        try
+        {
+            const auto r = controller.scheduleEvents(p.parts[i].token, var(out[i]));
+            accepted += static_cast<int>(r["accepted"]);
+        }
+        catch (pr::ProtocolError& e)
+        {
+            errors.add(pr::makeObject({ { "part", p.parts[i].token }, { "code", e.error.code }, { "message", e.error.message } }));
+        }
+    }
+
+    auto body = pr::makeObject({ { "accepted", accepted }, { "routed", var(routed) }, { "keyswitches", ksSent } });
+    if (!warnings.isEmpty())
+        body.getDynamicObject()->setProperty("warnings", var(warnings));
+    if (!errors.isEmpty())
+        body.getDynamicObject()->setProperty("errors", var(errors));
+    return body;
+}
+
+} // namespace delta

@@ -660,6 +660,16 @@ CLI: `delta-engine-ctl acoustics status | enable [hall] [mix=M] [mode=X] | disab
 Error codes added: `acoustics_unavailable` (built without the library), `acoustics_error` (the library refused: hall / mix not found,
 presets missing).
 
+### Performer (`performer.*`)
+
+Several loaded instruments that play as one musician, with profile-driven technique routing and controller translation;
+full description in `docs/PERFORMER.md`. Commands: `performer.define {name, leader?, channel?, default?, parts:[{token, profile|profilePath}], init?}`,
+`performer.load {name, path?}`, `performer.remove {name}`, `performer.list`, `performer.describe {name}`, `performer.init {name}`,
+`performer.events.schedule {name, events}` (events: `noteOn` with `technique`, `noteOff`, `cc`, `pitchBend`, `technique`; reply
+`{accepted, routed:[{index, part, technique, path, support, exact, fallback, dropped}], keyswitches, warnings?, errors?}`).
+Errors: `invalid_field` (unknown performer, bad definition), `missing_field`, `state_error` (`performer.load`).
+
+
 ### Master output (`master.*`)
 
 The last stage of the engine output, after the instruments and DELTA Acoustics have been summed: gain, then the safety limiter, with

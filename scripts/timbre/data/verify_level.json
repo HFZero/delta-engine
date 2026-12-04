@@ -1,0 +1,23 @@
+{
+ "all 25 semitones": {
+  "abs_vs_target_db": 1.1544423926397471,
+  "max_vs_target_db": 3.623581920351892,
+  "n": 75,
+  "abs_vs_ircam_db": 1.9134013581192384,
+  "n_ircam": 42
+ },
+ "pitches with an IRCAM render, fit set": {
+  "abs_vs_target_db": 0.8761628911975362,
+  "max_vs_target_db": 1.7661988387435485,
+  "n": 15,
+  "abs_vs_ircam_db": 1.2568131315157742,
+  "n_ircam": 15
+ },
+ "pitches with an IRCAM render, others (not used to fit the rule's IRCAM target... see doc)": {
+  "abs_vs_target_db": 1.14082692923214,
+  "max_vs_target_db": 2.3883245891749674,
+  "n": 27,
+  "abs_vs_ircam_db": 2.2781725951211627,
+  "n_ircam": 27
+ }
+}

@@ -1,0 +1,187 @@
+{
+  "schema": "delta.library_profile/v1",
+  "profile_id": "ircam.solo2.flute.ext",
+  "revision": 1,
+  "status": "draft",
+  "kind": "sampled",
+  "key": {
+    "V": "UVI",
+    "L": "IR2",
+    "I": [
+      "Fl"
+    ],
+    "S": [
+      "Solo"
+    ],
+    "C": [
+      "Ext"
+    ]
+  },
+  "label": "IRCAM Solo Instruments 2, Flute, Extended (UVI preset '_Flute Extended KS Wheel')",
+  "roles": {
+    "standalone": true,
+    "layer_of": []
+  },
+  "provenance": {
+    "sources": [
+      "IRCAM Solo Instruments 2 manual, 'Layers & Keyswitches - Flute' (Documents/Ircam_Solo_Instruments_2_MANUAL.pdf)",
+      "UVI preset program XML read from the Owner's Cubase/VEP template (read only), 2026-12-04: MidiModeMenu=2, ModwheelCC=1, ReverbOnOff=0"
+    ],
+    "verified_by_owner": false,
+    "unverified": [
+      "Keyswitch note numbers follow the manual's names (C1 etc.) read with UVI naming (C3 = 60, so C1 = 36); to be confirmed against the instrument (see docs/PERFORMER.md, check list).",
+      "Token mapping of IRCAM names to the registry is approximate where marked 'approximated'.",
+      "All keyswitch layers mapped (2026-12-04); tokens marked PROPOSAL in the technique notes are not in Master Registry v1.9.0."
+    ]
+  },
+  "expression": {
+    "dynamics": {
+      "lane": "CC11",
+      "target": {
+        "type": "cc",
+        "number": 1
+      },
+      "translate": {
+        "from_cc": 11,
+        "to_cc": 1,
+        "forward_original": false
+      },
+      "note": "The script's expression mode is Modwheel (MidiModeMenu 2, ModwheelCC 1, as in the Owner's VEP template): CC1 sets note volume and timbre. CC11 would only act on the part gain, so the composer's CC11 is translated to CC1 and not forwarded."
+    },
+    "vibrato": {
+      "lane": "CC1",
+      "target": null,
+      "note": "The flute samples have no vibrato control. Composer CC1 (vibrato) is dropped for this part, because CC1 is its dynamics."
+    }
+  },
+  "techniques": [
+    {
+      "id": "aeolian",
+      "path": "AeolTone",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 37
+      },
+      "overlap": "global_state"
+    },
+    {
+      "id": "key_click",
+      "path": "KeyC",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 45
+      },
+      "overlap": "global_state"
+    },
+    {
+      "id": "tongue_ram",
+      "path": "TongueRam",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 46
+      },
+      "overlap": "global_state"
+    },
+    {
+      "id": "harmonic_fingering",
+      "path": "NH",
+      "support": "approximated",
+      "select": {
+        "method": "keyswitch",
+        "note": 39
+      },
+      "overlap": "global_state",
+      "note": "IRCAM 'Harmonic Fingering'."
+    },
+    {
+      "id": "discolored_fingering",
+      "path": "AltF",
+      "support": "approximated",
+      "select": {
+        "method": "keyswitch",
+        "note": 40
+      },
+      "overlap": "global_state",
+      "note": "IRCAM 'Discolored Fingering'."
+    },
+    {
+      "id": "play_and_sing",
+      "path": "PlaySing",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 41
+      },
+      "overlap": "global_state",
+      "note": "Play & Sing C4; unison (F#1) is not mapped."
+    },
+    {
+      "id": "aeolian_ordinario",
+      "path": "AeolTone_Ord",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 36
+      },
+      "overlap": "global_state",
+      "note": "Aeolian & Ordinario (C1), breath tone blended with ordinario."
+    },
+    {
+      "id": "quartertones",
+      "path": "QtrTone",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 38
+      },
+      "overlap": "global_state",
+      "note": "Quartertones ordinario (D1)."
+    },
+    {
+      "id": "sing_unison",
+      "path": "SingUni",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 42
+      },
+      "overlap": "global_state",
+      "note": "Play & sing in unison (F#1). Token is a PROPOSAL, not in Master Registry v1.9.0 (Owner decides)."
+    },
+    {
+      "id": "multiphonics",
+      "path": "Mphon",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 43
+      },
+      "overlap": "global_state",
+      "note": "Multiphonics menu (G1). Token is a PROPOSAL, not in Master Registry v1.9.0 (Owner decides)."
+    },
+    {
+      "id": "jet_whistle",
+      "path": "JetWh",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 44
+      },
+      "overlap": "global_state",
+      "note": "Jet whistle (G#1). Token is a PROPOSAL, not in Master Registry v1.9.0 (Owner decides)."
+    }
+  ],
+  "fallback_policy": "Declared fallback first, then another part of the same performer, then ordinario with a visible report. Nothing is silent.",
+  "mics": {
+    "scheme": "acoustic_samples_109",
+    "note": "IRCAM samples are one stereo close recording with no mic positions.",
+    "channels": []
+  },
+  "load": {
+    "residency": "resident",
+    "note": "UVI streams the sample starts; RAM is measured in docs/PERFORMER.md."
+  }
+}

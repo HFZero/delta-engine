@@ -3,6 +3,7 @@
 #include "Acoustics.h"
 #include "AppMode.h"
 #include "Master.h"
+#include "Performer.h"
 #include "Controller.h"
 #include "EventHub.h"
 #include "TemplateService.h"
@@ -21,8 +22,8 @@ class Dispatcher
 {
 public:
     explicit Dispatcher(Controller& c, EventHub* h = nullptr, TemplateService* t = nullptr,
-                        AcousticsService* a = nullptr, MasterService* m = nullptr, AppModeService* am = nullptr)
-        : controller(c), hub(h), templates(t), acoustics(a), master(m), appMode(am) {}
+                        AcousticsService* a = nullptr, MasterService* m = nullptr, AppModeService* am = nullptr, PerformerService* pf = nullptr)
+        : controller(c), hub(h), templates(t), acoustics(a), master(m), appMode(am), performers(pf) {}
 
     /** `connection` is the sink of the socket the line arrived on (null when there is none, e.g. in unit tests). */
     HandlerResult handleLine(const juce::String& line, const std::shared_ptr<EventSink>& connection = nullptr);
@@ -38,6 +39,7 @@ private:
     AcousticsService* acoustics;
     MasterService* master;
     AppModeService* appMode;
+    PerformerService* performers;
 };
 
 } // namespace delta

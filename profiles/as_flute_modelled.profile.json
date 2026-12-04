@@ -1,0 +1,129 @@
+{
+  "schema": "delta.library_profile/v1",
+  "profile_id": "as.flute.modelled",
+  "revision": 1,
+  "status": "draft",
+  "kind": "modelled",
+  "key": {
+    "V": "AS",
+    "L": "V",
+    "I": [
+      "Fl"
+    ],
+    "S": [
+      "Solo"
+    ]
+  },
+  "label": "Acoustic Samples VWinds C Flute (physically modelled, UVI Workstation), token V_Fl_1",
+  "roles": {
+    "standalone": true,
+    "layer_of": []
+  },
+  "provenance": {
+    "sources": [
+      "delta-m1 FLUTE_CONTROLS.md (CC map measured on the Owner's Mac, 2026-12-03)",
+      "delta-engine docs/HANDOFF.md"
+    ],
+    "verified_by_owner": false,
+    "unverified": [
+      "Techniques other than ordinary and flutter are not exposed as CC by this instrument; key clicks and tongue noises exist only as amounts (CC23, CC24), not as per-note techniques.",
+      "Audible effect of CC15 not listened to."
+    ]
+  },
+  "expression": {
+    "dynamics": {
+      "lane": "CC11",
+      "target": {
+        "type": "cc",
+        "number": 11
+      },
+      "translate": {
+        "from_cc": 11,
+        "to_cc": 11,
+        "forward_original": true
+      },
+      "note": "CC11 = wind of the script (native)."
+    },
+    "vibrato": {
+      "lane": "CC1",
+      "target": {
+        "type": "cc",
+        "number": 1
+      },
+      "note": "CC1 = vibrato amount (native)."
+    }
+  },
+  "techniques": [
+    {
+      "id": "ordinario",
+      "path": "Ord",
+      "support": "native",
+      "select": {
+        "method": "always"
+      },
+      "overlap": "per_note"
+    },
+    {
+      "id": "legato",
+      "path": "Leg",
+      "support": "native",
+      "select": {
+        "method": "always"
+      },
+      "overlap": "per_note",
+      "note": "Legato follows from overlapping notes in the script."
+    },
+    {
+      "id": "flutter",
+      "path": "Flz",
+      "support": "native",
+      "select": {
+        "method": "controller",
+        "target": {
+          "type": "cc",
+          "number": 15,
+          "name": "flutter amount"
+        },
+        "value": 127,
+        "reset": 0
+      },
+      "overlap": "per_note",
+      "note": "CC15 flutter amount (macro learned into the state, delta-m1 FLUTE_CONTROLS.md); CC15 = 0 for every other technique."
+    }
+  ],
+  "fallback_policy": "Declared fallback first, then another part of the same performer, then ordinario with a visible report. Nothing is silent.",
+  "mics": {
+    "scheme": "acoustic_samples_109",
+    "note": "The scheme is taken from this instrument: mic 1-3 on CC109-111 (renumbered from CC85-87 on 2026-12-03). Mic 4 and the virtual space mics do not exist on the flute.",
+    "channels": [
+      {
+        "name": "Mic 1",
+        "composer_cc": 109,
+        "native": {
+          "type": "cc",
+          "number": 109
+        }
+      },
+      {
+        "name": "Mic 2",
+        "composer_cc": 110,
+        "native": {
+          "type": "cc",
+          "number": 110
+        }
+      },
+      {
+        "name": "Mic 3",
+        "composer_cc": 111,
+        "native": {
+          "type": "cc",
+          "number": 111
+        }
+      }
+    ]
+  },
+  "load": {
+    "residency": "resident",
+    "note": "Instrument state V_Fl_1.state.json in the engine state directory."
+  }
+}

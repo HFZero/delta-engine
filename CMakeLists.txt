@@ -91,6 +91,7 @@ add_library(delta_engine_core STATIC
   src/core/RenderClock.cpp
   src/core/Acoustics.cpp
   src/core/Master.cpp
+  src/core/Performer.cpp
   src/core/AppMode.cpp)
 target_include_directories(delta_engine_core PUBLIC src)
 target_link_libraries(delta_engine_core
@@ -169,7 +170,8 @@ add_executable(delta-engine-tests
   tests/InitTests.cpp
   tests/AcousticsTests.cpp
   tests/MasterTests.cpp
-  tests/AppModeTests.cpp)
+  tests/AppModeTests.cpp
+  tests/PerformerTests.cpp)
 add_dependencies(delta-engine-tests delta-engine-scan)
 target_compile_definitions(delta-engine-tests PRIVATE DELTA_TEST_SCANNER="$<TARGET_FILE:delta-engine-scan>"
   DELTA_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")

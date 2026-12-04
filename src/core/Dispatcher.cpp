@@ -149,6 +149,27 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
         pr::fail(pr::err::unknownCommand, "unknown command '" + cmd + "'");
     }
 
+    if (cmd.startsWith("performer."))
+    {
+        if (performers == nullptr)
+            pr::fail(pr::err::invalidRequest, cmd + " is not available on this engine instance");
+        if (cmd == "performer.define")
+            return performers->define(p);
+        if (cmd == "performer.load")
+            return performers->load(pr::requireString(p, "name"), pr::optString(p, "path"));
+        if (cmd == "performer.remove")
+            return performers->remove(pr::requireString(p, "name"));
+        if (cmd == "performer.list")
+            return performers->list();
+        if (cmd == "performer.describe")
+            return performers->describe(pr::requireString(p, "name"));
+        if (cmd == "performer.init")
+            return performers->init(pr::requireString(p, "name"));
+        if (cmd == "performer.events.schedule")
+            return performers->scheduleEvents(pr::requireString(p, "name"), p.hasProperty("events") ? p["events"] : var());
+        pr::fail(pr::err::unknownCommand, "unknown command '" + cmd + "'");
+    }
+
     if (cmd == "engine.latency")
         return controller.latency(pr::optBool(p, "reset").value_or(false));
 

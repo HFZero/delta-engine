@@ -6,6 +6,7 @@
 #include "core/Master.h"
 #include "core/Controller.h"
 #include "core/Dispatcher.h"
+#include "core/Performer.h"
 #include "core/PluginScanService.h"
 #include "core/RenderClock.h"
 #include "core/SocketServer.h"
@@ -145,8 +146,9 @@ public:
             if (args.contains("--regular-app") || envRegular)
                 appMode->setFromString("regular"); // initialise() runs on the message thread
         }
+        performers = std::make_unique<delta::PerformerService>(*engine, *controller, *store);
         dispatcher = std::make_unique<delta::Dispatcher>(*controller, hub.get(), templates.get(), acoustics.get(), master.get(),
-                                                         appMode.get());
+                                                         appMode.get(), performers.get());
 
         if (noAudio)
         {
@@ -314,6 +316,7 @@ private:
     std::unique_ptr<delta::Controller> controller;
     std::unique_ptr<delta::TemplateService> templates;
     std::unique_ptr<delta::AcousticsService> acoustics;
+    std::unique_ptr<delta::PerformerService> performers;
     std::unique_ptr<delta::MasterService> master;
     std::unique_ptr<delta::AppModeService> appMode;
     std::unique_ptr<delta::Dispatcher> dispatcher;

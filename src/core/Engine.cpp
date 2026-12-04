@@ -116,6 +116,8 @@ Engine::Engine()
 {
     for (auto& a : acousticsId)
         a.store(-1);
+    for (auto& a : mixLeader)
+        a.store(-1);
     for (auto& l : live)
         l.store(nullptr);
     for (auto& g : gens)
@@ -133,6 +135,8 @@ void Engine::prepare(double sampleRate, int maxBlockSize)
     sr.store(sampleRate);
     maxBlock.store(std::max(16, maxBlockSize));
     masterBus.prepare(sampleRate);
+    groupBufBlock = static_cast<size_t>(maxBlock.load());
+    groupBuf.reset(new float[static_cast<size_t>(EngineConfig::maxInstruments) * 2 * groupBufBlock]());
 }
 
 void Engine::publishAnchor(std::int64_t blockStart, std::int64_t hostNs) noexcept
@@ -369,8 +373,15 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
         for (int i = 0; i < AcousticsSink::maxSources; ++i)
             srcL[i] = srcR[i] = nullptr;
 
+    // Pass 1: render every instrument. Pass 2: sum mix-group followers into their leader. Pass 3: route.
+    const float* slotL[EngineConfig::maxInstruments];
+    const float* slotR[EngineConfig::maxInstruments]; // nullptr = mono
+    bool consumed[EngineConfig::maxInstruments];
+    bool grouped[EngineConfig::maxInstruments];
     for (int slotIndex = 0; slotIndex < EngineConfig::maxInstruments; ++slotIndex)
     {
+        slotL[slotIndex] = slotR[slotIndex] = nullptr;
+        consumed[slotIndex] = grouped[slotIndex] = false;
         auto* p = inst[static_cast<size_t>(slotIndex)];
         if (p == nullptr)
             continue;
@@ -379,6 +390,41 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
         const float* l = buf.getReadPointer(0);
         const float* r = buf.getReadPointer(p->mainOutputChannels() > 1 ? 1 : 0);
         latencyProbe.onInstrumentBlock(slotIndex, l, r, n, blockStart, blockStartNs, sr.load(std::memory_order_relaxed));
+        slotL[slotIndex] = l;
+        slotR[slotIndex] = p->mainOutputChannels() > 1 ? r : nullptr;
+    }
+    if (groupBuf != nullptr && static_cast<size_t>(n) <= groupBufBlock)
+        for (int slotIndex = 0; slotIndex < EngineConfig::maxInstruments; ++slotIndex)
+        {
+            if (slotL[slotIndex] == nullptr)
+                continue;
+            const int g = mixLeader[static_cast<size_t>(slotIndex)].load(std::memory_order_relaxed);
+            if (g < 0 || g >= EngineConfig::maxInstruments || g == slotIndex || slotL[g] == nullptr
+                || mixLeader[static_cast<size_t>(g)].load(std::memory_order_relaxed) >= 0)
+                continue; // no leader (or a chain): the instrument plays on its own
+            float* gl = groupBuf.get() + static_cast<size_t>(g) * 2 * groupBufBlock;
+            float* gr = gl + groupBufBlock;
+            if (!grouped[g])
+            {
+                const float* lr = slotR[g] != nullptr ? slotR[g] : slotL[g];
+                std::copy(slotL[g], slotL[g] + n, gl);
+                std::copy(lr, lr + n, gr);
+                slotL[g] = gl;
+                slotR[g] = gr;
+                grouped[g] = true;
+            }
+            const float* fl = slotL[slotIndex];
+            const float* fr = slotR[slotIndex] != nullptr ? slotR[slotIndex] : fl;
+            for (int i = 0; i < n; ++i) { gl[i] += fl[i]; gr[i] += fr[i]; }
+            consumed[slotIndex] = true;
+        }
+
+    for (int slotIndex = 0; slotIndex < EngineConfig::maxInstruments; ++slotIndex)
+    {
+        if (slotL[slotIndex] == nullptr || consumed[slotIndex])
+            continue;
+        const float* l = slotL[slotIndex];
+        const float* r = slotR[slotIndex] != nullptr ? slotR[slotIndex] : l;
 
         if (sink != nullptr)
         {
@@ -386,7 +432,7 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
             if (id >= 0 && id < AcousticsSink::maxSources)
             {
                 srcL[id] = l;
-                srcR[id] = p->mainOutputChannels() > 1 ? r : nullptr;
+                srcR[id] = slotR[slotIndex];
                 numSrc = std::max(numSrc, id + 1);
                 continue;
             }
@@ -489,6 +535,17 @@ void Engine::setAcousticsRoute(int slot, int sourceId)
         acousticsId[static_cast<size_t>(slot)].store(sourceId >= 0 && sourceId < AcousticsSink::maxSources ? sourceId : -1);
 }
 
+void Engine::setMixInto(int slot, int leaderSlot)
+{
+    if (slot >= 0 && slot < EngineConfig::maxInstruments)
+        mixLeader[static_cast<size_t>(slot)].store(leaderSlot >= 0 && leaderSlot < EngineConfig::maxInstruments && leaderSlot != slot ? leaderSlot : -1);
+}
+
+int Engine::mixInto(int slot) const
+{
+    return slot >= 0 && slot < EngineConfig::maxInstruments ? mixLeader[static_cast<size_t>(slot)].load() : -1;
+}
+
 int Engine::acousticsRoute(int slot) const
 {
     return slot >= 0 && slot < EngineConfig::maxInstruments ? acousticsId[static_cast<size_t>(slot)].load() : -1;
@@ -525,6 +582,10 @@ std::unique_ptr<Instrument> Engine::detach(int slot)
     const auto idx = static_cast<size_t>(slot);
 
     acousticsId[idx].store(-1); // back to dry; the acoustics service re-routes a slot only for a loaded token
+    mixLeader[idx].store(-1);
+    for (auto& m : mixLeader)
+        if (m.load() == slot)
+            m.store(-1); // followers of this slot play on their own until the performer service re-applies the group
     live[idx].store(nullptr); // new callbacks will not see it
     gens[idx].fetch_add(1);   // invalidates events still queued for it
 

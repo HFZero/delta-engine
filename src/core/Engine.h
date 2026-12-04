@@ -207,6 +207,11 @@ public:
     /** Routes the instrument in `slot` to acoustics source `sourceId` (0..63); -1 = dry. Ignored while no sink is set. */
     void setAcousticsRoute(int slot, int sourceId);
     int acousticsRoute(int slot) const;
+    /** Mix group (a "performer": several instruments that are one sound source). Output of `slot` is summed into the
+        output of `leaderSlot` before routing (acoustics source or dry); `slot` is then not routed on its own. -1 = off.
+        The leader's own output buffer is never modified, so per-token capture still sees each instrument dry. */
+    void setMixInto(int slot, int leaderSlot);
+    int mixInto(int slot) const;
     /** Share of the buffer time spent inside the sink, smoothed (0 when none). */
     float acousticsLoad() const { return acousticsCpu.load(std::memory_order_relaxed); }
 
@@ -259,6 +264,9 @@ private:
     std::atomic<AcousticsSink*> acousticsSink { nullptr };
     std::array<std::atomic<int>, EngineConfig::maxInstruments> acousticsId {};
     std::unique_ptr<float[]> acousticsOut; // 2 * acousticsPiece, audio thread only
+    std::array<std::atomic<int>, EngineConfig::maxInstruments> mixLeader {};
+    std::unique_ptr<float[]> groupBuf; // maxInstruments * 2 * maxBlock, audio thread only (reallocated in prepare)
+    size_t groupBufBlock = 0;
     std::atomic<float> acousticsCpu { 0.0f };
 
     MasterBus masterBus;
