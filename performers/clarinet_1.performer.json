@@ -1,0 +1,30 @@
+{
+  "name": "clarinet_1",
+  "leader": "V_Cl_1",
+  "channel": 1,
+  "default": "Ord",
+  "parts": [
+    {
+      "token": "V_Cl_1",
+      "profilePath": "../profiles/as_clarinet_modelled.profile.json"
+    },
+    {
+      "token": "IR_Cl_Cls",
+      "profilePath": "../profiles/ircam_solo2_clarinet_cls.profile.json"
+    },
+    {
+      "token": "IR_Cl_Ext",
+      "profilePath": "../profiles/ircam_solo2_clarinet_ext.profile.json"
+    },
+    {
+      "token": "IR_Cl_Trns",
+      "profilePath": "../profiles/ircam_solo2_clarinet_trns.profile.json"
+    }
+  ],
+  "init": [
+    {
+      "controller": 11,
+      "value": 80
+    }
+  ]
+}
