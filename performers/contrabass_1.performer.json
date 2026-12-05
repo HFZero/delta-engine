@@ -1,0 +1,201 @@
+{
+  "name": "contrabass_1",
+  "leader": "SM_Cb_Solo",
+  "channel": 1,
+  "default": "Ord",
+  "parts": [
+    {
+      "token": "SM_Cb_Solo",
+      "profilePath": "../profiles/sm_contrabass_solo.profile.json"
+    },
+    {
+      "token": "IR_Cb_Cls",
+      "profilePath": "../profiles/ircam_solo2_contrabass_cls.profile.json",
+      "level_trim_db": {
+        "ordinario": -7.0,
+        "non_vibrato": -7.0,
+        "tremolo": -7.0,
+        "fortepiano": -7.0,
+        "sforzando": -12.5,
+        "staccato": -18.5,
+        "pizzicato": -7.0,
+        "pizzicato_secco": -7.0,
+        "trill_maj2": -7.5,
+        "trill_min2": -8.0,
+        "fixed_0_5s": -17.5,
+        "fixed_1s": -18.5
+      }
+    },
+    {
+      "token": "IR_Cb_Mute",
+      "profilePath": "../profiles/ircam_solo2_contrabass_mute.profile.json",
+      "level_trim_db": {
+        "mute_ordinario": -8.5,
+        "mute_non_vibrato": -7.5,
+        "mute_tremolo": -7.0
+      }
+    },
+    {
+      "token": "IR_Cb_AH",
+      "profilePath": "../profiles/ircam_solo2_contrabass_ah.profile.json",
+      "level_trim_db": {
+        "artificial_harmonic": -7.0
+      }
+    },
+    {
+      "token": "IR_Cb_AHTrem",
+      "profilePath": "../profiles/ircam_solo2_contrabass_ahtrem.profile.json",
+      "level_trim_db": {
+        "artificial_harmonic_tremolo": -7.0
+      }
+    },
+    {
+      "token": "IR_Cb_BB",
+      "profilePath": "../profiles/ircam_solo2_contrabass_bb.profile.json",
+      "level_trim_db": {
+        "behind_the_bridge": -7.0
+      }
+    },
+    {
+      "token": "IR_Cb_CLB",
+      "profilePath": "../profiles/ircam_solo2_contrabass_clb.profile.json",
+      "level_trim_db": {
+        "col_legno_battuto": -7.0
+      }
+    },
+    {
+      "token": "IR_Cb_CLT",
+      "profilePath": "../profiles/ircam_solo2_contrabass_clt.profile.json",
+      "level_trim_db": {
+        "col_legno_tratto": -7.0
+      }
+    },
+    {
+      "token": "IR_Cb_Hit",
+      "profilePath": "../profiles/ircam_solo2_contrabass_hit.profile.json",
+      "level_trim_db": {
+        "hit_on_body": -18.5
+      }
+    },
+    {
+      "token": "IR_Cb_NHGl",
+      "profilePath": "../profiles/ircam_solo2_contrabass_nhgl.profile.json",
+      "level_trim_db": {
+        "nh_gliss_up_slow": -7.0,
+        "nh_gliss_down_slow": -7.0,
+        "nh_gliss_up_med": -7.0,
+        "nh_gliss_down_med": -7.0,
+        "nh_gliss_up_fast": -7.0,
+        "nh_gliss_down_fast": -7.0
+      }
+    },
+    {
+      "token": "IR_Cb_Pegs",
+      "profilePath": "../profiles/ircam_solo2_contrabass_pegs.profile.json",
+      "level_trim_db": {
+        "on_the_pegs": -7.0
+      }
+    },
+    {
+      "token": "IR_Cb_Bartok",
+      "profilePath": "../profiles/ircam_solo2_contrabass_bartok.profile.json",
+      "level_trim_db": {
+        "pizzicato_bartok": -7.0
+      }
+    },
+    {
+      "token": "IR_Cb_SP",
+      "profilePath": "../profiles/ircam_solo2_contrabass_sp.profile.json",
+      "level_trim_db": {
+        "sul_ponticello": -7.0
+      }
+    },
+    {
+      "token": "IR_Cb_SPTrem",
+      "profilePath": "../profiles/ircam_solo2_contrabass_sptrem.profile.json",
+      "level_trim_db": {
+        "sul_ponticello_tremolo": -7.0
+      }
+    },
+    {
+      "token": "IR_Cb_ST",
+      "profilePath": "../profiles/ircam_solo2_contrabass_st.profile.json",
+      "level_trim_db": {
+        "sul_tasto": -7.0
+      }
+    },
+    {
+      "token": "IR_Cb_STTrem",
+      "profilePath": "../profiles/ircam_solo2_contrabass_sttrem.profile.json",
+      "level_trim_db": {
+        "sul_tasto_tremolo": -8.5
+      }
+    },
+    {
+      "token": "IR_Cb_Chrom",
+      "profilePath": "../profiles/ircam_solo2_contrabass_chrom.profile.json",
+      "level_trim_db": {
+        "chromatic_scale": -7.0
+      }
+    },
+    {
+      "token": "IR_Cb_Cresc",
+      "profilePath": "../profiles/ircam_solo2_contrabass_cresc.profile.json",
+      "level_trim_db": {
+        "crescendo": -7.0,
+        "crescendo_decrescendo": -7.0,
+        "decrescendo": -7.0
+      }
+    },
+    {
+      "token": "IR_Cb_Press",
+      "profilePath": "../profiles/ircam_solo2_contrabass_press.profile.json",
+      "level_trim_db": {
+        "ord_to_pressured": -7.0,
+        "pressured_to_ord": -9.0
+      }
+    },
+    {
+      "token": "IR_Cb_Pont",
+      "profilePath": "../profiles/ircam_solo2_contrabass_pont.profile.json",
+      "level_trim_db": {
+        "ord_to_sp": -10.5,
+        "sp_to_ord": -7.0
+      }
+    },
+    {
+      "token": "IR_Cb_Tasto",
+      "profilePath": "../profiles/ircam_solo2_contrabass_tasto.profile.json",
+      "level_trim_db": {
+        "ord_to_st": -13.5,
+        "st_to_ord": -11.5
+      }
+    },
+    {
+      "token": "IR_Cb_Trem",
+      "profilePath": "../profiles/ircam_solo2_contrabass_trem.profile.json",
+      "level_trim_db": {
+        "ord_to_trem": -11.0,
+        "trem_to_ord": -10.0
+      }
+    },
+    {
+      "token": "IR_Cb_PoTa",
+      "profilePath": "../profiles/ircam_solo2_contrabass_pota.profile.json",
+      "level_trim_db": {
+        "sp_to_st": -10.0,
+        "st_to_sp": -12.0
+      }
+    }
+  ],
+  "init": [
+    {
+      "controller": 11,
+      "value": 70
+    },
+    {
+      "controller": 1,
+      "value": 40
+    }
+  ]
+}

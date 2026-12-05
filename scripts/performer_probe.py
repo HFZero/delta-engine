@@ -2,6 +2,7 @@
 """Plays one note per technique through a performer and reports, per part, the dry output level of every note.
 
 usage: performer_probe.py <socket> <performer> [technique ...]      (needs numpy; engine must be rendering)
+The probe note is 72, or the environment variable PROBE_NOTE (e.g. 48 for the double bass).
 It captures the dry output of every part of the performer (capture.start with tokens) into a new directory, schedules
 the notes on the engine clock through performer.events.schedule, and prints the RMS (dBFS) of each part in four
 windows per note (0-0.25 s, 0.25-0.75 s, 0.75-1.25 s after note-on, 0.3 s after note-off). A part that holds the
@@ -9,6 +10,7 @@ technique shows signal; the others stay silent. This is a measurement script, no
 """
 import json, os, socket, struct, sys, time
 import numpy as np
+NOTE = int(os.environ.get("PROBE_NOTE", "72"))
 
 sock_path, name = sys.argv[1], sys.argv[2]
 techs = sys.argv[3:] or ["Ord", "Stac", "Flz", "KeyC", "cresc", "sfz"]
@@ -37,8 +39,8 @@ events = [{"at": "now", "type": "cc", "controller": 11, "value": 100}]
 span = int(2.5 * sr)
 for i, t in enumerate(techs):
     on = t0 + i * span
-    events += [{"at": on, "type": "noteOn", "note": 72, "velocity": 100, "technique": t},
-               {"at": on + int(1.25 * sr), "type": "noteOff", "note": 72}]
+    events += [{"at": on, "type": "noteOn", "note": NOTE, "velocity": 100, "technique": t},
+               {"at": on + int(1.25 * sr), "type": "noteOff", "note": NOTE}]
 r = call({"cmd": "performer.events.schedule", "name": name, "events": events})
 for x in r["routed"]:
     print("route", x["index"], x["path"], "->", x["part"], "exact" if x["exact"] else "FALLBACK" if x["fallback"] else "partial", x["dropped"])
