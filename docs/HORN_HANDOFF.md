@@ -49,7 +49,7 @@ at 2a4d28e (double bass merged). Same process as the woodwinds (docs/BASSOON_HAN
 - Ranges (cells within 30 dB of Ord): almost everything 34-76; Flz from 43; Sord_Flz / Stopped / Stopped_Flz / Cuivre / Trill from 37;
   TrillMaj2 only 61-73; ChromScale 37-70.
 - Matching EQ IRCAM -> model (`scripts/demo/brass_eq_match.py`, `scripts/timbre/data/horn_eq.json`, fitted 55 Hz..13 kHz): low shelf -12 dB @100 Hz,
-  -4.7 @350, +12 @1k, -11.5 @3k, -11.9 @7k, high shelf -12 @11k (four sections at the +-12 limit); residual 11.8 -> 5.0 dB rms. The model
+  -4.7 @350, +12 @1k, -11.5 @3k, -11.9 @7k, high shelf -12 @11k (four sections at the +-12 limit); residual 10.9 -> 4.2 dB rms over the fitted bands. The model
   (mic 2) is 14-18 dB darker than IRCAM above 2.5 kHz and has 10-25 dB less below 100 Hz: check by ear before trusting the EQ.
 
 ## Performer `horn_1` (4 parts)

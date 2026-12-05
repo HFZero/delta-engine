@@ -38,5 +38,5 @@ for _ in range(6):                      # Gauss-Newton on gains (response is alm
     J = np.stack([resp([bq(k, f, 1.0, q)], cen) for k, f, q in layout], 1); cur = resp([bq(k, f, g, q) for (k, f, q), g in zip(layout, gains)], cen)
     d = np.linalg.lstsq(J * w[:, None], (H - cur) * w, rcond=None)[0]; gains = np.clip(gains + d, -12, 12)
 fit = resp([bq(k, f, g, q) for (k, f, q), g in zip(layout, gains)], cen)
-print("fit", [(k, f, round(float(g), 1)) for (k, f, q), g in zip(layout, gains)]); print("rms residual dB (<14k): before", round(float(np.sqrt(np.mean(((H) ** 2)[cen < 14000]))), 2), "after", round(float(np.sqrt(np.mean(((H - fit) ** 2)[cen < 14000]))), 2))
+print("fit", [(k, f, round(float(g), 1)) for (k, f, q), g in zip(layout, gains)]); print("rms residual dB (fitted bands): before", round(float(np.sqrt(np.mean((H ** 2)[w > 0]))), 2), "after", round(float(np.sqrt(np.mean(((H - fit) ** 2)[w > 0]))), 2))
 json.dump({"centers": cen.tolist(), "ircam": ir.tolist(), "model": md.tolist(), "target": H.tolist(), "fit": fit.tolist(), "sections": [{"type": k, "f": f, "q": q, "gain_db": round(float(g), 2)} for (k, f, q), g in zip(layout, gains)]}, open(OUT, "w"), indent=1)
