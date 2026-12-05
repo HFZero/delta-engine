@@ -1,4 +1,4 @@
-# Status (delta-engine, default branch claude/project-thread-21t01u), updated 2026-12-05 (alto saxophone)
+# Status (delta-engine, default branch claude/project-thread-21t01u), updated 2026-12-05 (trumpet)
 
 Woodwind performers merged into the default branch (it acts as main), Owner's decision 2026-12-04:
 - Flute (PR 3): `performer.*` commands (technique routing across resident parts) + flute performer; timbre matching stages in `docs/TIMBRE_MATCH.md`.
@@ -14,4 +14,5 @@ Woodwind performers merged into the default branch (it acts as main), Owner's de
 - Double bass (branch `claude/contrabass-performer-wt`; merged on the Owner's word without a listening, 2026-12-05): `performers/contrabass_1.performer.json` = Samplemodeling Double Bass Solo (Kontakt, body Db S 6, script transpose +12 st so keys = sounding pitch) + 22 IRCAM presets (menu / transition keyswitches moved -12), `docs/CONTRABASS_HANDOFF.md`. Timbral Shaping not done yet.
 - Horn (branch `claude/horn-performer-wt`, draft PR, waiting for the Owner's listening): `performers/horn_1.performer.json` = Acoustic Samples VBrass French Horn 1 (`V_Hn_1`) + IRCAM Classical / Extended / Transitions (Extended and Transitions keyswitches moved -12), `docs/HORN_HANDOFF.md`. Shared brass / saxophone scripts `scripts/brass_*.py` (table `scripts/brass_ks.py`) for the alto saxophone, trumpet and trombone stages that follow.
 - Alto saxophone (branch `claude/asax-performer-wt` from the horn branch, draft PR, waiting for the Owner's listening): `performers/asax_1.performer.json` = Acoustic Samples VHorns Alto Sax (`V_ASax_1`, from the Owner's template) + IRCAM Classical / Extended / FX / Transitions (factory keyswitches), `docs/ASAX_HANDOFF.md`.
+- Trumpet (branch `claude/trumpet-performer-wt` from the alto saxophone branch, draft PR, waiting for the Owner's listening): `performers/trumpet_1.performer.json` = Acoustic Samples VHorns Trumpet 1 (`V_Tpt_1`, from the Owner's template) + IRCAM Classical / Extended / Transitions (factory keyswitches), `docs/TRUMPET_HANDOFF.md`. IRCAM is 5-10 dB quieter than the model (trims only cut).
 - Open: engine EQ module, per-pitch gain, separate IRCAM instances per part, fixed durations.
