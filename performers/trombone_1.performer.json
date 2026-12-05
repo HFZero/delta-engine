@@ -1,0 +1,73 @@
+{
+  "name": "trombone_1",
+  "leader": "V_Tbn_1",
+  "channel": 1,
+  "default": "Ord",
+  "parts": [
+    {
+      "token": "V_Tbn_1",
+      "profilePath": "../profiles/as_trombone_modelled.profile.json"
+    },
+    {
+      "token": "IR_Tbn_Cls",
+      "profilePath": "../profiles/ircam_solo2_trombone_cls.profile.json",
+      "level_trim_db": {
+        "ordinario": -4.0,
+        "sforzando": -4.0,
+        "flutter": -4.0,
+        "fortepiano": -4.0,
+        "staccato": -4.0
+      }
+    },
+    {
+      "token": "IR_Tbn_Ext",
+      "profilePath": "../profiles/ircam_solo2_trombone_ext.profile.json",
+      "level_trim_db": {
+        "straight_ord": -10.0,
+        "straight_flutter": -5.5,
+        "harmon_ord": -14.0,
+        "harmon_flutter": -11.5,
+        "wah_open": -9.5,
+        "wah_closed": -11.5,
+        "wah_open_flutter": -4.5,
+        "wah_closed_flutter": -9.5,
+        "wah_closed_to_open": -4.0,
+        "wah_open_to_closed": -9.0,
+        "cup_ord": -10.0,
+        "cup_flutter": -6.0,
+        "cuivre": -4.0,
+        "no_mouthpiece": -11.5,
+        "pedal_tone": -4.0,
+        "slap_pitched": -4.0
+      }
+    },
+    {
+      "token": "IR_Tbn_Trns",
+      "profilePath": "../profiles/ircam_solo2_trombone_trns.profile.json",
+      "level_trim_db": {
+        "ordinario_t": -4.0,
+        "ord_to_flutter": -6.5,
+        "flutter_to_ord": -7.5,
+        "ord_to_cuivre": -4.0,
+        "cuivre_to_ord": -4.0,
+        "crescendo": -4.0,
+        "crescendo_decrescendo": -4.0,
+        "decrescendo": -4.0,
+        "glissando": -8.0
+      }
+    },
+    {
+      "token": "IR_Tbn_Chrom",
+      "profilePath": "../profiles/ircam_solo2_trombone_chrom.profile.json",
+      "level_trim_db": {
+        "chromatic_scale": -4.0
+      }
+    }
+  ],
+  "init": [
+    {
+      "controller": 11,
+      "value": 80
+    }
+  ]
+}
