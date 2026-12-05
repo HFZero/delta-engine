@@ -10,6 +10,9 @@ techniques and CC numbers come from the profiles; the engine routes and translat
   `Molto_SP_Trem`, or an array of tokens). The note goes to the part whose profile holds the technique: exact token set first,
   then the largest subset (extra tokens are reported as `dropped`), then the performer's default technique with
   `fallback:true`. Nothing is silent: every note's reply says part, technique, `exact`, `fallback`, `dropped`.
+  Only loaded parts are candidates: when the part that holds the technique has no instrument loaded (the engine's
+  instrument limit), the note plays the best loaded alternative by the same rules and the reply adds `unloaded:"<token>"`
+  plus a warning. Only when no part of the performer is loaded does the note go to the unloaded part (error `not_loaded`).
   A `{"type":"technique"}` event sets the standing technique for later notes without their own.
 - **All parts resident, switching is instant.** Every part stays loaded. A switch only changes the target part, plus a
   keyswitch note when the part's keyswitch differs (`select.method: keyswitch`), or a CC when it does (`controller`, with

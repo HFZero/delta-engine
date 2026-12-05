@@ -110,8 +110,11 @@ private:
         bool exact = false;
         bool fallback = false;
         juce::StringArray dropped;
+        juce::String unloaded; // the part that holds the technique better but is not loaded (empty = none)
     };
-    Choice choose(const Performer& p, const juce::StringArray& wanted) const;
+    /** `loadedOnly`: parts whose token has no instrument loaded are skipped (scheduleEvents first asks for loaded parts only). */
+    Choice choose(const Performer& p, const juce::StringArray& wanted, bool loadedOnly) const;
+    bool partLoaded(const PerformerPart& part) const;
 
     Engine& engine;
     Controller& controller;

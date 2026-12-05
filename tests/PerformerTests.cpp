@@ -229,3 +229,22 @@ TEST_CASE("performer: up to 32 parts", "[performer]")
     CHECK(isOk(r.send(def(32))));
     CHECK(errCode(r.send(def(33))) == "invalid_field");
 }
+
+TEST_CASE("performer: a technique whose part is not loaded plays on a loaded part and names the missing part", "[performer]")
+{
+    Rig r;
+    REQUIRE(isOk(r.load("A"))); // B (Stac, KeyC) is not loaded: the engine's instrument limit
+    REQUIRE(isOk(r.send(define)));
+    auto reply = sched(r, R"([{"at":"now","type":"noteOn","note":60,"technique":"Stac"},{"at":"now","type":"noteOff","note":60}])");
+    REQUIRE(isOk(reply));
+    CHECK(reply["routed"][0]["part"].toString() == "A");
+    CHECK(static_cast<bool>(reply["routed"][0]["fallback"]));
+    CHECK(reply["routed"][0]["unloaded"].toString() == "B");
+    CHECK_FALSE(reply.hasProperty("errors"));
+    CHECK(reply["warnings"].isArray());
+
+    // A technique held by a loaded part is not marked.
+    auto ok = sched(r, R"([{"at":"now","type":"noteOn","note":61,"technique":"Flz"},{"at":"now","type":"noteOff","note":61}])");
+    CHECK(ok["routed"][0]["part"].toString() == "A");
+    CHECK_FALSE(ok["routed"][0].hasProperty("unloaded"));
+}
