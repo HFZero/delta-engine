@@ -44,7 +44,7 @@ def run(piece):
     def cc(s, part, k, v): ev.append({"at": A(s), "type": "cc", "channel": 1, "controller": k, "value": int(max(0, min(127, round(v)))), "part": part})
     state = dict(CFG["setup"]); state[1] = 0; toggle = [0]
     for k, v in CFG["setup"].items(): cc(0.0, MOD, k, v)
-    cc(0.0, MOD, 1, 0)
+    if MOD in CFG["tokens"]: cc(0.0, MOD, 1, 0)
     for n in NOTES:
         t, p, dur, tech = n["t"], n["p"], n["dur"], n["tech"]; part = PART[tech]; mod = part == MOD; step = 0.02
         if mod:
