@@ -1,0 +1,78 @@
+{
+  "name": "asax_1",
+  "leader": "V_ASax_1",
+  "channel": 1,
+  "default": "Ord",
+  "parts": [
+    {
+      "token": "V_ASax_1",
+      "profilePath": "../profiles/as_asax_modelled.profile.json"
+    },
+    {
+      "token": "IR_ASax_Cls",
+      "profilePath": "../profiles/ircam_solo2_asax_cls.profile.json",
+      "level_trim_db": {
+        "ordinario": 0.0,
+        "fortepiano": 0.0,
+        "staccato": 0.0,
+        "flutter": -3.5,
+        "trill_min2": -1.5,
+        "trill_maj2": -1.0
+      }
+    },
+    {
+      "token": "IR_ASax_Ext",
+      "profilePath": "../profiles/ircam_solo2_asax_ext.profile.json",
+      "level_trim_db": {
+        "double_tonguing": -3.0,
+        "quartertones": -3.0,
+        "discolored_fingering": -2.5,
+        "harmonic_fingering": 0.0,
+        "slap_pitched": 0.0,
+        "slap_unpitched": 0.0,
+        "exploding_slap": 0.0,
+        "bell_down_up": 0.0,
+        "bell_left_right": 0.0,
+        "bisbigliando": -4.0,
+        "play_sing_m2_up": 0.0,
+        "play_sing_gliss": 0.0,
+        "play_sing_unison": -2.5,
+        "multiphonics": -3.5,
+        "backwards": 0.0,
+        "key_click": 0.0,
+        "aeolian": 0.0,
+        "blow_without_reed": 0.0
+      }
+    },
+    {
+      "token": "IR_ASax_FX",
+      "profilePath": "../profiles/ircam_solo2_asax_fx.profile.json",
+      "level_trim_db": {
+        "harmonics_glissando": 0.0,
+        "kiss": 0.0
+      }
+    },
+    {
+      "token": "IR_ASax_Trns",
+      "profilePath": "../profiles/ircam_solo2_asax_trns.profile.json",
+      "level_trim_db": {
+        "ordinario_t": -0.5,
+        "ord_to_flutter": -3.5,
+        "flutter_to_ord": -4.5,
+        "crescendo": 0.0,
+        "crescendo_decrescendo": 0.0,
+        "decrescendo": -4.5,
+        "gliss_slow": -2.5,
+        "gliss_med": -4.5,
+        "gliss_fast": -2.5,
+        "chromatic_scale": 0.0
+      }
+    }
+  ],
+  "init": [
+    {
+      "controller": 11,
+      "value": 80
+    }
+  ]
+}
