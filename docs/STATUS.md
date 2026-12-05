@@ -1,4 +1,4 @@
-# Status (delta-engine, default branch claude/project-thread-21t01u), updated 2026-12-04
+# Status (delta-engine, default branch claude/project-thread-21t01u), updated 2026-12-05
 
 Woodwind performers merged into the default branch (it acts as main), Owner's decision 2026-12-04:
 - Flute (PR 3): `performer.*` commands (technique routing across resident parts) + flute performer; timbre matching stages in `docs/TIMBRE_MATCH.md`.
@@ -9,4 +9,5 @@ Woodwind performers merged into the default branch (it acts as main), Owner's de
 - Build on macOS with `-DDELTA_ACOUSTICS_DIR=<delta-acoustics>`: no warnings, all tests pass (150 test cases, 2026-12-04).
 - Known issue: a build without acoustics (`DELTA_WITH_ACOUSTICS=OFF`) fails in `src/core/Acoustics.cpp` (calls `dacoust_stage_to_rel` / `dacoust_stage_from_rel` outside the acoustics guard; from PR 2).
 - Violin (branch `claude/violin-performer-wt`, draft PR 9, Owner: "sounds coherent"; Timbral Shaping bars set 2026-12-05): `performers/violin_1.performer.json` = Samplemodeling Violin Solo (Kontakt) + 21 IRCAM presets, `docs/VIOLIN_HANDOFF.md`. Engine: performers take up to 32 parts and a keyswitch `select.before` (reset keyswitch for latching scripts).
+- Viola (branch `claude/viola-performer-wt`; merged on the Owner's word without a listening, 2026-12-05): `performers/viola_1.performer.json` = Samplemodeling Viola Solo (Kontakt, body Vla S 5) + 23 IRCAM presets, `docs/VIOLA_HANDOFF.md`. Timbral Shaping not done yet.
 - Open: engine EQ module, per-pitch gain, separate IRCAM instances per part, fixed durations.
