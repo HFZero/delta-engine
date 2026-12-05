@@ -404,9 +404,12 @@ var PerformerService::init(const String& name)
     return pr::makeObject({ { "name", name }, { "sent", events.size() }, { "accepted", r["accepted"] } });
 }
 
-PerformerService::Choice PerformerService::choose(const Performer& p, const StringArray& wantedIn) const
+bool PerformerService::partLoaded(const PerformerPart& part) const { return controller.slotOf(part.token).has_value(); }
+
+PerformerService::Choice PerformerService::choose(const Performer& p, const StringArray& wantedIn, bool loadedOnly) const
 {
     StringArray wanted = wantedIn.isEmpty() ? p.currentTechnique : wantedIn;
+    auto usable = [&](size_t pi) { return !loadedOnly || partLoaded(p.parts[pi]); };
     auto scoreOf = [&](const PerformerTechnique& t) -> int {
         if (t.support == "unsupported")
             return -1;
@@ -422,7 +425,7 @@ PerformerService::Choice PerformerService::choose(const Performer& p, const Stri
     Choice best;
     int bestScore = -1;
     for (size_t pi = 0; pi < p.parts.size(); ++pi)
-        for (size_t ti = 0; ti < p.parts[pi].techniques.size(); ++ti)
+        for (size_t ti = 0; ti < p.parts[pi].techniques.size() && usable(pi); ++ti)
         {
             const int s = scoreOf(p.parts[pi].techniques[ti]);
             if (s > bestScore) // strict: ties keep the earlier part / technique
@@ -446,7 +449,7 @@ PerformerService::Choice PerformerService::choose(const Performer& p, const Stri
     fb.fallback = true;
     fb.dropped = wanted;
     for (size_t pi = 0; pi < p.parts.size() && fb.part < 0; ++pi)
-        for (size_t ti = 0; ti < p.parts[pi].techniques.size(); ++ti)
+        for (size_t ti = 0; ti < p.parts[pi].techniques.size() && usable(pi); ++ti)
         {
             const auto& t = p.parts[pi].techniques[ti];
             bool all = t.support != "unsupported";
@@ -519,7 +522,13 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                 const int n = static_cast<int>(pr::requireInt(ev, "note", 0, 127));
                 const int vel = static_cast<int>(pr::optInt(ev, "velocity", 0, 127).value_or(100));
                 const auto wanted = pr::has(ev, "technique") ? tokenList(ev["technique"]) : StringArray();
-                const auto c = choose(p, wanted);
+                // Loaded parts first: a technique whose part is not loaded (engine instrument limit) plays the best loaded
+                // alternative and says which part was missing. With no loaded candidate at all the plain choice stands.
+                auto c = choose(p, wanted, true);
+                if (c.part < 0)
+                    c = choose(p, wanted, false);
+                else if (const auto any = choose(p, wanted, false); any.part >= 0 && any.part != c.part && !partLoaded(p.parts[static_cast<size_t>(any.part)]))
+                    c.unloaded = p.parts[static_cast<size_t>(any.part)].token;
                 if (c.part < 0)
                     pr::fail(pr::err::invalidField, "no part holds technique '" + (wanted.isEmpty() ? p.currentTechnique : wanted).joinIntoString("_")
                                                       + "' and the default technique is not available");
@@ -586,6 +595,11 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                     dropped.add(d);
                 routed.add(pr::makeObject({ { "index", index }, { "part", part.token }, { "technique", tech.id }, { "path", tech.tokens.joinIntoString("_") },
                                             { "support", tech.support }, { "exact", c.exact }, { "fallback", c.fallback }, { "dropped", var(dropped) } }));
+                if (c.unloaded.isNotEmpty())
+                {
+                    routed.getReference(routed.size() - 1).getDynamicObject()->setProperty("unloaded", c.unloaded);
+                    warnings.add("event " + String(index) + ": part '" + c.unloaded + "' (holds the technique) is not loaded; played '" + tech.id + "' on '" + part.token + "'");
+                }
                 if (!c.dropped.isEmpty())
                     warnings.add("event " + String(index) + ": tokens not played: " + c.dropped.joinIntoString(", "));
             }
