@@ -1,0 +1,196 @@
+{
+  "schema": "delta.library_profile/v1",
+  "profile_id": "ircam.solo2.viola.cls",
+  "revision": 1,
+  "status": "draft",
+  "kind": "sampled",
+  "key": {
+    "V": "UVI",
+    "L": "IR2",
+    "I": [
+      "Vla"
+    ],
+    "S": [
+      "Solo"
+    ],
+    "C": [
+      "Cls"
+    ]
+  },
+  "label": "IRCAM Solo Instruments 2, Viola, preset 'Viola Classical KS Wheel' (03 Viola), token IR_Va_Cls",
+  "roles": {
+    "standalone": true,
+    "layer_of": []
+  },
+  "provenance": {
+    "sources": [
+      "IRCAM Solo Instruments 2 manual (Viola)",
+      "program XML and layer names from the Owner's VEP template AS_IR2_marzec.vep64 (copy), scripts/viola_states.py"
+    ],
+    "verified_by_owner": false,
+    "unverified": [
+      "Keyswitch numbers from the layer names (C0 = 24); level scan only, not judged by ear."
+    ]
+  },
+  "expression": {
+    "dynamics": {
+      "lane": "CC11",
+      "target": {
+        "type": "cc",
+        "number": 1
+      },
+      "translate": {
+        "from_cc": 11,
+        "to_cc": 1,
+        "forward_original": false
+      },
+      "note": "The script's expression mode is Modwheel (MidiModeMenu 2, ModwheelCC 1, as in the Owner's VEP template): CC1 sets note volume and timbre. CC11 would only act on the part gain, so the composer's CC11 is translated to CC1 and not forwarded."
+    },
+    "vibrato": {
+      "lane": "CC1",
+      "target": null,
+      "note": "Sampled vibrato (Ord) or non vibrato layers; no vibrato control. Composer CC1 (vibrato) is dropped for this part, because CC1 is its dynamics."
+    }
+  },
+  "techniques": [
+    {
+      "id": "ordinario",
+      "path": "Ord",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 24
+      },
+      "overlap": "global_state",
+      "note": "IRCAM Ordinario (vibrato)."
+    },
+    {
+      "id": "non_vibrato",
+      "path": "NonVib",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 25
+      },
+      "overlap": "global_state",
+      "note": "PROPOSED token (not in technique_notation.json / Master Registry v1.9.0). Ordinario non vibrato."
+    },
+    {
+      "id": "tremolo",
+      "path": "Trem",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 26
+      },
+      "overlap": "global_state",
+      "note": "Bowed (unmeasured) tremolo."
+    },
+    {
+      "id": "fortepiano",
+      "path": "sfp",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 27
+      },
+      "overlap": "global_state",
+      "note": "IRCAM 'Fortepiano'."
+    },
+    {
+      "id": "sforzando",
+      "path": "sfz",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 28
+      },
+      "overlap": "global_state"
+    },
+    {
+      "id": "staccato",
+      "path": "Stac",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 29
+      },
+      "overlap": "global_state"
+    },
+    {
+      "id": "pizzicato",
+      "path": "Pizz",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 30
+      },
+      "overlap": "global_state"
+    },
+    {
+      "id": "pizzicato_secco",
+      "path": "PizzSecco",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 31
+      },
+      "overlap": "global_state",
+      "note": "PROPOSED token (not in technique_notation.json / Master Registry v1.9.0). Dry, damped pizzicato."
+    },
+    {
+      "id": "trill_maj2",
+      "path": "TrillMaj2",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 32
+      },
+      "overlap": "global_state",
+      "note": "PROPOSED token (not in technique_notation.json / Master Registry v1.9.0). Trill of a major second (as on the woodwinds)."
+    },
+    {
+      "id": "trill_min2",
+      "path": "Trill",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 33
+      },
+      "overlap": "global_state",
+      "note": "Trill of a minor second."
+    },
+    {
+      "id": "fixed_0_5s",
+      "path": "Fixed05",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 34
+      },
+      "overlap": "global_state",
+      "note": "PROPOSED token (not in technique_notation.json / Master Registry v1.9.0). Fixed duration 0.5 s (manual 'Durations')."
+    },
+    {
+      "id": "fixed_1s",
+      "path": "Fixed1",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 35
+      },
+      "overlap": "global_state",
+      "note": "PROPOSED token (not in technique_notation.json / Master Registry v1.9.0). Fixed duration 1 s."
+    }
+  ],
+  "fallback_policy": "Declared fallback first, then another part of the same performer, then ordinario with a visible report. Nothing is silent.",
+  "mics": {
+    "scheme": "acoustic_samples_109",
+    "note": "IRCAM samples are one stereo close recording with no mic positions.",
+    "channels": []
+  },
+  "load": {
+    "residency": "resident",
+    "note": "UVI streams the sample starts; RAM is measured in docs/PERFORMER.md."
+  }
+}
