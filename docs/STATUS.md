@@ -1,4 +1,4 @@
-# Status (delta-engine, default branch claude/project-thread-21t01u), updated 2026-12-05 (trumpet)
+# Status (delta-engine, default branch claude/project-thread-21t01u), updated 2026-12-05 (trombone)
 
 Woodwind performers merged into the default branch (it acts as main), Owner's decision 2026-12-04:
 - Flute (PR 3): `performer.*` commands (technique routing across resident parts) + flute performer; timbre matching stages in `docs/TIMBRE_MATCH.md`.
@@ -15,4 +15,6 @@ Woodwind performers merged into the default branch (it acts as main), Owner's de
 - Horn (branch `claude/horn-performer-wt`, draft PR, waiting for the Owner's listening): `performers/horn_1.performer.json` = Acoustic Samples VBrass French Horn 1 (`V_Hn_1`) + IRCAM Classical / Extended / Transitions (Extended and Transitions keyswitches moved -12), `docs/HORN_HANDOFF.md`. Shared brass / saxophone scripts `scripts/brass_*.py` (table `scripts/brass_ks.py`) for the alto saxophone, trumpet and trombone stages that follow.
 - Alto saxophone (branch `claude/asax-performer-wt` from the horn branch, draft PR, waiting for the Owner's listening): `performers/asax_1.performer.json` = Acoustic Samples VHorns Alto Sax (`V_ASax_1`, from the Owner's template) + IRCAM Classical / Extended / FX / Transitions (factory keyswitches), `docs/ASAX_HANDOFF.md`.
 - Trumpet (branch `claude/trumpet-performer-wt` from the alto saxophone branch, draft PR, waiting for the Owner's listening): `performers/trumpet_1.performer.json` = Acoustic Samples VHorns Trumpet 1 (`V_Tpt_1`, from the Owner's template) + IRCAM Classical / Extended / Transitions (factory keyswitches), `docs/TRUMPET_HANDOFF.md`. IRCAM is 5-10 dB quieter than the model (trims only cut).
+- Trombone (branch `claude/trombone-performer-wt` from the trumpet branch, draft PR, waiting for the Owner's listening): `performers/trombone_1.performer.json` = Acoustic Samples VHorns Trombone 1 (`V_Tbn_1`, from the Owner's template, sounds from E2) + IRCAM Classical / Extended / Transitions / Chromatic Scale (factory keyswitches, nothing sounds below Bb1), `docs/TROMBONE_HANDOFF.md`.
+- Brass / saxophone merge order: horn PR 14 -> alto saxophone PR 15 -> trumpet PR 16 -> trombone (each branch is cut from the previous one). Level gap to decide: IRCAM below the model on horn (3 dB) and trumpet (5-10 dB), trims only cut.
 - Open: engine EQ module, per-pitch gain, separate IRCAM instances per part, fixed durations.
