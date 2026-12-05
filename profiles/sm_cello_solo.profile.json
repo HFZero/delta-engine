@@ -1,0 +1,245 @@
+{
+  "schema": "delta.library_profile/v1",
+  "profile_id": "sm.cello.solo",
+  "revision": 1,
+  "status": "draft",
+  "kind": "modelled",
+  "key": {
+    "V": "SM",
+    "L": "SCE",
+    "I": [
+      "Vc"
+    ],
+    "S": [
+      "Solo"
+    ]
+  },
+  "label": "Samplemodeling Solo Strings v2.0.4, Cello Solo (Kontakt 8, nki 'Cello Solo v. 2.0.4'), token SM_Vc_Solo",
+  "roles": {
+    "standalone": true,
+    "layer_of": []
+  },
+  "provenance": {
+    "sources": [
+      "Samplemodeling manual v2.0.4 p.19-23, 41-46; Controller (CC) list.pdf",
+      "Kontakt state SM_So_Vc_01 from the Owner's VEP template SM_Strings.vep64 (copy), scripts/sm_vep_state.py"
+    ],
+    "verified_by_owner": false,
+    "unverified": [
+      "Keyswitch latching and the reset-before rule checked by render only."
+    ]
+  },
+  "expression": {
+    "dynamics": {
+      "lane": "CC11",
+      "target": {
+        "type": "cc",
+        "number": 11
+      },
+      "translate": {
+        "from_cc": 11,
+        "to_cc": 11,
+        "forward_original": true
+      },
+      "note": "CC11 = expression (pp..ff, Harmonic Alignment); 60-70 comfortable, 90-95 high. The instrument does not play before it has received CC11 (performer init)."
+    },
+    "vibrato": {
+      "lane": "CC1",
+      "target": {
+        "type": "cc",
+        "number": 1
+      },
+      "note": "CC1 = vibrato intensity; CC19 rate, CC23 delay (setup in scripts/violin_cc_map.py, same controllers for the cello)."
+    }
+  },
+  "techniques": [
+    {
+      "id": "ordinario",
+      "path": "Ord",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 24,
+        "velocity": 127
+      },
+      "overlap": "global_state",
+      "note": "Solo mode (C0, also the reset keyswitch). Legato / portamento / detache by overlapping notes and velocity."
+    },
+    {
+      "id": "legato",
+      "path": "Leg",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 24,
+        "velocity": 127
+      },
+      "overlap": "global_state",
+      "note": "Overlapping notes: velocity 70-90 legato, lower = portamento (manual p.42)."
+    },
+    {
+      "id": "portamento",
+      "path": "Port",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 24,
+        "velocity": 127
+      },
+      "overlap": "global_state",
+      "note": "Overlapping notes with low velocity (< 40); duration also CC26 / CC5."
+    },
+    {
+      "id": "detache",
+      "path": "Det",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 26,
+        "velocity": 127,
+        "before": 24
+      },
+      "overlap": "global_state",
+      "note": "D0: bow change / detache mode (or CC64)."
+    },
+    {
+      "id": "legato_crescendo",
+      "path": "Leg_cresc",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 27,
+        "velocity": 127,
+        "before": 24
+      },
+      "overlap": "global_state",
+      "note": "PROPOSED token (not in technique_notation.json / Master Registry v1.9.0). D#0: expressive crescendo on each legato note."
+    },
+    {
+      "id": "tremolo",
+      "path": "Trem",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 28,
+        "velocity": 127,
+        "before": 24
+      },
+      "overlap": "global_state",
+      "note": "E0: automated tremolo, rate CC19."
+    },
+    {
+      "id": "pizzicato",
+      "path": "Pizz",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 29,
+        "velocity": 127,
+        "before": 24
+      },
+      "overlap": "global_state",
+      "note": "F0: dynamics by velocity, slap above 110."
+    },
+    {
+      "id": "col_legno",
+      "path": "CLeg",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 30,
+        "velocity": 127,
+        "before": 24
+      },
+      "overlap": "global_state",
+      "note": "F#0: col legno."
+    },
+    {
+      "id": "harmonics",
+      "path": "Harm",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 31,
+        "velocity": 127,
+        "before": 24
+      },
+      "overlap": "global_state",
+      "note": "G0: natural / artificial harmonics, sounding one octave higher than the played key."
+    },
+    {
+      "id": "poly",
+      "path": "Poly",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 25,
+        "velocity": 127,
+        "before": 24
+      },
+      "overlap": "global_state",
+      "note": "PROPOSED token (not in technique_notation.json / Master Registry v1.9.0). C#0: poly (arpeggio) mode, chords."
+    },
+    {
+      "id": "spiccato",
+      "path": "Spic",
+      "support": "native",
+      "select": {
+        "method": "controller",
+        "target": {
+          "type": "cc",
+          "number": 38,
+          "name": "attack type"
+        },
+        "value": 100,
+        "reset": 64
+      },
+      "overlap": "per_note",
+      "note": "CC38 >= 75 spiccato attack (100 = the former maximum, above = harder); velocity > 40."
+    },
+    {
+      "id": "marcato",
+      "path": "Marc",
+      "support": "native",
+      "select": {
+        "method": "controller",
+        "target": {
+          "type": "cc",
+          "number": 38,
+          "name": "attack type"
+        },
+        "value": 20,
+        "reset": 64
+      },
+      "overlap": "per_note",
+      "note": "CC38 <= 53 marcato attack (20 = the former maximum, below = harder); velocity > 40."
+    },
+    {
+      "id": "martele",
+      "path": "Mart",
+      "support": "native",
+      "select": {
+        "method": "controller",
+        "target": {
+          "type": "cc",
+          "number": 38,
+          "name": "attack type"
+        },
+        "value": 8,
+        "reset": 64
+      },
+      "overlap": "per_note",
+      "note": "Martele as the strongest marcato attack (CC38 8) on short detached notes."
+    }
+  ],
+  "fallback_policy": "Declared fallback first, then another part of the same performer, then ordinario with a visible report. Nothing is silent.",
+  "mics": {
+    "scheme": "none",
+    "note": "Anechoic recording, no microphones: composer CC109-113 are dropped. The script's early reflections (CC29) give the radiation pattern. Do not send the scheme's EQ CC88-90: CC90 is the harmonics formant shift here.",
+    "channels": []
+  },
+  "load": {
+    "residency": "resident",
+    "note": "Kontakt 8 state SM_Vc_Solo.state.json in the engine state directory; samples stream from Samples_4TB."
+  }
+}

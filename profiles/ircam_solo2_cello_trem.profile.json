@@ -1,0 +1,89 @@
+{
+  "schema": "delta.library_profile/v1",
+  "profile_id": "ircam.solo2.cello.trem",
+  "revision": 1,
+  "status": "draft",
+  "kind": "sampled",
+  "key": {
+    "V": "UVI",
+    "L": "IR2",
+    "I": [
+      "Vc"
+    ],
+    "S": [
+      "Solo"
+    ],
+    "C": [
+      "Trns"
+    ]
+  },
+  "label": "IRCAM Solo Instruments 2, Cello, preset 'Cello Ord & Tremolo KS' (02 Cello), token IR_Vc_Trem",
+  "roles": {
+    "standalone": true,
+    "layer_of": []
+  },
+  "provenance": {
+    "sources": [
+      "IRCAM Solo Instruments 2 manual (Cello)",
+      "program XML and layer names from the Owner's VEP template AS_IR2_marzec.vep64 (copy), scripts/cello_states.py"
+    ],
+    "verified_by_owner": false,
+    "unverified": [
+      "Keyswitch numbers from the layer names (C0 = 24); level scan only, not judged by ear."
+    ]
+  },
+  "expression": {
+    "dynamics": {
+      "lane": "CC11",
+      "target": {
+        "type": "cc",
+        "number": 1
+      },
+      "translate": {
+        "from_cc": 11,
+        "to_cc": 1,
+        "forward_original": false
+      },
+      "note": "The script's expression mode is Modwheel (MidiModeMenu 2, ModwheelCC 1, as in the Owner's VEP template): CC1 sets note volume and timbre. CC11 would only act on the part gain, so the composer's CC11 is translated to CC1 and not forwarded."
+    },
+    "vibrato": {
+      "lane": "CC1",
+      "target": null,
+      "note": "Sampled vibrato (Ord) or non vibrato layers; no vibrato control. Composer CC1 (vibrato) is dropped for this part, because CC1 is its dynamics."
+    }
+  },
+  "techniques": [
+    {
+      "id": "ord_to_trem",
+      "path": "OrdToTrem",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 24
+      },
+      "overlap": "global_state",
+      "note": "PROPOSED token (not in technique_notation.json / Master Registry v1.9.0)."
+    },
+    {
+      "id": "trem_to_ord",
+      "path": "TremToOrd",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 25
+      },
+      "overlap": "global_state",
+      "note": "PROPOSED token (not in technique_notation.json / Master Registry v1.9.0). Layer C#0 'Tremolo to Ordinario'."
+    }
+  ],
+  "fallback_policy": "Declared fallback first, then another part of the same performer, then ordinario with a visible report. Nothing is silent.",
+  "mics": {
+    "scheme": "acoustic_samples_109",
+    "note": "IRCAM samples are one stereo close recording with no mic positions.",
+    "channels": []
+  },
+  "load": {
+    "residency": "resident",
+    "note": "UVI streams the sample starts; RAM is measured in docs/PERFORMER.md."
+  }
+}
