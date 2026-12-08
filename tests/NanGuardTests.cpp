@@ -8,7 +8,7 @@ using namespace dtest;
 
 namespace
 {
-constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 
 bool allFinite(const std::vector<float>& v)
 {
@@ -29,7 +29,7 @@ struct NanSink final : delta::AcousticsSink
     void process(const float* const*, const float* const*, int, float* outL, float* outR, int frames) noexcept override
     {
         for (int i = 0; i < frames; ++i) { outL[i] = 0.1f; outR[i] = 0.1f; }
-        outL[0] = nan;
+        outL[0] = kNaN;
     }
 };
 } // namespace
@@ -39,7 +39,7 @@ TEST_CASE("nan guard: the master sanitizer works with the limiter off and counts
     delta::MasterBus bus;
     bus.setLimiter(false, -0.3f);
     std::vector<float> l(64, 0.2f), r(64, 0.2f);
-    l[3] = nan;
+    l[3] = kNaN;
     r[5] = std::numeric_limits<float>::infinity();
     r[6] = 1.0e9f;
     float* p[2] = { l.data(), r.data() };
