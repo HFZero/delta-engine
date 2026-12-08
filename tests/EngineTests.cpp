@@ -419,6 +419,7 @@ TEST_CASE("instrument.trim.set scales the output smoothly and is validated", "[e
     const float before = peakOf(L, 8000, 9600);
     REQUIRE(before > 0.1f);
 
+    L.clear(); R.clear();
     REQUIRE(isOk(rig.send(R"({"id":2,"cmd":"instrument.trim.set","token":"T","db":-6.0})")));
     rig.render(9600, L, R);
     const float after = peakOf(L, 8000, 9600);
@@ -426,6 +427,7 @@ TEST_CASE("instrument.trim.set scales the output smoothly and is validated", "[e
     // No step: the first samples after the command are close to the old level (ramped over one block).
     CHECK(std::abs(L[0]) > 0.0f);
 
+    L.clear(); R.clear();
     REQUIRE(isOk(rig.send(R"({"id":3,"cmd":"instrument.trim.set","token":"T","db":0})")));
     rig.render(9600, L, R);
     CHECK(peakOf(L, 8000, 9600) == Catch::Approx(before).margin(0.01f));
