@@ -102,6 +102,9 @@ public:
     void renderBlock(int numSamples, std::atomic<std::uint64_t>& staleParams) noexcept;
     const juce::AudioBuffer<float>& output() const { return scratch; }
     int mainOutputChannels() const { return mainOuts; }
+    /** Any thread: output trim of this instrument in dB (-24..12; 0 = unity). The audio thread ramps to it linearly over each block (no clicks). */
+    void setTrimDb(float db) noexcept { trimDbValue.store(db, std::memory_order_relaxed); trimTarget.store(std::pow(10.0f, db / 20.0f), std::memory_order_relaxed); }
+    float trimDb() const noexcept { return trimDbValue.load(std::memory_order_relaxed); }
     /** Blocks in which the plugin produced NaN / inf / absurd values (the block was replaced by silence). Cumulative. */
     std::uint64_t nonFiniteBlockCount() const { return nonFiniteBlocks.load(std::memory_order_relaxed); }
 
@@ -157,6 +160,9 @@ private:
     juce::AudioBuffer<float> scratch;
     int mainOuts = 2;
     std::atomic<std::uint64_t> nonFiniteBlocks { 0 };
+    std::atomic<float> trimDbValue { 0.0f };
+    std::atomic<float> trimTarget { 1.0f };
+    float trimNow = 1.0f; // audio thread only
 };
 
 class Engine

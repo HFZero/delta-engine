@@ -74,6 +74,19 @@ void Instrument::renderBlock(int numSamples, std::atomic<std::uint64_t>& stalePa
         scratch.clear(0, numSamples);
         nonFiniteBlocks.fetch_add(1, std::memory_order_relaxed);
     }
+    // Output trim: ramp from the last block's gain to the target across this block; nothing at unity.
+    const float target = trimTarget.load(std::memory_order_relaxed);
+    if (trimNow != 1.0f || target != 1.0f)
+    {
+        const float step = (target - trimNow) / static_cast<float>(numSamples);
+        for (int c = 0; c < scratch.getNumChannels(); ++c)
+        {
+            float* x = scratch.getWritePointer(c);
+            float g = trimNow;
+            for (int i = 0; i < numSamples; ++i) { g += step; x[i] *= g; }
+        }
+        trimNow = target;
+    }
 }
 
 void Instrument::renderBlockRaw(int numSamples, std::atomic<std::uint64_t>& staleParams) noexcept

@@ -110,6 +110,8 @@ public:
     /** engine.sleep.set: changes the given fields (enabled, thresholdDb, holdMs), keeps the rest. */
     juce::var sleepSet(const juce::var& params);
     /** instrument.cc.drop.set: controllers of this instrument that only `source:"timbre"` events may write (others are dropped). */
+    /** instrument.trim.set {token, db}: output trim of the instrument in dB (-24..12), smoothed on the audio thread. */
+    juce::var trimSet(const juce::String& token, const juce::var& params);
     juce::var ccDropSet(const juce::String& token, const juce::var& controllers);
     juce::var scheduleEvents(const juce::String& token, const juce::var& events);
 

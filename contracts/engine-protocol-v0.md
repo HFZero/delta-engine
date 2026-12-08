@@ -738,3 +738,10 @@ Request: `{"cmd":"instrument.cc.drop.set","token":"...","controllers":[90,91,92,
 delta-midi, docs/TIMBRAL_SHAPING.md). Applies to every path, including Performer composer CCs and init. The list is cleared
 when the slot is unloaded. A performer part whose profile says `expression.timbre.owner = "composer"` gets `[90,91,92,93]`
 automatically when the performer syncs. Result: `{"token","controllers":[...],"dropped":<total dropped since start>}`.
+
+### `instrument.trim.set`: output trim of one instrument
+
+Request: `{"cmd":"instrument.trim.set","token":"...","db":-2.5}` (`db` -24..12, 0 = unity). The audio thread ramps the instrument's
+output gain linearly across each block to the target, so there are no clicks; it runs before mix groups and acoustics routing and
+needs no allocation. A new load starts at 0 dB. Used by the timbre resolver to compensate the level change of CC91.
+Result: `{"token","db"}`.
