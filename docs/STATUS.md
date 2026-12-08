@@ -1,5 +1,7 @@
 # Status (delta-engine, default branch claude/project-thread-21t01u), updated 2026-12-05
 
+Multi-core render, stage 1 (2026-12-08, branch `claude/project-thread-vg94hs`): `RenderPool` (worker threads, plain, no workgroup yet) renders awake instruments in parallel; the rest of the chunk stays serial, so output is bit-identical to the serial render. `engine.render.threads.set`, `engine.status.render`; default 1 thread. Tests `tests/RenderPoolTests.cpp` (Linux, incl. ThreadSanitizer). Not run on the Mac. Next: stage 2 (audio workgroup join, Mac measurements). See `docs/MULTICORE_RENDER.md`.
+
 Sampler (2026-12-08, branch `claude/project-thread-tjccf6`, not built yet when written; Mac build pending): built-in instrument `delta.sampler`
 (frozen sounds as one-shots; gain, tape-style tuning, reverse, start/end, fades), commands `sampler.sound.load|set|remove|list`, performer part
 `kind:"sampler"` + `sound` event (the audio layer: same leader, same acoustics source). See `docs/SAMPLER.md`; tests `tests/SamplerTests.cpp`.

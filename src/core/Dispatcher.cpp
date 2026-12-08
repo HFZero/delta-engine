@@ -183,6 +183,9 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
     if (cmd == "engine.sleep.set")
         return controller.sleepSet(p);
 
+    if (cmd == "engine.render.threads.set")
+        return controller.renderThreadsSet(p);
+
     if (cmd == "engine.latency")
         return controller.latency(pr::optBool(p, "reset").value_or(false));
 
