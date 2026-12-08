@@ -101,7 +101,7 @@ private:
     // audio thread only
     std::array<Armed, maxArmed> armed {};
     int armedCount = 0;
-    std::array<bool, 64> audible {}; // per slot: the previous block exceeded the threshold
+    std::array<bool, 1024> audible {}; // = EngineConfig::maxInstruments // per slot: the previous block exceeded the threshold
 };
 
 } // namespace delta

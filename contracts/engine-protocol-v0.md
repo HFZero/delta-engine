@@ -41,7 +41,7 @@ uses `id` itself; it is only for the client's correlation.
 | `not_loaded` | no instrument is loaded under this token |
 | `already_loaded` | the token is already in use (`instrument.unload` first) |
 | `load_failed` | the plugin could not be found / instantiated (message has the host's reason) |
-| `too_many_instruments` | all 64 instrument slots are in use |
+| `too_many_instruments` | all 1024 instrument slots are in use |
 | `queue_full` | event FIFO overflow, see `events.schedule` |
 | `state_error` | state file missing, unreadable, or failing its checksum |
 | `acoustics_unavailable` | an `acoustics.*` command on an engine built without DELTA Acoustics |

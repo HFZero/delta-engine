@@ -907,7 +907,7 @@ var Controller::scheduleEvents(const String& token, const var& events)
                 pr::fail(pr::err::invalidField, "event must be an object");
 
             ScheduledEvent se;
-            se.slot = static_cast<std::uint8_t>(entry.slot);
+            se.slot = static_cast<std::uint16_t>(entry.slot);
             se.gen = entry.gen;
 
             if (!pr::has(ev, "at"))
@@ -1286,7 +1286,7 @@ var Controller::paramsSet(const String& token, const var& values)
                 if (index < 0)
                     pr::fail(pr::err::invalidField, "unknown parameter id '" + id + "'");
                 ScheduledEvent se;
-                se.slot = static_cast<std::uint8_t>(entry.slot);
+                se.slot = static_cast<std::uint16_t>(entry.slot);
                 se.gen = entry.gen;
                 se.at = now;
                 se.type = EventType::param;

@@ -287,7 +287,7 @@ void Engine::prepare(double sampleRate, int maxBlockSize)
     maxBlock.store(std::max(16, maxBlockSize));
     masterBus.prepare(sampleRate);
     groupBufBlock = static_cast<size_t>(maxBlock.load());
-    groupBuf.reset(new float[static_cast<size_t>(EngineConfig::maxInstruments) * 2 * groupBufBlock]());
+    groupBuf.reset(new float[static_cast<size_t>(EngineConfig::maxInstruments) * 2 * groupBufBlock]; // not zeroed: pages are committed only for slots that lead a mix group (written before read)
 }
 
 void Engine::publishAnchor(std::int64_t blockStart, std::int64_t hostNs) noexcept
@@ -459,8 +459,9 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
     drainFifo();
 
     const bool sleepOn = sleepEnabled.load(std::memory_order_relaxed);
+    const int hw = slotHigh.load(); // slots at or above this hold nothing
     std::array<Instrument*, EngineConfig::maxInstruments> inst {};
-    for (int i = 0; i < EngineConfig::maxInstruments; ++i)
+    for (int i = 0; i < hw; ++i)
     {
         inst[static_cast<size_t>(i)] = live[static_cast<size_t>(i)].load(); // seq_cst, see detach()
         const auto gen = gens[static_cast<size_t>(i)].load(std::memory_order_relaxed);
@@ -576,7 +577,7 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
     const float sleepThreshold = juce::Decibels::decibelsToGain(sleepThresholdDb.load(std::memory_order_relaxed), -1000.0f);
     const auto sleepHold = static_cast<std::int64_t>(sleepHoldMs.load(std::memory_order_relaxed) * 0.001
                                                      * sr.load(std::memory_order_relaxed));
-    for (int slotIndex = 0; slotIndex < EngineConfig::maxInstruments; ++slotIndex)
+    for (int slotIndex = 0; slotIndex < hw; ++slotIndex)
     {
         slotL[slotIndex] = slotR[slotIndex] = nullptr;
         consumed[slotIndex] = grouped[slotIndex] = false;
@@ -606,12 +607,12 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
     }
     sleepingNow.store(sleeping, std::memory_order_relaxed);
     if (groupBuf != nullptr && static_cast<size_t>(n) <= groupBufBlock)
-        for (int slotIndex = 0; slotIndex < EngineConfig::maxInstruments; ++slotIndex)
+        for (int slotIndex = 0; slotIndex < hw; ++slotIndex)
         {
             if (slotL[slotIndex] == nullptr)
                 continue;
             const int g = mixLeader[static_cast<size_t>(slotIndex)].load(std::memory_order_relaxed);
-            if (g < 0 || g >= EngineConfig::maxInstruments || g == slotIndex || slotL[g] == nullptr
+            if (g < 0 || g >= hw || g == slotIndex || slotL[g] == nullptr
                 || mixLeader[static_cast<size_t>(g)].load(std::memory_order_relaxed) >= 0)
                 continue; // no leader (or a chain): the instrument plays on its own
             float* gl = groupBuf.get() + static_cast<size_t>(g) * 2 * groupBufBlock;
@@ -631,7 +632,7 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
             consumed[slotIndex] = true;
         }
 
-    for (int slotIndex = 0; slotIndex < EngineConfig::maxInstruments; ++slotIndex)
+    for (int slotIndex = 0; slotIndex < hw; ++slotIndex)
     {
         if (slotL[slotIndex] == nullptr || consumed[slotIndex])
             continue;
@@ -816,6 +817,8 @@ Engine::Attached Engine::attach(std::unique_ptr<Instrument> instrument)
             const auto gen = gens[idx].fetch_add(1) + 1;
             Instrument* raw = instrument.get();
             owners[idx] = std::move(instrument);
+            if (i >= slotHigh.load())
+                slotHigh.store(i + 1); // before the slot is published, so the audio loops reach it
             live[idx].store(raw); // publish (seq_cst)
             return { i, gen, raw };
         }
@@ -846,7 +849,12 @@ std::unique_ptr<Instrument> Engine::detach(int slot)
         (void) owners[idx].release();
         return nullptr;
     }
-    return std::move(owners[idx]);
+    auto out = std::move(owners[idx]);
+    int hi = slotHigh.load();
+    while (hi > 0 && owners[static_cast<size_t>(hi - 1)] == nullptr)
+        --hi;
+    slotHigh.store(hi); // shrink only after the block boundary: the audio thread no longer sees the slot
+    return out;
 }
 
 bool Engine::waitForBlockBoundary()

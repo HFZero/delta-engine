@@ -4,6 +4,8 @@ Sampler (2026-12-08, branch `claude/project-thread-tjccf6`, not built yet when w
 (frozen sounds as one-shots; gain, tape-style tuning, reverse, start/end, fades), commands `sampler.sound.load|set|remove|list`, performer part
 `kind:"sampler"` + `sound` event (the audio layer: same leader, same acoustics source). See `docs/SAMPLER.md`; tests `tests/SamplerTests.cpp`.
 
+Capacity (2026-12-08, branch `claude/project-thread-hx8kac`): instrument slots 64 -> 1024, acoustics sources 64 -> 1024, slot id 16-bit, audio loops walk only the occupied slot range. See `docs/LIMITS.md`; tests `tests/CapacityTests.cpp`. Not yet run on the Mac.
+
 Plugin sleep (2026-12-08, branch `claude/plugin-sleep`): silent instruments (no held notes, no MIDI, output <= -90 dBFS for 1 s) are not rendered; the first event wakes them in the same block; performer parts keep controllers and replay them on wake, other instruments are woken by controllers. `engine.sleep.set`, `engine.status.sleep`. M1 at buffer 64: idle 0.45-0.54 -> 0.12-0.13, 11-leader tutti 0.79-0.85 -> 0.41-0.43 with 0 overruns. See `docs/PLUGIN_SLEEP.md`; tests `tests/SleepTests.cpp`.
 
 NaN / inf guard (2026-12-08, Owner request, branch `claude/project-thread-865gti`, needs delta-acoustics PR 5 for the reverb's own state reset):
