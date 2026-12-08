@@ -279,3 +279,25 @@ TEST_CASE("performer: a string section routes Ensemble and Chamber layers by sec
     for (int i = 0; i < 6; ++i)
         CHECK(reply["routed"][i]["exact"].operator bool());
 }
+
+TEST_CASE("performer: a part's transpose shifts its notes (on and off) but not the keyswitches", "[performer]")
+{
+    Rig r;
+    auto sink = std::make_shared<Sink>();
+    r.hub.subscribe(sink, delta::topic::played);
+    REQUIRE(isOk(r.load("T")));
+    REQUIRE(isOk(r.send(R"({"id":1,"cmd":"performer.define","name":"tp","leader":"T","parts":[
+      {"token":"T","transpose":12,"profile":{"profile_id":"t","expression":{"dynamics":{"translate":{"from_cc":11,"to_cc":11,"forward_original":true}}},
+       "techniques":[{"id":"ord","path":"Ord","support":"native","select":{"method":"keyswitch","note":5},"overlap":"global_state"}]}}]})")));
+    auto reply = r.send(R"({"id":2,"cmd":"performer.events.schedule","name":"tp","events":[
+      {"at":"now","type":"noteOn","note":40,"velocity":90},{"at":"now","type":"noteOff","note":40}]})");
+    REQUIRE(isOk(reply));
+    flush(r);
+    const auto t = sink->played("T", 4); // KS on, KS off, note on, note off
+    REQUIRE(t.size() == 4);
+    CHECK(static_cast<int>(t[0]["note"]) == 5);   // keyswitch not transposed
+    CHECK(static_cast<int>(t[2]["note"]) == 52);  // note +12
+    CHECK(static_cast<int>(t[3]["note"]) == 52);  // the noteOff follows
+    auto bad = r.send(R"({"id":3,"cmd":"performer.events.schedule","name":"tp","events":[{"at":"now","type":"noteOn","note":120,"velocity":90}]})");
+    CHECK(!isOk(bad)); // 132 is outside 0..127
+}

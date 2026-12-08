@@ -6,19 +6,23 @@
   "parts": [
     {
       "token": "SM_En_Db",
-      "profilePath": "../profiles/sm_en_contrabass.profile.json"
+      "profilePath": "../profiles/sm_en_contrabass.profile.json",
+      "transpose": 12
     },
     {
       "token": "SM_Ch_A_Db",
-      "profilePath": "../profiles/sm_cha_contrabass.profile.json"
+      "profilePath": "../profiles/sm_cha_contrabass.profile.json",
+      "transpose": 12
     },
     {
       "token": "SM_Ch_B_Db",
-      "profilePath": "../profiles/sm_chb_contrabass.profile.json"
+      "profilePath": "../profiles/sm_chb_contrabass.profile.json",
+      "transpose": 12
     },
     {
       "token": "SM_Ch_C_Db",
-      "profilePath": "../profiles/sm_chc_contrabass.profile.json"
+      "profilePath": "../profiles/sm_chc_contrabass.profile.json",
+      "transpose": 12
     }
   ],
   "init": [

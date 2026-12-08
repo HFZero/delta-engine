@@ -102,6 +102,8 @@ PerformerPart PerformerService::parsePart(const var& part, const juce::File& bas
     if (!profile.isObject())
         pr::fail(pr::err::missingField, "part '" + out.token + "' needs 'profile' (object) or 'profilePath'");
     out.profileId = profile["profile_id"].toString();
+    if (pr::has(part, "transpose"))
+        out.transpose = static_cast<int>(pr::requireInt(part, "transpose", -48, 48));
     if (auto* tr = part["level_trim_db"].getDynamicObject())
         for (auto& nv : tr->getProperties())
             out.trimDb[nv.name.toString()] = static_cast<double>(nv.value);
@@ -585,7 +587,10 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                     part.currentKs = tech.ksNote;
                     ++ksSent;
                 }
-                o.add(note("noteOn", at, channel, n, vel));
+                const int sent = n + part.transpose;
+                if (sent < 0 || sent > 127)
+                    pr::fail(pr::err::invalidField, "note " + String(n) + " transposed by " + String(part.transpose) + " on '" + part.token + "' is outside 0..127");
+                o.add(note("noteOn", at, channel, sent, vel));
                 ++part.held;
                 const int key = (channel << 8) | n;
                 p.active[key].push_back(1u << c.part);
@@ -625,7 +630,7 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                 for (size_t i = 0; i < nParts; ++i)
                     if (mask & (1u << i))
                     {
-                        out[i].add(note("noteOff", at, channel, n, vel));
+                        out[i].add(note("noteOff", at, channel, std::clamp(n + p.parts[i].transpose, 0, 127), vel));
                         p.parts[i].held = std::max(0, p.parts[i].held - 1);
                     }
             }

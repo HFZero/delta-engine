@@ -37,6 +37,7 @@ techniques and CC numbers come from the profiles; the engine routes and translat
 `performer.events.schedule {name, events}`.
 
 Definition: `{name, leader, channel, default, parts:[{token, profile | profilePath}], init:[{controller,value}]}`.
+Optional per part: `transpose` (semitones, -48..48) is added to every note sent to that part (noteOn and its noteOff); keyswitches are not moved; a result outside 0..127 is an `invalid_field` error. Used by the bass sections (Samplemodeling bass sounds an octave lower than written, template states have Transpose 0).
 Relative `profilePath` resolves against `baseDir` (set automatically by `performer.load` with a `path`).
 Profile fields used per part: `expression.dynamics.translate`, `expression.vibrato.target`, `mics.channels`, and
 `techniques[]` (`id`, `path`, `support`, `select{method: always|keyswitch|controller, note [velocity, before] | target+value+reset}`, `overlap`).

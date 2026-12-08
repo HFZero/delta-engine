@@ -63,8 +63,11 @@ for instr, (short, groups) in INSTR.items():
         parts_done[(instr, layer)] = True
     for g in groups:
         name = f"section_{g.lower()}"
+        XPOSE = {"contrabass": 12}   # the SM bass sounds an octave lower than written and the template states have Transpose 0 (solo bass: +12 in Kontakt); notes are shifted in the performer, keyswitches are not
         perf = {"name": name, "leader": f"SM_En_{g}", "channel": 1, "default": "Ord",
                 "parts": [{"token": f"SM_En_{g}", "profilePath": f"../profiles/sm_en_{instr}.profile.json"}] + [{"token": f"SM_Ch_{x}_{g}", "profilePath": f"../profiles/sm_ch{x.lower()}_{instr}.profile.json"} for x in "ABC"],
                 "init": [{"controller": 11, "value": 70}, {"controller": 1, "value": 40}, {"controller": 14, "value": 0}]}  # CC14 distance 0 as on the solos (template Ensemble/Chamber state has 45)
+        if instr in XPOSE:
+            for part in perf["parts"]: part["transpose"] = XPOSE[instr]
         json.dump(perf, open(f"{R}/performers/{name}.performer.json", "w"), indent=2)
         print(name)
