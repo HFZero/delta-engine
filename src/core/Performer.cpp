@@ -1,5 +1,6 @@
 #include <cmath>
 #include "Performer.h"
+#include "SamplerProcessor.h"
 #include <algorithm>
 
 namespace delta
@@ -90,6 +91,11 @@ PerformerPart PerformerService::parsePart(const var& part, const juce::File& bas
         pr::fail(pr::err::invalidField, "parts[] entries must be objects");
     PerformerPart out;
     out.token = pr::requireToken(part);
+    if (part["kind"].toString() == "sampler")
+    {
+        out.sampler = true; // the audio layer: needs no profile; plays `sound` events
+        return out;
+    }
 
     var profile = part["profile"];
     if (pr::has(part, "profilePath"))
@@ -240,7 +246,7 @@ var PerformerService::partBody(const PerformerPart& part) const
     for (auto& [composer, native] : part.mic)
         mics.add(pr::makeObject({ { "composerCc", composer }, { "nativeCc", native < 0 ? var() : var(native) } }));
     const auto slot = controller.slotOf(part.token);
-    return pr::makeObject({ { "token", part.token }, { "profile", part.profileId }, { "loaded", slot.has_value() },
+    return pr::makeObject({ { "token", part.token }, { "kind", part.sampler ? "sampler" : "instrument" }, { "profile", part.profileId }, { "loaded", slot.has_value() },
                             { "slot", slot ? var(*slot) : var() },
                             { "dynamics", pr::makeObject({ { "fromCc", part.dynFrom }, { "toCc", part.dynTo }, { "forwardOriginal", part.dynForwardOriginal } }) },
                             { "vibratoCc", part.vibTo < 0 ? var() : var(part.vibTo) }, { "mics", mics },
@@ -480,10 +486,12 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
     std::vector<juce::Array<var>> out(nParts);
     juce::Array<var> routed, warnings, errors;
     int ksSent = 0;
+    std::map<String, std::optional<SamplerProcessor::Info>> soundCache; // "<sampler token>/<id>" -> info, per call
 
     auto toAll = [&](const var& ev) {
         for (size_t i = 0; i < nParts; ++i)
-            out[i].add(ev.clone());
+            if (!p.parts[i].sampler)
+                out[i].add(ev.clone());
     };
 
     int index = 0;
@@ -619,7 +627,10 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                 }
                 else
                 {
-                    mask = (nParts >= 32 ? 0xffffffffu : ((1u << nParts) - 1u)); // unknown note: release everywhere
+                    mask = (nParts >= 32 ? 0xffffffffu : ((1u << nParts) - 1u)); // unknown note: release everywhere (not on the sampler)
+                    for (size_t i = 0; i < nParts; ++i)
+                        if (p.parts[i].sampler)
+                            mask &= ~(1u << i);
                     warnings.add("event " + String(index) + ": noteOff for a note this performer did not start; sent to every part");
                 }
                 for (size_t i = 0; i < nParts; ++i)
@@ -639,6 +650,8 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                     const auto& part = p.parts[i];
                     if (only && *only != part.token)
                         continue;
+                    if (part.sampler && !only)
+                        continue; // composer controllers mean nothing to the sampler
                     auto emit = [&](int number) { auto e = cc(channel, number, v); setAt(e, at); out[i].add(e); };
                     if (only)
                         emit(c); // addressed to one part: raw control, no translation
@@ -670,8 +683,55 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                 setAt(e, at);
                 toAll(e);
             }
+            else if (type == "sound")
+            {
+                // Audio layer: `{"type":"sound","at":N,"id":"<sound id>","part"?:"<sampler token>","gain_db"?:<=0,"until"?:N}`.
+                const auto id = pr::requireString(ev, "id");
+                int pi = -1;
+                const auto want = pr::optString(ev, "part");
+                for (size_t i = 0; i < nParts && pi < 0; ++i)
+                    if (p.parts[i].sampler && (!want || *want == p.parts[i].token))
+                        pi = static_cast<int>(i);
+                if (pi < 0)
+                    pr::fail(pr::err::invalidField, "performer '" + p.name + "' has no sampler part" + (want ? " '" + *want + "'" : String()));
+                auto& part = p.parts[static_cast<size_t>(pi)];
+                const auto key = part.token + "/" + id;
+                auto cached = soundCache.find(key);
+                if (cached == soundCache.end())
+                {
+                    std::optional<SamplerProcessor::Info> found;
+                    const bool ok = controller.withProcessor(part.token, [&](juce::AudioProcessor& proc) {
+                        if (auto* s = dynamic_cast<SamplerProcessor*>(&proc))
+                            found = s->info(id);
+                    });
+                    if (!ok)
+                        pr::fail(pr::err::notLoaded, "no instrument loaded for sampler part '" + part.token + "'");
+                    cached = soundCache.emplace(key, found).first;
+                }
+                if (!cached->second)
+                    pr::fail(pr::err::invalidField, "unknown sound '" + id + "' on '" + part.token + "'");
+                const auto& info = *cached->second;
+                int vel = static_cast<int>(pr::optInt(ev, "velocity", 1, 127).value_or(127));
+                if (const auto db = pr::optNumber(ev, "gain_db"))
+                {
+                    if (*db > 0.0)
+                        pr::fail(pr::err::invalidField, "'gain_db' must be <= 0 (boost with sampler.sound.set)");
+                    vel = juce::jlimit(1, 127, static_cast<int>(std::lround(127.0 * std::pow(10.0, *db / 20.0))));
+                }
+                auto& o = out[static_cast<size_t>(pi)];
+                o.add(note("noteOn", at, info.channel, info.note, vel));
+                if (pr::has(ev, "until"))
+                {
+                    const auto until = pr::requireInt(ev, "until", at + 1, std::numeric_limits<juce::int64>::max() / 2);
+                    o.add(note("noteOff", until, info.channel, info.note, 1)); // velocity 1 = stop with a release fade
+                }
+                else
+                    o.add(note("noteOff", at + 1, info.channel, info.note, 0)); // bookkeeping only: the one-shot plays on
+                routed.add(pr::makeObject({ { "index", index }, { "part", part.token }, { "sound", id }, { "channel", info.channel },
+                                            { "note", info.note }, { "velocity", vel } }));
+            }
             else
-                pr::fail(pr::err::invalidField, "'type' must be noteOn, noteOff, cc, pitchBend or technique");
+                pr::fail(pr::err::invalidField, "'type' must be noteOn, noteOff, cc, pitchBend, sound or technique");
         }
         catch (pr::ProtocolError& e)
         {

@@ -1,4 +1,5 @@
 #include "Dispatcher.h"
+#include "SamplerCommands.h"
 #include <limits>
 #include <cmath>
 
@@ -169,6 +170,9 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
             return performers->scheduleEvents(pr::requireString(p, "name"), p.hasProperty("events") ? p["events"] : var());
         pr::fail(pr::err::unknownCommand, "unknown command '" + cmd + "'");
     }
+
+    if (cmd.startsWith("sampler."))
+        return handleSamplerCommand(controller, cmd, p);
 
     if (cmd == "engine.sleep.set")
         return controller.sleepSet(p);
