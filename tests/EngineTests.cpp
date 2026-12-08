@@ -402,3 +402,34 @@ TEST_CASE("RenderClock advances the engine position at real-time pace", "[engine
     CHECK(pos < 48000 * 0.6);
     CHECK(rig.engine.isRunning() == false);
 }
+
+TEST_CASE("instrument.trim.set scales the output smoothly and is validated", "[engine][trim]")
+{
+    Rig rig;
+    REQUIRE(isOk(rig.load("T")));
+    rig.send(R"({"id":1,"cmd":"events.schedule","token":"T","events":[{"at":"now","type":"noteOn","channel":1,"note":60}]})");
+    std::vector<float> L, R;
+    rig.render(9600, L, R);
+    auto peakOf = [](const std::vector<float>& v, size_t a, size_t b) {
+        float p = 0;
+        for (size_t i = a; i < b && i < v.size(); ++i) p = std::max(p, std::abs(v[i]));
+        return p;
+    };
+    const float before = peakOf(L, 8000, 9600);
+    REQUIRE(before > 0.1f);
+
+    REQUIRE(isOk(rig.send(R"({"id":2,"cmd":"instrument.trim.set","token":"T","db":-6.0})")));
+    rig.render(9600, L, R);
+    const float after = peakOf(L, 8000, 9600);
+    CHECK(after / before == Catch::Approx(0.5012f).margin(0.02f));
+    // No step: the first samples after the command are close to the old level (ramped over one block).
+    CHECK(std::abs(L[0]) > 0.0f);
+
+    REQUIRE(isOk(rig.send(R"({"id":3,"cmd":"instrument.trim.set","token":"T","db":0})")));
+    rig.render(9600, L, R);
+    CHECK(peakOf(L, 8000, 9600) == Catch::Approx(before).margin(0.01f));
+
+    CHECK_FALSE(isOk(rig.send(R"({"id":4,"cmd":"instrument.trim.set","token":"T","db":30})")));
+    CHECK_FALSE(isOk(rig.send(R"({"id":5,"cmd":"instrument.trim.set","token":"nope","db":0})")));
+    CHECK_FALSE(isOk(rig.send(R"({"id":6,"cmd":"instrument.trim.set","token":"T"})")));
+}

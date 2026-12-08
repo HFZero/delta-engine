@@ -96,6 +96,7 @@
         { "properties": { "cmd": { "const": "engine.app.mode.set" }, "mode": { "enum": ["regular", "accessory"] } }, "required": ["mode"] },
         { "properties": { "cmd": { "const": "engine.latency" }, "reset": { "type": "boolean" } } },
         { "properties": { "cmd": { "const": "engine.sleep.set" }, "enabled": { "type": "boolean" }, "thresholdDb": { "type": "number", "minimum": -200, "maximum": 0 }, "holdMs": { "type": "integer", "minimum": 0, "maximum": 600000 } } },
+        { "properties": { "cmd": { "const": "instrument.trim.set" }, "token": { "type": "string" }, "db": { "type": "number", "minimum": -24, "maximum": 12 } }, "required": ["token", "db"] },
         { "properties": { "cmd": { "const": "instrument.cc.drop.set" }, "token": { "type": "string" }, "controllers": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 127 } } }, "required": ["token", "controllers"] },
         { "properties": { "cmd": { "const": "master.gain.set" }, "db": { "oneOf": [ { "type": "number", "minimum": -100, "maximum": 24 }, { "type": "null" }, { "const": "-inf" } ] } }, "required": ["db"] },
         { "properties": { "cmd": { "const": "master.limiter.set" }, "enabled": { "type": "boolean" }, "ceilingDb": { "type": "number", "minimum": -24, "maximum": 0 } }, "required": ["enabled"] },

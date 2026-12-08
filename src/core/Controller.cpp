@@ -198,6 +198,21 @@ var Controller::sleepSummary() const
                             { "wakes", static_cast<juce::int64>(engine.wakeCount()) } });
 }
 
+var Controller::trimSet(const String& token, const var& params)
+{
+    const auto db = pr::optNumber(params, "db");
+    if (!db)
+        pr::fail(pr::err::missingField, "missing field 'db'");
+    if (!(*db >= -24.0 && *db <= 12.0))
+        pr::fail(pr::err::invalidField, "'db' must be in -24..12");
+    std::lock_guard<std::mutex> lock(mutex);
+    auto it = entries.find(token);
+    if (it == entries.end() || it->second.instrument == nullptr)
+        pr::fail(pr::err::notLoaded, "no instrument loaded for token '" + token + "'");
+    it->second.instrument->setTrimDb(static_cast<float>(*db));
+    return pr::makeObject({ { "token", token }, { "db", it->second.instrument->trimDb() } });
+}
+
 var Controller::ccDropSet(const String& token, const var& controllers)
 {
     if (!controllers.isArray())
