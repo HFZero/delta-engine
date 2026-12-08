@@ -12,7 +12,7 @@ namespace
 constexpr size_t maxNameHistory = 256;
 constexpr int batch = 256;
 
-std::uint64_t nameKey(int slot, std::uint32_t gen) { return (static_cast<std::uint64_t>(gen) << 8) | static_cast<std::uint8_t>(slot); }
+std::uint64_t nameKey(int slot, std::uint32_t gen) { return (static_cast<std::uint64_t>(gen) << 16) | static_cast<std::uint16_t>(slot); }
 
 std::string playedLine(const std::string& token, const PlayedRecord& r)
 {

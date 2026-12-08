@@ -25,7 +25,11 @@ class CaptureSession;
 
 struct EngineConfig
 {
-    static constexpr int maxInstruments = 64;
+    /** Instrument slots (hosted plugin instances). Every per-slot table is preallocated at this size, so raising it costs
+        memory only (about 100 bytes per slot plus the follower-mix scratch, which is committed lazily), and the audio thread
+        walks only the slots up to `slotHighWater()`, not the whole table. 1024 holds the whole Cubase template (hundreds of
+        tracks) with room for growth. The real ceiling is CPU: render is single-threaded (see docs/LIMITS.md). */
+    static constexpr int maxInstruments = 1024;
     static constexpr int fifoCapacity = 8192;          // events in flight socket -> audio
     static constexpr int playedFifoCapacity = 16384;   // "played" records audio thread -> event hub
     static constexpr int pendingCapacity = 8192;       // scheduled, not yet due (audio thread heap)
@@ -47,7 +51,7 @@ struct ScheduledEvent
 {
     std::int64_t at = 0;
     std::uint32_t gen = 0;      // generation of the target slot (guards against stale events)
-    std::uint8_t slot = 0;
+    std::uint16_t slot = 0;
     EventType type = EventType::noteOn;
     std::uint8_t channel = 0;   // 0..15
     std::uint8_t data1 = 0;     // note or controller
@@ -64,7 +68,7 @@ struct PlayedRecord
 {
     std::int64_t at = 0;        // engine sample where it was rendered
     std::uint32_t gen = 0;
-    std::uint8_t slot = 0;
+    std::uint16_t slot = 0;
     EventType type = EventType::noteOn;
     std::uint8_t channel = 0;
     std::uint8_t data1 = 0;
@@ -81,7 +85,7 @@ public:
     virtual ~AcousticsSink() = default;
     virtual void process(const float* const* inL, const float* const* inR, int numIn, float* outL, float* outR,
                          int frames) noexcept = 0;
-    static constexpr int maxSources = 64;
+    static constexpr int maxSources = 1024; // = DACOUST_LIVE_MAX_SOURCES
 };
 
 /** A hosted processor plus its preallocated render scratch. Created on the message thread. */
@@ -236,6 +240,8 @@ public:
     std::uint64_t wakeCount() const { return wakes.load(std::memory_order_relaxed); }
     /** Instruments currently published to the audio thread (any thread). */
     int liveCount() const;
+    /** One past the highest slot index that holds an instrument (audio loops stop here). */
+    int slotHighWater() const { return slotHigh.load(std::memory_order_relaxed); }
 
     // ---- played stream (single consumer: the event hub thread) ----------------------
     /** While off the audio thread records nothing. */
@@ -336,6 +342,7 @@ private:
     std::array<std::atomic<int>, EngineConfig::maxInstruments> mixLeader {};
     std::array<std::atomic<std::uint64_t>, 2 * EngineConfig::maxInstruments> ccDropMask {};
     std::atomic<std::uint64_t> ccDropped { 0 };
+    std::atomic<int> slotHigh { 0 };
     std::unique_ptr<float[]> groupBuf; // maxInstruments * 2 * maxBlock, audio thread only (reallocated in prepare)
     size_t groupBufBlock = 0;
     std::atomic<float> acousticsCpu { 0.0f };

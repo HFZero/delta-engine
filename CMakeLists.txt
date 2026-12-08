@@ -176,6 +176,7 @@ add_executable(delta-engine-tests
   tests/AppModeTests.cpp
   tests/PerformerTests.cpp
   tests/SleepTests.cpp
+  tests/CapacityTests.cpp
   tests/SamplerTests.cpp)
 add_dependencies(delta-engine-tests delta-engine-scan)
 target_compile_definitions(delta-engine-tests PRIVATE DELTA_TEST_SCANNER="$<TARGET_FILE:delta-engine-scan>"

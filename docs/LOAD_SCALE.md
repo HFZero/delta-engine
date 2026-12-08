@@ -28,7 +28,7 @@ Findings.
   (65 % CPU, 60 overruns).** Plan for 10 to 12 simultaneous performers on this audio thread, or raise the buffer (128 doubles the budget per callback).
 - Chords starting on the same sample in all instruments are worse than staggered ones: with the four existing instruments and all onsets on one
   sample the first run showed about 9 overruns per 16 s at only 22 % mean CPU (first measurement, not staggered). Onset spikes, not mean load, set the real limit.
-- Acoustics itself scales mildly (4 % to 9 % for 4 to 16 sources); the instruments dominate. All 64 engine slots are not reachable at buffer 64 on one thread.
+- Acoustics itself scales mildly (4 % to 9 % for 4 to 16 sources); the instruments dominate. All engine slots are not reachable at buffer 64 on one thread (the table is now 1024, see LIMITS.md).
 - The engine renders every instrument serially on one audio thread. Moving instruments to worker threads would be the way past about 12.
 
 Raw rows: the printed JSON lines of the final run are the table above; the first two runs (not staggered, 4 and 12 instruments) gave
