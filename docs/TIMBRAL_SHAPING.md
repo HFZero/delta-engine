@@ -48,3 +48,20 @@ Timbral Shaping page, set the three groups, save as a Timbral Shaping preset, th
 - CC88-90 (Delta EQ scheme) never reach SM parts (CC90 is the formant shift there).
 - Still open: the bars themselves (Owner at the Mac, procedure above), default CC91 about 80 for the violin, the XY component in
   the closed Remote catalogue.
+
+## Level compensation by pitch (table)
+
+CC91 changes the level of a Sample Modeling string, and by how much depends on the pitch (violin: A4 +3.9..-2.7 dB, E4 +2.8..0 across
+CC91 0..127). The timbre resolver (delta-midi) compensates it with `instrument.trim.set`. A single curve leaves up to about 2 dB
+between pitches, so the compensation is a table of (pitch x CC91) per instrument, in delta-midi `profiles/timbre_level/<dictionary>.json`
+(`violin`, `viola`, `cello`, `contrabass`). The resolver follows the sounding pitch of the (monophonic) part: the bridge calls it with
+every note-on before the note leaves, the trim goes out at once and the engine ramps it. No table, or no note played yet: the old curve.
+
+Measurement, one pass per instrument, on a scratch engine (never the live one), tokens `SM_Vn_Solo`, `SM_Va_Solo`, `SM_Vc_Solo`, `SM_Cb_Solo`:
+
+    scripts/timbre/start_scratch_strings.sh SM_Vn_Solo SM_Va_Solo SM_Vc_Solo SM_Cb_Solo   # states copied from the live state dir
+    scripts/timbre/timbre_level_run.sh <scratch socket> SM_Vc_Solo cello <out dir>        # grid 3 semitones x CC91 0/32/64/96/127, fit, check
+
+The check renders pitches and CC values that are not on the grid and reports the spread of the level after compensation (target <= 1 dB).
+Viola, cello and bass give a flat table (about 0 dB) until their Timbral Shaping bars are set in Kontakt and the state is saved: set the
+bars first, then run the pass once. `python3 scripts/timbre/timbre_level.py selftest` checks the fit and interpolation without an engine.
