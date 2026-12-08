@@ -11,7 +11,7 @@ Same script for every SM string (tokens SM_Vn_Solo, SM_Va_Solo, SM_Vc_Solo, SM_C
   timbre_level.py fit    <plan.json> <outdir> <table.json> [--dictionary violin]
   timbre_level.py verify <plan.json> <outdir> <table.json>   (cells of a --verify plan are off the grid; reports the residual)
   timbre_level.py selftest
-Each cell: one sustained note (vel 100, CC11 80, CC90 64, the bar CC at the cell value, 2.0 s); level = RMS dB of the dry part over
+Each cell (3 repetitions, median): one sustained note (vel 100, CC11 80, vibrato CC1 0, CC90 64, the bar CC at the cell value, 2.0 s); level = RMS dB of the dry part over
 0.7..1.7 s after the onset (the plugin's own ~250 ms CC smoothing is long over). Needs numpy only.
 """
 import argparse, json, os, sys
@@ -26,12 +26,13 @@ VERIFY_VALUES = [10, 48, 80, 112]   # off the grid, so the residual is not an in
 RANGES = {"SM_Vn_Solo": (55, 100), "SM_Va_Solo": (48, 91), "SM_Vc_Solo": (36, 81), "SM_Cb_Solo": (28, 67)}  # playable-ish, MIDI
 
 
-def plan_cells(token, pitches, values, cc):
+def plan_cells(token, pitches, values, cc, reps=1):
     cells = []
-    for p in pitches:
-        for v in values:
-            cells.append({"id": f"p{p}_c{v}", "token": token, "ks": None, "pitch": p, "vel": 100, "dur": DUR,
-                          "cc": {"11": 80, "90": 64, str(cc): v}})
+    for r in range(reps):   # repetitions are spread over the whole plan (round robins, bow noise), the median is taken
+        for p in pitches:
+            for v in values:
+                cells.append({"id": f"p{p}_c{v}_r{r}", "token": token, "ks": None, "pitch": p, "vel": 100, "dur": DUR,
+                              "cc": {"11": 80, "1": 0, "90": 64, str(cc): v}})
     return cells
 
 
@@ -44,7 +45,7 @@ def cmd_plan(a):
         pitches = list(range(lo, hi + 1, step)); values = [int(x) for x in a.values.split(",")]
         if NEUTRAL not in values: values.append(NEUTRAL)
         values.sort()
-    json.dump({"cells": plan_cells(a.token, pitches, values, a.cc), "tail": 0.6, "base": "none",
+    json.dump({"cells": plan_cells(a.token, pitches, values, a.cc, a.reps), "tail": 0.6, "base": "none",
                "meta": {"token": a.token, "cc": a.cc, "pitches": pitches, "values": values, "verify": a.verify}}, open(a.plan, "w"))
     print(f"{len(pitches)} pitches x {len(values)} values = {len(pitches) * len(values)} cells, about {len(pitches) * len(values) * 3.0 / 60:.0f} min of audio")
 
@@ -59,10 +60,10 @@ def measure(plan, outdir):
     idx = json.load(open(os.path.join(outdir, "index.json"))); sr = idx["sr"]
     tok = plan["meta"]["token"]; w = read_wav(os.path.join(outdir, tok + ".wav")); mono = w.mean(axis=1)
     by = {c["id"]: c for c in idx["cells"]}
-    res = {}
+    acc = {}
     for c in plan["cells"]:
-        i = by[c["id"]]; res[(c["pitch"], list(c["cc"].values())[-1])] = level_db(mono, sr, i["on"] / sr)
-    return res, idx.get("dropped", 0)
+        i = by[c["id"]]; acc.setdefault((c["pitch"], list(c["cc"].values())[-1]), []).append(level_db(mono, sr, i["on"] / sr))
+    return {k: float(np.median(v)) for k, v in acc.items()}, idx.get("dropped", 0)
 
 
 def build_table(levels, meta):
@@ -71,7 +72,12 @@ def build_table(levels, meta):
     for p in pitches:
         ref = levels[(p, NEUTRAL)]
         db.append([round(levels[(p, v)] - ref, 2) for v in values])
-    return {"cc": meta["cc"], "pitches": pitches, "values": values, "db": db}
+    # a single note still scatters by about +-1 dB: a 3-point median over neighbouring pitches per CC value (neutral column stays 0)
+    sm = [row[:] for row in db]
+    for i in range(1, len(db) - 1):
+        for j in range(len(values)):
+            if values[j] != NEUTRAL: sm[i][j] = round(float(np.median([db[i - 1][j], db[i][j], db[i + 1][j]])), 2)
+    return {"cc": meta["cc"], "pitches": pitches, "values": values, "db": sm, "raw_db": db}
 
 
 def bilinear(t, p, v):
@@ -140,9 +146,9 @@ def cmd_selftest(_):
     raw = wav.tobytes(); open(os.path.join(d, "T.wav"), "wb").write(b"data" + len(raw).to_bytes(4, "little") + raw)
     json.dump({"sr": sr, "cells": cells, "dropped": 0}, open(os.path.join(d, "index.json"), "w"))
     levels, _ = measure(plan, d); t = build_table(levels, plan["meta"])
-    err = max(abs(t["db"][i][j] - t0["db"][i][j]) for i in range(4) for j in range(5))
+    err = max(abs(t["raw_db"][i][j] - t0["db"][i][j]) for i in range(4) for j in range(5))
     assert err < 0.15, err
-    assert abs(bilinear(t, 65, 80) - bilinear(t0, 65, 80)) < 0.15
+    t["db"] = t["raw_db"]; assert abs(bilinear(t, 65, 80) - bilinear(t0, 65, 80)) < 0.15
     print("selftest OK, max fit error", round(err, 3), "dB")
 
 
@@ -150,7 +156,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(); sub = ap.add_subparsers(dest="c", required=True)
     p = sub.add_parser("plan"); p.add_argument("token"); p.add_argument("plan"); p.add_argument("--lo", type=int); p.add_argument("--hi", type=int)
     p.add_argument("--step", type=int, default=3); p.add_argument("--cc", type=int, default=91); p.add_argument("--values", default=",".join(map(str, DEFAULT_VALUES)))
-    p.add_argument("--verify", action="store_true"); p.add_argument("--grid", action="store_true"); p.set_defaults(f=cmd_plan)
+    p.add_argument("--reps", type=int, default=3); p.add_argument("--verify", action="store_true"); p.add_argument("--grid", action="store_true"); p.set_defaults(f=cmd_plan)
     p = sub.add_parser("fit"); p.add_argument("plan"); p.add_argument("outdir"); p.add_argument("table"); p.add_argument("--dictionary", default="violin"); p.set_defaults(f=cmd_fit)
     p = sub.add_parser("verify"); p.add_argument("plan"); p.add_argument("outdir"); p.add_argument("table"); p.set_defaults(f=cmd_verify)
     p = sub.add_parser("selftest"); p.set_defaults(f=cmd_selftest)
