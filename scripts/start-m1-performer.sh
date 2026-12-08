@@ -2,7 +2,7 @@
 # Start the M1 Delta Engine on run/m1.sock and load every performer found in performers/.
 # Follows delta-m1/start-m1-orchestra.sh (the live orchestra start), without its state-copy step.
 #
-# Usage: start-m1-performer.sh [buffer=64]
+# Usage: start-m1-performer.sh [buffer=128]
 #   PERFORMERS_DIR=/path/to/dir  load performers from another directory (default: performers/ of the
 #                                checkout this script lives in)
 #   ENGINE_BIN=/path/to/binary   engine binary (default: the delta-engine-fallback build, engine PR 18)
@@ -14,7 +14,7 @@
 #   - at most 16 parts per performer definition (the fallback build accepts the full string definitions).
 # ARTU_Pno_1 is retired; STE_Pno_1 is restored as a standalone instrument.
 setopt NO_BG_NICE
-B=${1:-64}
+B=${1:-128}  # 128 by default: 11 performers playing at 64 overrun (docs/CPU_LOAD.md)
 E=/Users/work/DELTA-Agent-Lab/delta-engine-m0; S=$E/run/state; SOCK=$E/run/m1.sock
 REPO=${0:A:h:h}
 PDIR=${PERFORMERS_DIR:-$REPO/performers}
