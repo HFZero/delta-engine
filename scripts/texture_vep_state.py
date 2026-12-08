@@ -26,7 +26,16 @@ Usage:
   python3 texture_vep_state.py summary <template.vesp64>
   python3 texture_vep_state.py json <template.vesp64> <out.json>
   python3 texture_vep_state.py xml <template.vesp64> <VEP channel title>   # raw Spitfire XML
+  python3 texture_vep_state.py build <template.vesp64> <VEP channel title> <out.state.json> <token>
+
+"build" writes a DELTA engine state file (instrument.state.restore) from the VEP plugin chunk:
+  Spitfire: the VEP chunk is an fxb-like header ("VstW"/"CcnK"/"FBCh"), u32 BE size at 0xbc, then the
+            VST3 component state (JUCE "VC2!" XML + JUCEPrivateData) - used as is.
+  Kontakt:  16-byte header, then the component block (u32 LE size, 00000000 01000000 "hsin", ...).
+The engine state is "VC2!" + <VST3PluginState><IComponent>jb64(component)</IComponent>...</VST3PluginState>.
 """
+import base64
+import hashlib
 import json
 import re
 import struct
@@ -299,6 +308,63 @@ def summary(res):
     return "\n".join(lines)
 
 
+PLUGINS = {
+    "Originals - Cinematic Frozen Strings": {
+        "format": "VST3", "fileOrIdentifier": "/Library/Audio/Plug-Ins/VST3/Originals - Cinematic Frozen Strings.vst3",
+        "name": "Originals - Cinematic Frozen Strings", "manufacturer": "Spitfire Audio",
+        "uid": "VST3-Originals - Cinematic Frozen Strings-276a6405-a804e805"},
+    "Originals - Intimate Strings": {
+        "format": "VST3", "fileOrIdentifier": "/Library/Audio/Plug-Ins/VST3/Originals - Intimate Strings.vst3",
+        "name": "Originals - Intimate Strings", "manufacturer": "Spitfire Audio",
+        "uid": "VST3-Originals - Intimate Strings-80b70569-afa025b6"},
+    "Kontakt 8": {
+        "format": "VST3", "fileOrIdentifier": "/Library/Audio/Plug-Ins/VST3/Kontakt 8.vst3", "name": "Kontakt 8",
+        "manufacturer": "Native Instruments", "uid": "VST3-Kontakt 8-8f613ba1-f852a294"},
+}
+JB64 = ".ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+"  # JUCE MemoryBlock::toBase64Encoding
+
+
+def jb64_encode(b):
+    bits = len(b) * 8
+    out = []
+    for start in range(0, bits, 6):
+        v = 0
+        for i in range(6):
+            bit = start + i
+            if bit < bits and b[bit >> 3] & (1 << (bit & 7)):
+                v |= 1 << i
+        out.append(JB64[v])
+    return "%d.%s" % (len(b), "".join(out))
+
+
+def component_state(plugin_name, chunk):
+    if chunk[0xc0:0xc4] == b"VC2!":  # Spitfire (JUCE) plugin
+        n = struct.unpack(">I", chunk[0xbc:0xc0])[0]
+        return chunk[0xc0:0xc0 + n]
+    if chunk[28:32] == b"hsin":  # Kontakt
+        n = struct.unpack("<I", chunk[16:20])[0]
+        return chunk[16:16 + n]
+    raise ValueError("unknown chunk layout for %s" % plugin_name)
+
+
+def build_state(path, title, dst, token):
+    for _, root in instances(path):
+        for c, _ in walk(root):
+            if c["title"].strip() == title and c.get("pluginData"):
+                pd = c["pluginData"]
+                comp = component_state(pd["pluginName"], pd.get("chunk") or b"")
+                xml = ('<?xml version="1.0" encoding="UTF-8"?> <VST3PluginState><IComponent>' + jb64_encode(comp)
+                       + "</IComponent><IEditController>0.</IEditController></VST3PluginState>")
+                payload = xml.encode()
+                blob = b"VC2!" + struct.pack("<I", len(payload)) + payload + b"\x00"
+                d = {"token": token, "plugin": PLUGINS[pd["pluginName"]],
+                     "stateBase64": base64.b64encode(blob).decode(), "sha256": hashlib.sha256(blob).hexdigest(),
+                     "savedAt": "1970-01-01T00:00:00.000Z", "source": {"vep": path, "channel": title}}
+                json.dump(d, open(dst, "w"), indent=2)
+                return len(comp)
+    raise SystemExit("channel not found: %s" % title)
+
+
 def _bytes_safe(o):
     if isinstance(o, bytes):
         return {"bytes": len(o)}
@@ -316,6 +382,10 @@ if __name__ == "__main__":
                     print(spitfire_xml(c["pluginData"].get("chunk") or b"") or "(no Spitfire XML)")
                     raise SystemExit(0)
         raise SystemExit("channel not found: %s" % sys.argv[3])
+    if cmd == "build":
+        n = build_state(path, sys.argv[3], sys.argv[4], sys.argv[5])
+        print("%s component %d B -> %s" % (sys.argv[3], n, sys.argv[4]))
+        raise SystemExit(0)
     res = extract(path)
     if cmd == "json":
         json.dump(res, open(sys.argv[3], "w"), indent=1, default=_bytes_safe)
