@@ -46,6 +46,7 @@ struct PerformerPart
     // expression
     int dynFrom = 11, dynTo = 11;
     bool dynForwardOriginal = false;   // also send the original CC11 (only meaningful when dynTo != dynFrom)
+    bool timbreComposerOnly = false;   // profile expression.timbre.owner == "composer": CC90-93 are dropped from every source but the timbre writer
     int vibTo = 1;                     // composer CC1 -> this CC; -1 = this part has no vibrato control (CC1 dropped)
     std::map<int, int> mic;            // composer CC (109..113) -> native CC; absent / -1 = dropped
     std::vector<PerformerTechnique> techniques;

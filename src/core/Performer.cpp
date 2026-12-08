@@ -120,6 +120,9 @@ PerformerPart PerformerService::parsePart(const var& part, const juce::File& bas
                 warnings.add(out.token + ": dynamics.translate.from_cc is " + String(out.dynFrom) + ", composer dynamics is CC11; using CC11");
             out.dynFrom = composerDynamics;
         }
+        const var tim = expr["timbre"];
+        if (tim.isObject() && tim["owner"].toString() == "composer")
+            out.timbreComposerOnly = true;
         const var vib = expr["vibrato"];
         if (vib.isObject() && vib.hasProperty("target"))
             out.vibTo = vib["target"].isObject() ? ccOf(vib["target"], "vibrato") : -1;
@@ -270,6 +273,8 @@ void PerformerService::syncLocked(Performer& p)
     {
         const auto slot = controller.slotOf(part.token);
         part.slot = slot ? *slot : -1;
+        if (slot && part.timbreComposerOnly)
+            engine.setCcDrop(*slot, 0, (std::uint64_t { 0xF } << (90 - 64))); // CC90-93: only the composer's timbre writer
         if (!slot || part.token == p.leader)
             continue;
         engine.setMixInto(*slot, leaderSlot ? *leaderSlot : -1);

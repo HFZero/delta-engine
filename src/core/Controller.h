@@ -108,6 +108,8 @@ public:
     juce::var sleepSummary() const;
     /** engine.sleep.set: changes the given fields (enabled, thresholdDb, holdMs), keeps the rest. */
     juce::var sleepSet(const juce::var& params);
+    /** instrument.cc.drop.set: controllers of this instrument that only `source:"timbre"` events may write (others are dropped). */
+    juce::var ccDropSet(const juce::String& token, const juce::var& controllers);
     juce::var scheduleEvents(const juce::String& token, const juce::var& events);
 
     // ---- deep parameters (instrument.params.*) ----------------------------------------------

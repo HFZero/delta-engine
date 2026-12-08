@@ -197,6 +197,29 @@ var Controller::sleepSummary() const
                             { "wakes", static_cast<juce::int64>(engine.wakeCount()) } });
 }
 
+var Controller::ccDropSet(const String& token, const var& controllers)
+{
+    if (!controllers.isArray())
+        pr::fail(controllers.isVoid() ? pr::err::missingField : pr::err::invalidField, "'controllers' must be an array");
+    const auto entry = requireEntry(token);
+    std::uint64_t lo = 0, hi = 0;
+    juce::Array<var> list;
+    for (const auto& c : *controllers.getArray())
+    {
+        if (!c.isInt() && !c.isInt64())
+            pr::fail(pr::err::invalidField, "controllers must be integers 0-127");
+        const int n = static_cast<int>(c);
+        if (n < 0 || n > 127)
+            pr::fail(pr::err::invalidField, "controllers must be integers 0-127");
+        (n < 64 ? lo : hi) |= (std::uint64_t { 1 } << (n & 63));
+    }
+    engine.setCcDrop(entry.slot, lo, hi);
+    for (int n = 0; n < 128; ++n)
+        if ((((n < 64 ? lo : hi) >> (n & 63)) & 1u) != 0)
+            list.add(n);
+    return pr::makeObject({ { "token", token }, { "controllers", var(list) }, { "dropped", static_cast<juce::int64>(engine.ccDroppedCount()) } });
+}
+
 var Controller::sleepSet(const var& params)
 {
     auto c = engine.sleepConfig();
@@ -902,6 +925,13 @@ var Controller::scheduleEvents(const String& token, const var& events)
                 se.type = EventType::cc;
                 se.data1 = static_cast<std::uint8_t>(pr::requireInt(ev, "controller", 0, 127));
                 se.data2 = static_cast<std::uint16_t>(pr::requireInt(ev, "value", 0, 127));
+                if (pr::has(ev, "source"))
+                {
+                    const auto src = pr::requireString(ev, "source");
+                    if (src != "timbre")
+                        pr::fail(pr::err::invalidField, "'source' must be \"timbre\"");
+                    se.timbre = true;
+                }
             }
             else if (type == "pitchBend")
             {

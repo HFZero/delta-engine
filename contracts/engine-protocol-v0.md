@@ -720,3 +720,13 @@ CLI: `delta-engine-ctl master gain <db|-inf> | meter [--reset] | limiter on|off 
 ### `engine.shutdown`
 
 Replies `{"shuttingDown":true}`, then closes windows, unloads instruments, removes the socket file and exits.
+
+
+### `instrument.cc.drop.set`: one writer of CC90-93 (Timbral Shaping)
+
+Request: `{"cmd":"instrument.cc.drop.set","token":"...","controllers":[90,91,92,93]}`. Sets the part's controller drop list
+(replaces it; `[]` clears it). A `cc` event for that part whose controller is in the list is accepted and silently dropped
+(counted), unless it carries `"source":"timbre"` (only `cc` events accept this field; the one writer is the timbre resolver in
+delta-midi, docs/TIMBRAL_SHAPING.md). Applies to every path, including Performer composer CCs and init. The list is cleared
+when the slot is unloaded. A performer part whose profile says `expression.timbre.owner = "composer"` gets `[90,91,92,93]`
+automatically when the performer syncs. Result: `{"token","controllers":[...],"dropped":<total dropped since start>}`.

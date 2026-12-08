@@ -56,6 +56,7 @@ struct ScheduledEvent
     std::uint32_t paramGen = 0; // EventType::param: generation of that snapshot (dropped if no longer current)
     float value = 0.0f;         // EventType::param: normalised value 0..1
     std::uint32_t probeTicket = 0; // latency probe record of a live noteOn (0 = not probed)
+    bool timbre = false;        // cc from the composer's timbre writer (the only source allowed through a cc drop list)
 };
 
 /** What the audio thread actually delivered to an instrument. Compact POD, travels in a lock-free FIFO. */
@@ -267,6 +268,11 @@ public:
         output of `leaderSlot` before routing (acoustics source or dry); `slot` is then not routed on its own. -1 = off.
         The leader's own output buffer is never modified, so per-token capture still sees each instrument dry. */
     void setMixInto(int slot, int leaderSlot);
+    /** Per-part controller drop list: a cc event for `slot` whose controller is set in (lo = 0..63, hi = 64..127) is dropped
+     *  at push time unless it carries `timbre` (docs/TIMBRAL_SHAPING.md: one writer of CC90-93). Any thread. */
+    void setCcDrop(int slot, std::uint64_t lo, std::uint64_t hi);
+    bool ccDropOf(int slot, std::uint64_t& lo, std::uint64_t& hi) const;
+    std::uint64_t ccDroppedCount() const { return ccDropped.load(std::memory_order_relaxed); }
     int mixInto(int slot) const;
     /** Share of the buffer time spent inside the sink, smoothed (0 when none). */
     float acousticsLoad() const { return acousticsCpu.load(std::memory_order_relaxed); }
@@ -322,6 +328,8 @@ private:
     std::array<std::atomic<int>, EngineConfig::maxInstruments> acousticsId {};
     std::unique_ptr<float[]> acousticsOut; // 2 * acousticsPiece, audio thread only
     std::array<std::atomic<int>, EngineConfig::maxInstruments> mixLeader {};
+    std::array<std::atomic<std::uint64_t>, 2 * EngineConfig::maxInstruments> ccDropMask {};
+    std::atomic<std::uint64_t> ccDropped { 0 };
     std::unique_ptr<float[]> groupBuf; // maxInstruments * 2 * maxBlock, audio thread only (reallocated in prepare)
     size_t groupBufBlock = 0;
     std::atomic<float> acousticsCpu { 0.0f };

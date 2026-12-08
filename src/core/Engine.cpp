@@ -329,6 +329,18 @@ int Engine::pushEvents(const ScheduledEvent* events, int count)
             fifoOverflow.fetch_add(static_cast<std::uint64_t>(count - accepted));
             break;
         }
+        {
+            const auto& e = events[accepted];
+            if (e.type == EventType::cc && !e.timbre && e.slot < EngineConfig::maxInstruments && e.data1 < 128)
+            {
+                const auto word = ccDropMask[static_cast<size_t>(e.slot) * 2 + (e.data1 >> 6)].load(std::memory_order_relaxed);
+                if ((word >> (e.data1 & 63)) & 1u)
+                {
+                    ccDropped.fetch_add(1, std::memory_order_relaxed);
+                    continue; // accepted and silently dropped: not the owner of this controller
+                }
+            }
+        }
         fifoBuffer[static_cast<size_t>(s1)] = events[accepted];
         if (events[accepted].probeTicket != 0)
             latencyProbe.markEnqueue(events[accepted].probeTicket, hostNowNs());
@@ -747,6 +759,23 @@ void Engine::setMixInto(int slot, int leaderSlot)
         mixLeader[static_cast<size_t>(slot)].store(leaderSlot >= 0 && leaderSlot < EngineConfig::maxInstruments && leaderSlot != slot ? leaderSlot : -1);
 }
 
+void Engine::setCcDrop(int slot, std::uint64_t lo, std::uint64_t hi)
+{
+    if (slot < 0 || slot >= EngineConfig::maxInstruments)
+        return;
+    ccDropMask[static_cast<size_t>(slot) * 2].store(lo);
+    ccDropMask[static_cast<size_t>(slot) * 2 + 1].store(hi);
+}
+
+bool Engine::ccDropOf(int slot, std::uint64_t& lo, std::uint64_t& hi) const
+{
+    if (slot < 0 || slot >= EngineConfig::maxInstruments)
+        return false;
+    lo = ccDropMask[static_cast<size_t>(slot) * 2].load();
+    hi = ccDropMask[static_cast<size_t>(slot) * 2 + 1].load();
+    return true;
+}
+
 int Engine::mixInto(int slot) const
 {
     return slot >= 0 && slot < EngineConfig::maxInstruments ? mixLeader[static_cast<size_t>(slot)].load() : -1;
@@ -789,6 +818,8 @@ std::unique_ptr<Instrument> Engine::detach(int slot)
 
     acousticsId[idx].store(-1); // back to dry; the acoustics service re-routes a slot only for a loaded token
     mixLeader[idx].store(-1);
+    ccDropMask[idx * 2].store(0);
+    ccDropMask[idx * 2 + 1].store(0);
     for (auto& m : mixLeader)
         if (m.load() == slot)
             m.store(-1); // followers of this slot play on their own until the performer service re-applies the group

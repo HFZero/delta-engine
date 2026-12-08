@@ -37,7 +37,7 @@
       "properties": { "channel": { "type": "integer", "minimum": 1, "maximum": 16 } },
       "oneOf": [
         { "properties": { "type": { "const": "param" }, "id": { "type": "string", "minLength": 1 }, "value": { "type": "number", "minimum": 0, "maximum": 1 } }, "required": ["type", "id", "value"], "additionalProperties": false },
-        { "properties": { "type": { "const": "cc" }, "channel": { "type": "integer", "minimum": 1, "maximum": 16 }, "controller": { "type": "integer", "minimum": 0, "maximum": 127 }, "value": { "type": "integer", "minimum": 0, "maximum": 127 } }, "required": ["type", "channel", "controller", "value"], "additionalProperties": false },
+        { "properties": { "type": { "const": "cc" }, "channel": { "type": "integer", "minimum": 1, "maximum": 16 }, "controller": { "type": "integer", "minimum": 0, "maximum": 127 }, "value": { "type": "integer", "minimum": 0, "maximum": 127 }, "source": { "const": "timbre" } }, "required": ["type", "channel", "controller", "value"], "additionalProperties": false },
         { "properties": { "type": { "const": "pitchBend" }, "channel": { "type": "integer", "minimum": 1, "maximum": 16 }, "value": { "type": "integer", "minimum": 0, "maximum": 16383 } }, "required": ["type", "channel", "value"], "additionalProperties": false }
       ]
     },
@@ -96,6 +96,7 @@
         { "properties": { "cmd": { "const": "engine.app.mode.set" }, "mode": { "enum": ["regular", "accessory"] } }, "required": ["mode"] },
         { "properties": { "cmd": { "const": "engine.latency" }, "reset": { "type": "boolean" } } },
         { "properties": { "cmd": { "const": "engine.sleep.set" }, "enabled": { "type": "boolean" }, "thresholdDb": { "type": "number", "minimum": -200, "maximum": 0 }, "holdMs": { "type": "integer", "minimum": 0, "maximum": 600000 } } },
+        { "properties": { "cmd": { "const": "instrument.cc.drop.set" }, "token": { "type": "string" }, "controllers": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 127 } } }, "required": ["token", "controllers"] },
         { "properties": { "cmd": { "const": "master.gain.set" }, "db": { "oneOf": [ { "type": "number", "minimum": -100, "maximum": 24 }, { "type": "null" }, { "const": "-inf" } ] } }, "required": ["db"] },
         { "properties": { "cmd": { "const": "master.limiter.set" }, "enabled": { "type": "boolean" }, "ceilingDb": { "type": "number", "minimum": -24, "maximum": 0 } }, "required": ["enabled"] },
         { "properties": { "cmd": { "const": "master.meter" }, "reset": { "type": "boolean" } } },
