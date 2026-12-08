@@ -1,5 +1,6 @@
 // Built-in sampler (delta.sampler): sound.load / set / remove / list, playback, performer `sound` events.
 #include "Rig.h"
+#include <catch2/catch_approx.hpp>
 #include <cmath>
 
 using namespace dtest;
@@ -11,7 +12,12 @@ juce::File writeRamp(const juce::File& dir, const juce::String& name, int frames
 {
     auto file = dir.getChildFile(name);
     juce::WavAudioFormat fmt;
-    std::unique_ptr<juce::AudioFormatWriter> w(fmt.createWriterFor(new juce::FileOutputStream(file), rate, 2, 32, {}, 0));
+    std::unique_ptr<juce::OutputStream> out(new juce::FileOutputStream(file));
+    auto w = fmt.createWriterFor(out, juce::AudioFormatWriterOptions {}
+                                          .withSampleRate(rate)
+                                          .withNumChannels(2)
+                                          .withBitsPerSample(32)
+                                          .withSampleFormat(juce::AudioFormatWriterOptions::SampleFormat::floatingPoint));
     REQUIRE(w != nullptr);
     juce::AudioBuffer<float> b(2, frames);
     for (int i = 0; i < frames; ++i)
