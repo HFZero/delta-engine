@@ -170,6 +170,9 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
         pr::fail(pr::err::unknownCommand, "unknown command '" + cmd + "'");
     }
 
+    if (cmd == "engine.sleep.set")
+        return controller.sleepSet(p);
+
     if (cmd == "engine.latency")
         return controller.latency(pr::optBool(p, "reset").value_or(false));
 

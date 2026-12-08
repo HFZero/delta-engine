@@ -1,5 +1,7 @@
 # Status (delta-engine, default branch claude/project-thread-21t01u), updated 2026-12-05
 
+Plugin sleep (2026-12-08, branch `claude/plugin-sleep`): silent instruments (no held notes, no MIDI, output <= -90 dBFS for 1 s) are not rendered; the first event wakes them in the same block; performer parts keep controllers and replay them on wake, other instruments are woken by controllers. `engine.sleep.set`, `engine.status.sleep`. M1 at buffer 64: idle 0.45-0.54 -> 0.12-0.13, 11-leader tutti 0.79-0.85 -> 0.41-0.43 with 0 overruns. See `docs/PLUGIN_SLEEP.md`; tests `tests/SleepTests.cpp`.
+
 NaN / inf guard (2026-12-08, Owner request, branch `claude/project-thread-865gti`, needs delta-acoustics PR 5 for the reverb's own state reset):
 - Master: sanitizer always on (limiter on or off), NaN / inf / beyond +-1e6 replaced by 0 before gain and meters; branch-free detection, fix pass only on a bad block. Counter `nonFiniteCount` in `master.meter`.
 - Every instrument: output checked after each block; a bad block is silenced (that part only) and counted. Acoustics sink output checked per piece; a bad piece is silenced and counted.

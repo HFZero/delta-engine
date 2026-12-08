@@ -172,6 +172,7 @@ var Controller::status()
                                      { "sample_rate", a.sampleRate }, { "speed", a.speed } }) },
         { "hostNowNs", static_cast<juce::int64>(Engine::hostNowNs()) },
         { "tokens", var(tokens) },
+        { "sleep", sleepSummary() },
         { "counters", pr::makeObject({
               { "fifoOverflow", static_cast<juce::int64>(engine.fifoOverflowCount()) },
               { "pendingOverflow", static_cast<juce::int64>(engine.pendingOverflowCount()) },
@@ -182,6 +183,35 @@ var Controller::status()
               { "nonFiniteInstrumentBlocks", static_cast<juce::int64>(engine.nonFiniteInstrumentBlockCount()) },
               { "nonFiniteAcousticsBlocks", static_cast<juce::int64>(engine.nonFiniteAcousticsBlockCount()) },
               { "nonFiniteMasterSamples", static_cast<juce::int64>(engine.master().nonFiniteSampleCount()) } }) } });
+}
+
+var Controller::sleepSummary() const
+{
+    const auto c = engine.sleepConfig();
+    return pr::makeObject({ { "enabled", c.enabled },
+                            { "thresholdDb", static_cast<double>(c.thresholdDb) },
+                            { "holdMs", c.holdMs },
+                            { "sleeping", engine.sleepingCount() },
+                            { "instruments", engine.liveCount() },
+                            { "sleeps", static_cast<juce::int64>(engine.sleepCount()) },
+                            { "wakes", static_cast<juce::int64>(engine.wakeCount()) } });
+}
+
+var Controller::sleepSet(const var& params)
+{
+    auto c = engine.sleepConfig();
+    if (auto e = pr::optBool(params, "enabled"))
+        c.enabled = *e;
+    if (auto t = pr::optNumber(params, "thresholdDb"))
+    {
+        if (!(*t >= -200.0 && *t <= 0.0))
+            pr::fail(pr::err::invalidField, "'thresholdDb' must be in -200..0");
+        c.thresholdDb = static_cast<float>(*t);
+    }
+    if (auto h = pr::optInt(params, "holdMs", 0, 600000))
+        c.holdMs = static_cast<int>(*h);
+    engine.setSleepConfig(c);
+    return sleepSummary();
 }
 
 var Controller::scan(const ScanOptions& options, bool wait, int waitTimeoutMs)
