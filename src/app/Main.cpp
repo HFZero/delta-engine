@@ -297,6 +297,9 @@ private:
         controller->setDeviceInfo({ device->getName(), device->getOutputLatencyInSamples(),
                                     device->getCurrentBufferSizeSamples(), device->getInputLatencyInSamples(),
                                     device->getCurrentSampleRate() });
+        engine->renderThreadPool().setRealtimeBudget(
+            static_cast<double>(device->getCurrentBufferSizeSamples()) / device->getCurrentSampleRate());
+        engine->renderThreadPool().setWorkgroup(device->getWorkgroup());
         engine->setRunning(true);
 
         if (oldRate != engine->sampleRate() || oldBlock != engine->maxBlockSize())

@@ -285,10 +285,10 @@
         "render": {
           "type": "object",
           "description": "engine.status.render and the engine.render.threads.set reply",
-          "required": ["threads", "parallelRuns", "jobsOnWorkers", "worstWaitUs"],
+          "required": ["threads", "parallelRuns", "jobsOnWorkers", "worstWaitUs", "workgroupWorkers"],
           "properties": {
             "threads": { "type": "integer", "minimum": 1, "maximum": 16 }, "parallelRuns": { "type": "integer", "minimum": 0 },
-            "jobsOnWorkers": { "type": "integer", "minimum": 0 }, "worstWaitUs": { "type": "number", "minimum": 0 }
+            "jobsOnWorkers": { "type": "integer", "minimum": 0 }, "worstWaitUs": { "type": "number", "minimum": 0 }, "workgroupWorkers": { "type": "integer", "minimum": 0 }
           }
         },
         "counters": {
