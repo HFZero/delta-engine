@@ -50,6 +50,9 @@ public:
         does on a preset load). Message thread. */
     void refreshParameterList() override;
 
+    /** Test hook (process-wide): 0 = off, 1 = write a NaN, 2 = write an inf into the first output sample of every block. */
+    static std::atomic<int>& poisonMode() { static std::atomic<int> m { 0 }; return m; }
+
     float getGain() const { return gain->get(); }
     void setGain(float g) { *gain = g; }
 

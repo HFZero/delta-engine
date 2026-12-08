@@ -1,3 +1,4 @@
+#include <limits>
 #include "TestSineProcessor.h"
 #include <cmath>
 #include <cstring>
@@ -149,6 +150,8 @@ void TestSineProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
         handleMidi(meta.getMessage());
     }
     renderRange(buffer, cursor, total);
+    if (const int mode = poisonMode().load(std::memory_order_relaxed); mode != 0 && total > 0)
+        buffer.setSample(0, 0, mode == 1 ? std::numeric_limits<float>::quiet_NaN() : std::numeric_limits<float>::infinity());
 }
 
 void TestSineProcessor::getStateInformation(juce::MemoryBlock& dest)

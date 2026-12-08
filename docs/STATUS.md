@@ -1,5 +1,10 @@
 # Status (delta-engine, default branch claude/project-thread-21t01u), updated 2026-12-05
 
+NaN / inf guard (2026-12-08, Owner request, branch `claude/project-thread-865gti`, needs delta-acoustics PR 5 for the reverb's own state reset):
+- Master: sanitizer always on (limiter on or off), NaN / inf / beyond +-1e6 replaced by 0 before gain and meters; branch-free detection, fix pass only on a bad block. Counter `nonFiniteCount` in `master.meter`.
+- Every instrument: output checked after each block; a bad block is silenced (that part only) and counted. Acoustics sink output checked per piece; a bad piece is silenced and counted.
+- `engine.status` counters: `nonFiniteInstrumentBlocks`, `nonFiniteAcousticsBlocks`, `nonFiniteMasterSamples`. Tests `tests/NanGuardTests.cpp`. Not yet built or run (Linux has no JUCE deps; Mac build pending).
+
 Woodwind performers merged into the default branch (it acts as main), Owner's decision 2026-12-04:
 - Flute (PR 3): `performer.*` commands (technique routing across resident parts) + flute performer; timbre matching stages in `docs/TIMBRE_MATCH.md`.
 - Oboe (PR 6): `performers/oboe_1.performer.json`, `docs/OBOE_HANDOFF.md`.

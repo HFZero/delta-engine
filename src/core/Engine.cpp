@@ -1,6 +1,7 @@
 #include "Engine.h"
 #include "Capture.h"
 #include "Params.h"
+#include <cmath>
 #include <algorithm>
 #include <chrono>
 #include <thread>
@@ -48,7 +49,33 @@ std::unique_ptr<juce::AudioProcessor> Instrument::takeProcessor()
     return std::move(proc);
 }
 
+namespace
+{
+/** True when every sample is finite and within +-1e6. Branch-free accumulation (vectorises); no allocation. */
+bool blockIsSane(const float* x, int n) noexcept
+{
+    int bad = 0;
+    for (int i = 0; i < n; ++i)
+        bad += !(std::fabs(x[i]) <= 1.0e6f);
+    return bad == 0;
+}
+} // namespace
+
 void Instrument::renderBlock(int numSamples, std::atomic<std::uint64_t>& staleParams) noexcept
+{
+    renderBlockRaw(numSamples, staleParams);
+    // A plugin that returns NaN / inf must not reach the mix (or the reverb's feedback): silence its block and count it.
+    bool sane = true;
+    for (int c = 0; c < scratch.getNumChannels() && sane; ++c)
+        sane = blockIsSane(scratch.getReadPointer(c), numSamples);
+    if (!sane)
+    {
+        scratch.clear(0, numSamples);
+        nonFiniteBlocks.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
+void Instrument::renderBlockRaw(int numSamples, std::atomic<std::uint64_t>& staleParams) noexcept
 {
     // Non-owning view over the preallocated scratch; no allocation for <= 32 channels.
     if (paramCount == 0)
@@ -385,7 +412,10 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
         auto* p = inst[static_cast<size_t>(slotIndex)];
         if (p == nullptr)
             continue;
+        const auto badBefore = p->nonFiniteBlockCount();
         p->renderBlock(n, staleParamEvents);
+        if (p->nonFiniteBlockCount() != badBefore)
+            nonFiniteInstrBlocks.fetch_add(1, std::memory_order_relaxed);
         const auto& buf = p->output();
         const float* l = buf.getReadPointer(0);
         const float* r = buf.getReadPointer(p->mainOutputChannels() > 1 ? 1 : 0);
@@ -467,6 +497,13 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
                 pr[i] = srcR[i] != nullptr ? srcR[i] + p0 : nullptr;
             }
             sink->process(pl, pr, numSrc, accL, accR, m);
+            if (!blockIsSane(accL, m) || !blockIsSane(accR, m))
+            {
+                // The reverb produced NaN / inf (the library also clears its own state): this piece is silent.
+                std::fill(accL, accL + m, 0.0f);
+                std::fill(accR, accR + m, 0.0f);
+                nonFiniteAcousticsBlocks.fetch_add(1, std::memory_order_relaxed);
+            }
             if (numChannels >= 2)
             {
                 float* o0 = out[0] + offset + p0;

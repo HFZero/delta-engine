@@ -178,7 +178,10 @@ var Controller::status()
               { "staleEvents", static_cast<juce::int64>(engine.staleEventCount()) },
               { "paramEventsStale", static_cast<juce::int64>(engine.paramEventsStaleCount()) },
               { "lateEvents", static_cast<juce::int64>(engine.lateEventCount()) },
-              { "callbackOverruns", static_cast<juce::int64>(engine.callbackOverrunCount()) } }) } });
+              { "callbackOverruns", static_cast<juce::int64>(engine.callbackOverrunCount()) },
+              { "nonFiniteInstrumentBlocks", static_cast<juce::int64>(engine.nonFiniteInstrumentBlockCount()) },
+              { "nonFiniteAcousticsBlocks", static_cast<juce::int64>(engine.nonFiniteAcousticsBlockCount()) },
+              { "nonFiniteMasterSamples", static_cast<juce::int64>(engine.master().nonFiniteSampleCount()) } }) } });
 }
 
 var Controller::scan(const ScanOptions& options, bool wait, int waitTimeoutMs)

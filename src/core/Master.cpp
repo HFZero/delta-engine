@@ -96,6 +96,7 @@ MeterReading MasterBus::read(bool reset)
 {
     auto m = collect(hold, reset);
     m.clips = reset ? clipCount.exchange(0, std::memory_order_relaxed) : clipCount.load(std::memory_order_relaxed);
+    m.nonFinite = nonFiniteCount.load(std::memory_order_relaxed);
     return m;
 }
 
@@ -103,6 +104,7 @@ MeterReading MasterBus::takeWindow()
 {
     auto m = collect(window, true);
     m.clips = clipCount.load(std::memory_order_relaxed);
+    m.nonFinite = nonFiniteCount.load(std::memory_order_relaxed);
     return m;
 }
 
@@ -111,6 +113,23 @@ void MasterBus::process(float* const* out, int numChannels, int offset, int n) n
     const int nc = std::min(numChannels, maxChannels);
     if (nc <= 0 || n <= 0)
         return;
+
+    // ---- sanitizer: always on (independent of the limiter). NaN / inf / absurd values from a plugin or the reverb never reach
+    //      gain, meters or the device. Detection is a branch-free count (vectorises); the fixing pass only runs on a bad block. ----
+    for (int c = 0; c < nc; ++c)
+    {
+        float* x = out[c] + offset;
+        int bad = 0;
+        for (int i = 0; i < n; ++i)
+            bad += !(std::fabs(x[i]) <= 1.0e6f);
+        if (bad > 0)
+        {
+            for (int i = 0; i < n; ++i)
+                if (!(std::fabs(x[i]) <= 1.0e6f))
+                    x[i] = 0.0f;
+            nonFiniteCount.fetch_add(static_cast<std::uint64_t>(bad), std::memory_order_relaxed);
+        }
+    }
 
     // ---- gain, smoothed linearly across the block ----
     const float target = targetGain.load(std::memory_order_relaxed);
@@ -159,8 +178,6 @@ void MasterBus::process(float* const* out, int numChannels, int offset, int n) n
             for (int c = 0; c < nc; ++c)
             {
                 float& s = out[c][offset + i];
-                if (!(std::fabs(s) <= 1.0e6f)) // NaN / inf from a misbehaving plugin never reaches the device
-                    s = 0.0f;
                 peak = std::max(peak, std::fabs(s));
             }
             const float req = peak > ceil ? ceil / peak : 1.0f;
@@ -215,6 +232,7 @@ var MasterService::meterToVar(const MeterReading& m)
     }
     return pr::makeObject({ { "channels", m.channels }, { "peakDb", var(pk) }, { "rmsDb", var(rms) },
                             { "clipCount", static_cast<juce::int64>(m.clips) },
+                            { "nonFiniteCount", static_cast<juce::int64>(m.nonFinite) },
                             { "limiterGrMaxDb", static_cast<double>(m.limiterGrMaxDb) } });
 }
 

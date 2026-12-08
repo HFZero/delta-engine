@@ -170,6 +170,7 @@ add_executable(delta-engine-tests
   tests/InitTests.cpp
   tests/AcousticsTests.cpp
   tests/MasterTests.cpp
+  tests/NanGuardTests.cpp
   tests/AppModeTests.cpp
   tests/PerformerTests.cpp)
 add_dependencies(delta-engine-tests delta-engine-scan)
