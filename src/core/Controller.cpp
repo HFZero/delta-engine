@@ -174,6 +174,7 @@ var Controller::status()
         { "hostNowNs", static_cast<juce::int64>(Engine::hostNowNs()) },
         { "tokens", var(tokens) },
         { "sleep", sleepSummary() },
+        { "render", renderSummary() },
         { "counters", pr::makeObject({
               { "fifoOverflow", static_cast<juce::int64>(engine.fifoOverflowCount()) },
               { "pendingOverflow", static_cast<juce::int64>(engine.pendingOverflowCount()) },
@@ -234,6 +235,24 @@ var Controller::ccDropSet(const String& token, const var& controllers)
         if ((((n < 64 ? lo : hi) >> (n & 63)) & 1u) != 0)
             list.add(n);
     return pr::makeObject({ { "token", token }, { "controllers", var(list) }, { "dropped", static_cast<juce::int64>(engine.ccDroppedCount()) } });
+}
+
+var Controller::renderSummary()
+{
+    auto& pool = engine.renderThreadPool();
+    return pr::makeObject({ { "threads", engine.renderThreads() },
+                            { "parallelRuns", static_cast<juce::int64>(pool.parallelRuns()) },
+                            { "jobsOnWorkers", static_cast<juce::int64>(pool.jobsOnWorkers()) },
+                            { "worstWaitUs", static_cast<double>(pool.takeWorstWaitNs()) / 1000.0 } });
+}
+
+var Controller::renderThreadsSet(const var& params)
+{
+    const auto t = pr::optInt(params, "threads", 1, RenderPool::maxThreads);
+    if (!t)
+        pr::fail(pr::err::missingField, "missing field 'threads'");
+    engine.setRenderThreads(static_cast<int>(*t));
+    return renderSummary();
 }
 
 var Controller::sleepSet(const var& params)

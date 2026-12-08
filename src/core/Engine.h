@@ -8,6 +8,7 @@
 //                      thread with an atomic pointer store and retired (waited for, then
 //                      destroyed) on the message thread, never in the callback.
 #pragma once
+#include "RenderPool.h"
 #include "LatencyProbe.h"
 #include "Master.h"
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -144,6 +145,7 @@ private:
     /** After a rendered chunk: counts quiet samples and falls asleep after `holdSamples` of them. True if it fell asleep. */
     bool updateSleep(int numSamples, float threshold, std::int64_t holdSamples) noexcept;
 
+    float renderCostNs = 0.0f; // smoothed time of renderBlock + updateSleep (only kept while the render pool is parallel)
     bool asleep = false;
     std::int64_t quietSamples = 0;
     std::array<std::uint64_t, 32> held {};      // 16 channels * 128 notes
@@ -286,6 +288,13 @@ public:
     bool ccDropOf(int slot, std::uint64_t& lo, std::uint64_t& hi) const;
     std::uint64_t ccDroppedCount() const { return ccDropped.load(std::memory_order_relaxed); }
     int mixInto(int slot) const;
+
+    // ---- multi-core render (docs/MULTICORE_RENDER.md) ----------------------------------------------------------
+    /** Total threads that render instruments, the audio thread included; 1 = the serial path. Clamped to 1..16.
+        Not for the audio thread. May be changed while audio runs. */
+    void setRenderThreads(int total) { renderPool.setThreads(total); }
+    int renderThreads() const { return renderPool.threads(); }
+    RenderPool& renderThreadPool() { return renderPool; }
     /** Share of the buffer time spent inside the sink, smoothed (0 when none). */
     float acousticsLoad() const { return acousticsCpu.load(std::memory_order_relaxed); }
 
@@ -346,6 +355,10 @@ private:
     std::unique_ptr<float[]> groupBuf; // maxInstruments * 2 * maxBlock, audio thread only (reallocated in prepare)
     size_t groupBufBlock = 0;
     std::atomic<float> acousticsCpu { 0.0f };
+
+    RenderPool renderPool;
+    std::array<int, EngineConfig::maxInstruments> renderJobs {};                 // audio thread only
+    std::array<std::uint8_t, EngineConfig::maxInstruments> renderState {};       // 0 idle/asleep, 1 rendered, 2 fell asleep
 
     MasterBus masterBus;
     LatencyProbe latencyProbe;

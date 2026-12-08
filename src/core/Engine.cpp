@@ -577,10 +577,13 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
     const float sleepThreshold = juce::Decibels::decibelsToGain(sleepThresholdDb.load(std::memory_order_relaxed), -1000.0f);
     const auto sleepHold = static_cast<std::int64_t>(sleepHoldMs.load(std::memory_order_relaxed) * 0.001
                                                      * sr.load(std::memory_order_relaxed));
+    // Pass 1a (serial): list the instruments that render this chunk.
+    int jobCount = 0;
     for (int slotIndex = 0; slotIndex < hw; ++slotIndex)
     {
         slotL[slotIndex] = slotR[slotIndex] = nullptr;
         consumed[slotIndex] = grouped[slotIndex] = false;
+        renderState[static_cast<size_t>(slotIndex)] = 0;
         auto* p = inst[static_cast<size_t>(slotIndex)];
         if (p == nullptr)
             continue;
@@ -588,16 +591,64 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
             ++sleeping; // processBlock skipped; the scratch buffer holds silence
         else
         {
-            const auto badBefore = p->nonFiniteBlockCount();
-            p->renderBlock(n, staleParamEvents);
-            if (p->nonFiniteBlockCount() != badBefore)
-                nonFiniteInstrBlocks.fetch_add(1, std::memory_order_relaxed);
-            if (sleepOn && p->updateSleep(n, sleepThreshold, sleepHold))
-            {
-                sleeps.fetch_add(1, std::memory_order_relaxed);
-                ++sleeping; // counted from the block in which it fell asleep
-            }
+            renderState[static_cast<size_t>(slotIndex)] = 1;
+            renderJobs[static_cast<size_t>(jobCount++)] = slotIndex;
         }
+    }
+
+    // Pass 1b: render them (plugin + NaN guard + trim + sleep bookkeeping). A job touches only its own instrument and
+    // atomic counters, so jobs may run on the render pool's threads; nothing downstream depends on which thread ran
+    // what, so the output is bit-identical to the serial render.
+    const bool timed = renderPool.threads() > 1;
+    if (timed && jobCount > 1)
+    {
+        // Longest first (smoothed cost of earlier chunks): the stragglers at the end are the cheap ones.
+        std::sort(renderJobs.begin(), renderJobs.begin() + jobCount, [&](int x, int y) {
+            return inst[static_cast<size_t>(x)]->renderCostNs > inst[static_cast<size_t>(y)]->renderCostNs;
+        });
+    }
+    struct RenderContext
+    {
+        Engine* engine;
+        Instrument* const* inst;
+        const int* jobs;
+        int n;
+        bool sleepOn, timed;
+        float sleepThreshold;
+        std::int64_t sleepHold;
+    } rc { this, inst.data(), renderJobs.data(), n, sleepOn, timed, sleepThreshold, sleepHold };
+    renderPool.run(
+        [](void* ctx, int job) noexcept {
+            auto& c = *static_cast<RenderContext*>(ctx);
+            const int slotIndex = c.jobs[job];
+            Instrument* p = c.inst[slotIndex];
+            const auto t0 = c.timed ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
+            const auto badBefore = p->nonFiniteBlockCount();
+            p->renderBlock(c.n, c.engine->staleParamEvents);
+            if (p->nonFiniteBlockCount() != badBefore)
+                c.engine->nonFiniteInstrBlocks.fetch_add(1, std::memory_order_relaxed);
+            if (c.sleepOn && p->updateSleep(c.n, c.sleepThreshold, c.sleepHold))
+            {
+                c.engine->sleeps.fetch_add(1, std::memory_order_relaxed);
+                c.engine->renderState[static_cast<size_t>(slotIndex)] = 2; // fell asleep in this block
+            }
+            if (c.timed)
+            {
+                const auto ns = static_cast<float>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                                       std::chrono::steady_clock::now() - t0).count());
+                p->renderCostNs = 0.8f * p->renderCostNs + 0.2f * ns;
+            }
+        },
+        &rc, jobCount);
+
+    // Pass 1c (serial, slot order): sleep count, latency probe, output pointers.
+    for (int slotIndex = 0; slotIndex < hw; ++slotIndex)
+    {
+        auto* p = inst[static_cast<size_t>(slotIndex)];
+        if (p == nullptr)
+            continue;
+        if (renderState[static_cast<size_t>(slotIndex)] == 2)
+            ++sleeping; // counted from the block in which it fell asleep
         const auto& buf = p->output();
         const float* l = buf.getReadPointer(0);
         const float* r = buf.getReadPointer(p->mainOutputChannels() > 1 ? 1 : 0);

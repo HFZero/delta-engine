@@ -17,6 +17,14 @@ if(DELTA_ASAN)
   message(STATUS "AddressSanitizer enabled")
 endif()
 
+# Optional ThreadSanitizer build (render pool, docs/MULTICORE_RENDER.md): cmake -B build-tsan -DDELTA_TSAN=ON
+option(DELTA_TSAN "Build with ThreadSanitizer" OFF)
+if(DELTA_TSAN)
+  add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=thread)
+  message(STATUS "ThreadSanitizer enabled")
+endif()
+
 include(FetchContent)
 set(FETCHCONTENT_QUIET OFF)
 
@@ -74,6 +82,7 @@ target_compile_definitions(delta_juce_config INTERFACE
 add_library(delta_engine_core STATIC
   src/core/Protocol.cpp
   src/core/Engine.cpp
+  src/core/RenderPool.cpp
   src/core/Capture.cpp
   src/core/LatencyProbe.cpp
   src/core/Params.cpp
@@ -176,6 +185,7 @@ add_executable(delta-engine-tests
   tests/AppModeTests.cpp
   tests/PerformerTests.cpp
   tests/SleepTests.cpp
+  tests/RenderPoolTests.cpp
   tests/CapacityTests.cpp
   tests/SamplerTests.cpp)
 add_dependencies(delta-engine-tests delta-engine-scan)

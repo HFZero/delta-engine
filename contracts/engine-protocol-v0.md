@@ -93,6 +93,7 @@ Result:
 | `appMode` | string | `"accessory"` (background agent: no Dock icon, no menu bar; the default) or `"regular"` (ordinary app: Dock icon, windows can be focused); see `engine.app.mode.set` |
 | `master` | object | `{gainDb, muted, limiter:{enabled, ceilingDb, latencySamples, grMaxDb}, meter}`, see "Master output" |
 | `sleep` | object | `{enabled, thresholdDb, holdMs, sleeping, instruments, sleeps, wakes}`: plugin sleep settings, `sleeping` = instruments not rendered in the most recent audio block, `instruments` = instruments loaded, `sleeps` / `wakes` cumulative; see `engine.sleep.set` |
+| `render` | object | `{threads, parallelRuns, jobsOnWorkers, worstWaitUs}`: multi-core render, see `engine.render.threads.set` |
 | `counters` | object | `fifoOverflow`, `pendingOverflow`, `staleEvents`, `paramEventsStale`, `lateEvents`, `callbackOverruns` (cumulative; the last = audio callbacks that took longer than the buffer duration) |
 
 ### `engine.app.mode.set`
@@ -108,6 +109,18 @@ focused) is for setup sessions; switch back to `"accessory"` afterwards. The sam
 Result: `{"appMode":"regular"|"accessory","native":bool}`. `native` is true where the engine really changes the OS
 activation policy (macOS, via `Process::setDockIconVisible`); elsewhere the switch is a no-op, `native` is false and only
 the reported `appMode` changes. Errors: `missing_field`, `invalid_field` (any other `mode`, case-sensitive).
+
+### `engine.render.threads.set`
+
+Request: `{"cmd":"engine.render.threads.set","threads":4}` (`threads` 1..16, required). Result: the `engine.status.render`
+object `{threads, parallelRuns, jobsOnWorkers, worstWaitUs}`.
+
+Multi-core render (docs/MULTICORE_RENDER.md). `threads` is the total number of threads that render instruments, the audio
+thread included; `1` (the default) is the serial path. With more, the plugin render of each awake instrument is a job
+shared by the audio thread and `threads - 1` worker threads; event routing, latency probe, mix groups, acoustics and
+master stay serial in the same order, so the output is bit-identical for every thread count. `parallelRuns` = chunks
+rendered in parallel, `jobsOnWorkers` = instrument renders done by workers (cumulative); `worstWaitUs` = longest wait of
+the audio thread for a worker since the previous `engine.status` / `engine.render.threads.set`.
 
 ### `engine.sleep.set`
 
