@@ -1,20 +1,57 @@
 #!/bin/zsh
-# Start the M1 Delta Engine (performer build) on run/m1.sock and restore the instruments, then the flute performer.
+# Start the M1 Delta Engine on run/m1.sock and load every performer found in performers/.
+# Follows delta-m1/start-m1-orchestra.sh (the live orchestra start), without its state-copy step.
+#
 # Usage: start-m1-performer.sh [buffer=64]
+#   PERFORMERS_DIR=/path/to/dir  load performers from another directory (default: performers/ of the
+#                                checkout this script lives in)
+#   ENGINE_BIN=/path/to/binary   engine binary (default: the delta-engine-fallback build, engine PR 18)
+#
+# Limits of the engine build:
+#   - at most 64 instruments: winds/brass load every part; strings load the Samplemodeling leader (SM_*)
+#     plus the 7 core IRCAM parts below (CORE); other IRCAM string parts are not loaded and their
+#     techniques fall back to the best loaded part (engine PR 18).
+#   - at most 16 parts per performer definition (the fallback build accepts the full string definitions).
+# ARTU_Pno_1 is retired; STE_Pno_1 is restored as a standalone instrument.
 setopt NO_BG_NICE
-B=${1:-64}; E=/Users/work/DELTA-Agent-Lab/delta-engine-m0; R=/Users/work/DELTA-Agent-Lab/delta-engine-repo
-BUILD=$E/build-performer
-call(){ python3 /tmp/dfl/ec.py $E/run/m1.sock "$1" 300 | cut -c1-110; }
-if [[ -f $E/run/engine-m1.pid ]] && kill -0 $(cat $E/run/engine-m1.pid) 2>/dev/null; then
-  P=$(cat $E/run/engine-m1.pid); call '{"id":1,"cmd":"engine.shutdown"}' >/dev/null; for i in {1..100}; do kill -0 $P 2>/dev/null || break; sleep 0.1; done
-fi
-nohup $BUILD/delta-engine_artefacts/Release/delta-engine.app/Contents/MacOS/delta-engine --socket $E/run/m1.sock \
-  --state-dir $E/run/state --sample-rate 48000 --buffer-size $B --acoustics-dir /Users/work/Documents/VSC/delta-acoustics > $E/run/engine-m1.log 2>&1 &
-echo $! > $E/run/engine-m1.pid; sleep 3
-for t in SM_Vc_Solo V_Fl_1 V_Hn_1 STE_Pno_1 ARTU_Pno_1 IR_Fl_Cls IR_Fl_Ext IR_Fl_Trns; do
-  [[ -f $E/run/state/$t.state.json ]] && call "{\"id\":2,\"cmd\":\"instrument.state.restore\",\"token\":\"$t\"}"
+B=${1:-64}
+E=/Users/work/DELTA-Agent-Lab/delta-engine-m0; S=$E/run/state; SOCK=$E/run/m1.sock
+REPO=${0:A:h:h}
+PDIR=${PERFORMERS_DIR:-$REPO/performers}
+BIN=${ENGINE_BIN:-/Users/work/DELTA-Agent-Lab/delta-engine-fallback/build/delta-engine_artefacts/Release/delta-engine.app/Contents/MacOS/delta-engine}
+STANDALONE=(STE_Pno_1)
+CORE='_(Cls|CLB|SP|ST|Trem|AH|Bartok)$'
+# Hall seat per performer (acoustics.source.set); performers not listed keep the default seat.
+typeset -A SEAT; SEAT=(flute_1 flute oboe_1 oboe clarinet_1 clarinet bassoon_1 bassoon horn_1 horn_1 trombone_1 trombones
+  violin_1 concertmaster viola_1 violas cello_1 cellos contrabass_1 basses asax_1 woodwinds)
+
+call(){ python3 /tmp/dfl/ec.py $SOCK "$1" 300 | cut -c1-120; }
+toks(){ python3 -c "import json,sys;print(' '.join(p['token'] for p in json.load(open(sys.argv[1]))['parts']))" $1; }
+# Parts that are actually loaded: leaders (SM_/V_), every wind/brass IRCAM part, core IRCAM string parts.
+live(){ toks $1 | tr ' ' '\n' | grep -E "^(SM_|V_)|^IR_(Fl|Ob|Cl|Bn|Hn|Tbn|ASax)_|$CORE" | tr '\n' ' '; }
+
+[[ -x $BIN ]] || { echo "engine binary not found: $BIN"; exit 1; }
+FILES=($PDIR/*.performer.json(N))
+(( ${#FILES} )) || { echo "no performers in $PDIR"; exit 1; }
+
+# Stop a running M1 engine, then start a new one.
+P=$(pgrep -f "delta-engine .*--socket $SOCK"); if [[ -n $P ]]; then call '{"id":1,"cmd":"engine.shutdown"}' >/dev/null; for i in {1..150}; do kill -0 $P 2>/dev/null || break; sleep 0.1; done; fi
+nohup $BIN --socket $SOCK --state-dir $S --sample-rate 48000 --buffer-size $B \
+  --acoustics-dir /Users/work/Documents/VSC/delta-acoustics > $E/run/engine-m1.log 2>&1 &
+echo $! > $E/run/engine-m1.pid; sleep 4
+
+N=0
+for t in $STANDALONE; do [[ -f $S/$t.state.json ]] && { call "{\"id\":2,\"cmd\":\"instrument.state.restore\",\"token\":\"$t\"}"; (( N++ )); }; done
+for f in $FILES; do p=${${f:t}%.performer.json}
+  # Restore the loaded parts (only failures are printed), then load, init and seat the performer.
+  for t in $(live $f); do
+    [[ -f $S/$t.state.json ]] || { echo "$p: no state file for $t"; continue; }
+    call "{\"id\":2,\"cmd\":\"instrument.state.restore\",\"token\":\"$t\"}" | grep -v '"ok": true'; (( N++ ))
+  done
+  call "{\"id\":3,\"cmd\":\"performer.load\",\"name\":\"$p\",\"path\":\"${f:A}\"}"
+  call "{\"id\":4,\"cmd\":\"performer.init\",\"name\":\"$p\"}"
+  L=$(live $f | cut -d' ' -f1)
+  [[ -n ${SEAT[$p]} ]] && call "{\"id\":5,\"cmd\":\"acoustics.source.set\",\"token\":\"$L\",\"position\":\"${SEAT[$p]}\"}"
 done
-call "{\"id\":3,\"cmd\":\"performer.load\",\"name\":\"flute_1\",\"path\":\"$R/performers/flute_1.performer.json\"}"
-call '{"id":4,"cmd":"performer.init","name":"flute_1"}'
-call '{"id":5,"cmd":"events.schedule","token":"SM_Vc_Solo","events":[{"at":"now","type":"cc","channel":1,"controller":11,"value":70}]}' >/dev/null
-call '{"id":6,"cmd":"acoustics.status"}'
+(( N > 64 )) && echo "warning: $N instruments requested, engine limit is 64"
+call '{"id":6,"cmd":"engine.status"}'

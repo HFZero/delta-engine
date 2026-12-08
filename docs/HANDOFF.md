@@ -61,7 +61,7 @@ This is a summary for the next thread. Live details are on the Owner's Mac under
 
 ## Next steps (proposed order)
 
-1. Horn (`V_Hn_1` or `V_Flghn_1`) and piano (`ARTU_Pno_1`, Arturia Piano V3, approved) in the test set, each with a CC map and init events.
+1. Horn (`V_Hn_1` or `V_Flghn_1`) and piano (`STE_Pno_1`, HALion Sonic; `ARTU_Pno_1` retired 2026-12-08) in the test set, each with a CC map and init events.
 2. Workstation recording through Acoustics.
 3. An XY component in Delta Remote. This needs the Owner's OK to add it to the closed catalogue.
 4. A PC instrument over the network (SWAM strings with real bow pressure).
@@ -77,4 +77,4 @@ This is a summary for the next thread. Live details are on the Owner's Mac under
 ## Update 2026-12-04: flute performer
 
 `claude/flute-performer`: performers (`docs/PERFORMER.md`), flute_1 = modelled flute + IRCAM Cls/Ext/Trns, resident, one acoustics source.
-Live M1 now runs the build in `delta-engine-m0/build-performer` (start: `scripts/start-m1-performer.sh`); previous state files copied to `run/state/pre-performer-20261204/`.
+Live M1 runs the `delta-engine-fallback` build (engine PR 18). `scripts/start-m1-performer.sh` starts it on `run/m1.sock` and loads every `performers/*.performer.json` of the checkout the script lives in (override with `PERFORMERS_DIR`, binary with `ENGINE_BIN`). It follows `delta-m1/start-m1-orchestra.sh`: winds/brass load all parts, strings load the SM leader plus 7 core IRCAM parts (Cls CLB SP ST Trem AH Bartok) to stay within 64 instruments; state files are not copied. Previous state files from 2026-12-04 are in `run/state/pre-performer-20261204/`.
