@@ -287,7 +287,7 @@ void Engine::prepare(double sampleRate, int maxBlockSize)
     maxBlock.store(std::max(16, maxBlockSize));
     masterBus.prepare(sampleRate);
     groupBufBlock = static_cast<size_t>(maxBlock.load());
-    groupBuf.reset(new float[static_cast<size_t>(EngineConfig::maxInstruments) * 2 * groupBufBlock]; // not zeroed: pages are committed only for slots that lead a mix group (written before read)
+    groupBuf.reset(new float[static_cast<size_t>(EngineConfig::maxInstruments) * 2 * groupBufBlock]); // not zeroed: pages are committed only for slots that lead a mix group (written before read)
 }
 
 void Engine::publishAnchor(std::int64_t blockStart, std::int64_t hostNs) noexcept

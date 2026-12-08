@@ -17,3 +17,9 @@ What really limits the number of instruments is CPU, not the table:
 - Multithreaded render (audio workgroup) is a separate future stage; the limit in this file does not change with it,
   but the per-block walk over slots is the part that would be split across workers.
 - RAM: every loaded instance holds its samples; the whole Cubase template is expected to fit (see HANDOFF / template notes).
+
+## Measured on the Mac (M2 Max, buffer 128, 2026-12-08, no acoustics sources)
+83 instruments loaded (11 performers + piano = 63, plus 20 string-section instances), no `too_many_instruments`.
+cpuLoad: all asleep 0.007; 11 leaders tutti 0.30; 11 leaders + 5 Ensemble sections 0.65 (0 overruns);
+15 Chamber instances sounding 1.05 (about 240 overruns/s); all 31 sounding 1.7-2.0.
+Ceiling: about 12-15 sounding Kontakt SM instances next to 11 leaders. Past that: buffer 256 or multithreaded render.
