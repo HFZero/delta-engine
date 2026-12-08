@@ -9,8 +9,16 @@
       "profilePath": "../profiles/sm_en_violin.profile.json"
     },
     {
-      "token": "SM_Ch_Vln1",
-      "profilePath": "../profiles/sm_ch_violin.profile.json"
+      "token": "SM_Ch_A_Vln1",
+      "profilePath": "../profiles/sm_cha_violin.profile.json"
+    },
+    {
+      "token": "SM_Ch_B_Vln1",
+      "profilePath": "../profiles/sm_chb_violin.profile.json"
+    },
+    {
+      "token": "SM_Ch_C_Vln1",
+      "profilePath": "../profiles/sm_chc_violin.profile.json"
     }
   ],
   "init": [

@@ -1,0 +1,213 @@
+{
+  "schema": "delta.library_profile/v1",
+  "profile_id": "sm.viola.chb",
+  "revision": 1,
+  "status": "draft",
+  "kind": "modelled",
+  "key": {
+    "V": "SM",
+    "L": "SCE",
+    "I": [
+      "Vla"
+    ],
+    "S": [
+      "Ch"
+    ]
+  },
+  "label": "Samplemodeling Chamber lane B Strings v2.0.4, viola (Kontakt 8), section tokens SecB",
+  "roles": {
+    "standalone": true,
+    "layer_of": []
+  },
+  "provenance": {
+    "sources": [
+      "Samplemodeling manual v2.0.4 (Solo, Chamber & Ensemble Strings), Controller (CC) list.pdf",
+      "delta-midi packages/delta-registry/profiles/sm_chamber_strings.profile.json",
+      "engine states from the Owner's VEP template Template_marzec_network.vesp64 (copy), scripts/sm_vep_state.py",
+      "Chamber vs Ensemble measurement 2026-12-08 (DELTA-Agent-Lab/string-sections/REPORT.md)"
+    ],
+    "verified_by_owner": false,
+    "unverified": [
+      "Keyswitch numbers and controller-selected attacks are taken from the verified SOLO profile of the same script (v2.0.4), not exercised on the Ensemble / Chamber instances in the engine.",
+      "Techniques of the solo profile that Ensemble / Chamber may not have (Port, Poly, Leg_cresc) are left out; Stac is not offered (inferred only in the library profile).",
+      "Contrabass: the solo bass keyswitch numbers (12..19) are used; the Ensemble / Chamber bass was not checked. Measured 2026-12-08: MIDI note 33 is silent in both Db patches (40 and 47 play).",
+      "Vibrato: CC1 as on the solo (Chamber); the vendor CC list gives CC99 for the Ensemble, not sent here.",
+      "Level: at the same CC11 the Ensemble differs from the Chamber by +5.5 (Vln1) +0.8 (Vln2) -5.6 (Vla) +1.5 (Vc) -4.5 dB (Db), template settings; no per-part gain table yet."
+    ]
+  },
+  "expression": {
+    "dynamics": {
+      "lane": "CC11",
+      "target": {
+        "type": "cc",
+        "number": 11
+      },
+      "translate": {
+        "from_cc": 11,
+        "to_cc": 11,
+        "forward_original": true
+      },
+      "note": "CC11 = expression (pp..ff, Harmonic Alignment); 60-70 comfortable, 90-95 high. The instrument does not play before it has received CC11 (performer init)."
+    },
+    "vibrato": {
+      "lane": "CC1",
+      "target": {
+        "type": "cc",
+        "number": 1
+      },
+      "note": "CC1 = vibrato intensity; CC19 rate, CC23 delay (setup in scripts/violin_cc_map.py, same controllers for the viola)."
+    }
+  },
+  "techniques": [
+    {
+      "id": "secb_ordinario",
+      "path": "SecB_Ord",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 36,
+        "velocity": 127
+      },
+      "overlap": "global_state",
+      "note": "Solo mode (C1, also the reset keyswitch). Legato / portamento / detache by overlapping notes and velocity."
+    },
+    {
+      "id": "secb_legato",
+      "path": "SecB_Leg",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 36,
+        "velocity": 127
+      },
+      "overlap": "global_state",
+      "note": "Overlapping notes: velocity 70-90 legato, lower = portamento (manual p.42)."
+    },
+    {
+      "id": "secb_detache",
+      "path": "SecB_Det",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 38,
+        "velocity": 127,
+        "before": 36
+      },
+      "overlap": "global_state",
+      "note": "D1: bow change / detache mode (or CC64)."
+    },
+    {
+      "id": "secb_tremolo",
+      "path": "SecB_Trem",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 40,
+        "velocity": 127,
+        "before": 36
+      },
+      "overlap": "global_state",
+      "note": "E1: automated tremolo, rate CC19."
+    },
+    {
+      "id": "secb_pizzicato",
+      "path": "SecB_Pizz",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 41,
+        "velocity": 127,
+        "before": 36
+      },
+      "overlap": "global_state",
+      "note": "F1: dynamics by velocity, slap above 110."
+    },
+    {
+      "id": "secb_col_legno",
+      "path": "SecB_CLeg",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 42,
+        "velocity": 127,
+        "before": 36
+      },
+      "overlap": "global_state",
+      "note": "F#1: col legno."
+    },
+    {
+      "id": "secb_harmonics",
+      "path": "SecB_Harm",
+      "support": "native",
+      "select": {
+        "method": "keyswitch",
+        "note": 43,
+        "velocity": 127,
+        "before": 36
+      },
+      "overlap": "global_state",
+      "note": "G1: natural / artificial harmonics, sounding one octave higher than the played key."
+    },
+    {
+      "id": "secb_spiccato",
+      "path": "SecB_Spic",
+      "support": "native",
+      "select": {
+        "method": "controller",
+        "target": {
+          "type": "cc",
+          "number": 38,
+          "name": "attack type"
+        },
+        "value": 100,
+        "reset": 64
+      },
+      "overlap": "per_note",
+      "note": "CC38 >= 75 spiccato attack (100 = the former maximum, above = harder); velocity > 40."
+    },
+    {
+      "id": "secb_marcato",
+      "path": "SecB_Marc",
+      "support": "native",
+      "select": {
+        "method": "controller",
+        "target": {
+          "type": "cc",
+          "number": 38,
+          "name": "attack type"
+        },
+        "value": 20,
+        "reset": 64
+      },
+      "overlap": "per_note",
+      "note": "CC38 <= 53 marcato attack (20 = the former maximum, below = harder); velocity > 40."
+    },
+    {
+      "id": "secb_martele",
+      "path": "SecB_Mart",
+      "support": "native",
+      "select": {
+        "method": "controller",
+        "target": {
+          "type": "cc",
+          "number": 38,
+          "name": "attack type"
+        },
+        "value": 8,
+        "reset": 64
+      },
+      "overlap": "per_note",
+      "note": "Martele as the strongest marcato attack (CC38 8) on short detached notes."
+    }
+  ],
+  "fallback_policy": "Declared fallback first, then another part of the same performer, then ordinario with a visible report. Nothing is silent.",
+  "mics": {
+    "scheme": "none",
+    "note": "Anechoic recording, no microphones: composer CC109-113 are dropped. The script's early reflections (CC29) give the radiation pattern. Do not send the scheme's EQ CC88-90: CC90 is the harmonics formant shift here.",
+    "channels": []
+  },
+  "load": {
+    "residency": "resident",
+    "note": "Kontakt 8 state SM_En_<group> / SM_Ch_<A|B|C>_<group> (the three lanes share the Chamber state) in the engine state directory."
+  }
+}

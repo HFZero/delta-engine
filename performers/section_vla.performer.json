@@ -9,8 +9,16 @@
       "profilePath": "../profiles/sm_en_viola.profile.json"
     },
     {
-      "token": "SM_Ch_Vla",
-      "profilePath": "../profiles/sm_ch_viola.profile.json"
+      "token": "SM_Ch_A_Vla",
+      "profilePath": "../profiles/sm_cha_viola.profile.json"
+    },
+    {
+      "token": "SM_Ch_B_Vla",
+      "profilePath": "../profiles/sm_chb_viola.profile.json"
+    },
+    {
+      "token": "SM_Ch_C_Vla",
+      "profilePath": "../profiles/sm_chc_viola.profile.json"
     }
   ],
   "init": [

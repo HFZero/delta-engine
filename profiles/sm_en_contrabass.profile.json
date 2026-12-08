@@ -1,6 +1,6 @@
 {
   "schema": "delta.library_profile/v1",
-  "profile_id": "sm.contrabass.ensemble",
+  "profile_id": "sm.contrabass.en",
   "revision": 1,
   "status": "draft",
   "kind": "modelled",
@@ -348,7 +348,7 @@
   },
   "load": {
     "residency": "resident",
-    "note": "Kontakt 8 state SM_En_<group>.state.json in the engine state directory."
+    "note": "Kontakt 8 state SM_En_<group> / SM_Ch_<A|B|C>_<group> (the three lanes share the Chamber state) in the engine state directory."
   },
   "transpose": {
     "note": "Keys sound an octave lower than played in the factory instrument (manual: key range B0..E4, sounding B-1..E3). The state sets the script's Transpose knob (host parameter 3) to +12 st, so the keys are sounding pitch like the IRCAM parts; the keyswitches move with it to C-1 = 12."

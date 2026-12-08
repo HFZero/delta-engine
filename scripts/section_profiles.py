@@ -1,16 +1,18 @@
 # Generates the string-section profiles (Samplemodeling Ensemble and Chamber strings) and the five section performers.
 # One performer per section (Violin I, Violin II, Viola, Cello, Bass), like a solo player: layers are parts.
 #   leader  SM_En_<g>  Ensemble: plain tokens (Ord, Pizz, ...) and the section token Ens (Ens_Ord, ...)
-#   part    SM_Ch_<g>  Chamber:  section tokens Ch, SecA, SecB, SecC in front of the technique (Ch_Ord, SecA_Trem, ...)
+#   parts   SM_Ch_A_<g>, SM_Ch_B_<g>, SM_Ch_C_<g>  Chamber lanes (separate instances): Ch_/SecA_, SecB_, SecC_ in front of the technique
 # Samplemodeling Solo, Chamber and Ensemble Strings v2.0.4 share one script, so the keyswitch numbers and the controller-selected attacks
 # are those of the verified solo profiles (profiles/sm_<instr>_solo.profile.json), limited to what the library profile
-# sm_chamber_strings (delta-midi) lists. SecA/B/C are divisi lanes of the ONE Chamber part of the group (as in the Owner's VEP template).
+# sm_chamber_strings (delta-midi) lists. SecA/B/C are divisi lanes, each its own Chamber instance (Owner, 2026-12-08), so each lane can hold its own technique.
 # Textures (Frozen, Intimate, Liikkuva) are not part of this generator yet.
 import copy, json, os
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KEEP = ["Ord", "Leg", "Det", "Trem", "Pizz", "CLeg", "Harm", "Spic", "Marc", "Mart"]   # solo entries that Chamber / Ensemble also have (manual)
 INSTR = {"violin": ("Vln", ["Vln1", "Vln2"]), "viola": ("Vla", ["Vla"]), "cello": ("Vc", ["Vc"]), "contrabass": ("Cb", ["Db"])}
-LAYERS = {"En": ("Ens", ["Ens"], "Ensemble"), "Ch": ("Ch", ["Ch", "SecA", "SecB", "SecC"], "Chamber")}
+# Chamber divisi lanes A/B/C are separate instances (Owner, 2026-12-08); plain "Ch" goes to lane A.
+LAYERS = {"En": ("Ens", ["Ens"], "Ensemble"), "ChA": ("Ch", ["Ch", "SecA"], "Chamber lane A"),
+          "ChB": ("Ch", ["SecB"], "Chamber lane B"), "ChC": ("Ch", ["SecC"], "Chamber lane C")}
 UNVER = ["Keyswitch numbers and controller-selected attacks are taken from the verified SOLO profile of the same script (v2.0.4), not exercised on the Ensemble / Chamber instances in the engine.",
          "Techniques of the solo profile that Ensemble / Chamber may not have (Port, Poly, Leg_cresc) are left out; Stac is not offered (inferred only in the library profile).",
          "Contrabass: the solo bass keyswitch numbers (12..19) are used; the Ensemble / Chamber bass was not checked. Measured 2026-12-08: MIDI note 33 is silent in both Db patches (40 and 47 play).",
@@ -21,7 +23,7 @@ def prof(instr, layer):
     ab, secs, word = LAYERS[layer]
     solo = json.load(open(f"{R}/profiles/sm_{instr}_solo.profile.json")); short = INSTR[instr][0]
     d = copy.deepcopy(solo)
-    d["profile_id"] = f"sm.{instr}.{word.lower()}"; d["key"] = {"V": "SM", "L": "SCE", "I": [short], "S": [ab]}
+    d["profile_id"] = f"sm.{instr}.{layer.lower()}"; d["key"] = {"V": "SM", "L": "SCE", "I": [short], "S": [ab]}
     d["label"] = f"Samplemodeling {word} Strings v2.0.4, {instr} (Kontakt 8), section tokens {'/'.join(secs)}"
     d["provenance"] = {"sources": ["Samplemodeling manual v2.0.4 (Solo, Chamber & Ensemble Strings), Controller (CC) list.pdf",
                                    "delta-midi packages/delta-registry/profiles/sm_chamber_strings.profile.json",
@@ -29,7 +31,7 @@ def prof(instr, layer):
                                    "Chamber vs Ensemble measurement 2026-12-08 (DELTA-Agent-Lab/string-sections/REPORT.md)"],
                        "verified_by_owner": False, "unverified": UNVER}
     d["roles"] = {"standalone": True, "layer_of": []}
-    d["load"] = {"residency": "resident", "note": f"Kontakt 8 state SM_{layer}_<group>.state.json in the engine state directory."}
+    d["load"] = {"residency": "resident", "note": "Kontakt 8 state SM_En_<group> / SM_Ch_<A|B|C>_<group> (the three lanes share the Chamber state) in the engine state directory."}
     src = {t["path"]: t for t in solo["techniques"]}
     tl = []
     for s in secs:
@@ -50,8 +52,7 @@ for instr, (short, groups) in INSTR.items():
     for g in groups:
         name = f"section_{g.lower()}"
         perf = {"name": name, "leader": f"SM_En_{g}", "channel": 1, "default": "Ord",
-                "parts": [{"token": f"SM_En_{g}", "profilePath": f"../profiles/sm_en_{instr}.profile.json"},
-                          {"token": f"SM_Ch_{g}", "profilePath": f"../profiles/sm_ch_{instr}.profile.json"}],
+                "parts": [{"token": f"SM_En_{g}", "profilePath": f"../profiles/sm_en_{instr}.profile.json"}] + [{"token": f"SM_Ch_{x}_{g}", "profilePath": f"../profiles/sm_ch{x.lower()}_{instr}.profile.json"} for x in "ABC"],
                 "init": [{"controller": 11, "value": 70}, {"controller": 1, "value": 40}]}
         json.dump(perf, open(f"{R}/performers/{name}.performer.json", "w"), indent=2)
         print(name)

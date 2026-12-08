@@ -255,24 +255,27 @@ TEST_CASE("performer: a string section routes Ensemble and Chamber layers by sec
     auto sink = std::make_shared<Sink>();
     r.hub.subscribe(sink, delta::topic::played);
     REQUIRE(isOk(r.load("SM_En_Vln1")));
-    REQUIRE(isOk(r.load("SM_Ch_Vln1")));
+    for (const char* tok : { "SM_Ch_A_Vln1", "SM_Ch_B_Vln1", "SM_Ch_C_Vln1" })
+        REQUIRE(isOk(r.load(tok)));
     const auto path = juce::File(DELTA_SOURCE_DIR).getChildFile("performers/section_vln1.performer.json").getFullPathName();
     auto loaded = r.send(R"({"id":1,"cmd":"performer.load","name":"section_vln1","path":")" + path.replace("\\", "\\\\") + R"("})");
     REQUIRE(isOk(loaded));
-    CHECK(loaded["parts"].getArray()->size() == 2);
+    CHECK(loaded["parts"].getArray()->size() == 4);
     auto reply = r.send(R"({"id":2,"cmd":"performer.events.schedule","name":"section_vln1","events":[
         {"at":"now","type":"noteOn","note":67,"velocity":90},
         {"at":"now","type":"noteOn","note":69,"velocity":90,"technique":["Ch","Ord"]},
         {"at":"now","type":"noteOn","note":71,"velocity":90,"technique":["SecB","Trem"]},
         {"at":"now","type":"noteOn","note":72,"velocity":90,"technique":["Ens","Pizz"]},
-        {"at":"now","type":"noteOn","note":74,"velocity":90,"technique":["Trem"]}]})");
+        {"at":"now","type":"noteOn","note":74,"velocity":90,"technique":["Trem"]},
+        {"at":"now","type":"noteOn","note":76,"velocity":90,"technique":["SecC","Pizz"]}]})");
     REQUIRE(isOk(reply));
     CHECK(reply["routed"][0]["part"].toString() == "SM_En_Vln1"); // no section token: the Ensemble (leader)
-    CHECK(reply["routed"][1]["part"].toString() == "SM_Ch_Vln1");
-    CHECK(reply["routed"][2]["part"].toString() == "SM_Ch_Vln1"); // divisi lane B plays on the group's Chamber part
+    CHECK(reply["routed"][1]["part"].toString() == "SM_Ch_A_Vln1"); // plain Ch = lane A
+    CHECK(reply["routed"][2]["part"].toString() == "SM_Ch_B_Vln1"); // each divisi lane is its own instance
     CHECK(reply["routed"][2]["technique"].toString() == "secb_tremolo");
     CHECK(reply["routed"][3]["part"].toString() == "SM_En_Vln1");
     CHECK(reply["routed"][4]["part"].toString() == "SM_En_Vln1"); // plain Trem: Ensemble
-    for (int i = 0; i < 5; ++i)
+    CHECK(reply["routed"][5]["part"].toString() == "SM_Ch_C_Vln1");
+    for (int i = 0; i < 6; ++i)
         CHECK(reply["routed"][i]["exact"].operator bool());
 }

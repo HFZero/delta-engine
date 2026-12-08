@@ -9,8 +9,16 @@
       "profilePath": "../profiles/sm_en_cello.profile.json"
     },
     {
-      "token": "SM_Ch_Vc",
-      "profilePath": "../profiles/sm_ch_cello.profile.json"
+      "token": "SM_Ch_A_Vc",
+      "profilePath": "../profiles/sm_cha_cello.profile.json"
+    },
+    {
+      "token": "SM_Ch_B_Vc",
+      "profilePath": "../profiles/sm_chb_cello.profile.json"
+    },
+    {
+      "token": "SM_Ch_C_Vc",
+      "profilePath": "../profiles/sm_chc_cello.profile.json"
     }
   ],
   "init": [
