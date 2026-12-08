@@ -40,7 +40,7 @@ def cmd_plan(a):
     lo, hi = RANGES.get(a.token, (a.lo, a.hi)) if a.lo is None else (a.lo, a.hi)
     step = a.step
     if a.verify:   # shifted by half a step, so the pitches are off the grid
-        pitches = list(range(lo + step // 2 + 1, hi, step)); values = VERIFY_VALUES
+        pitches = list(range(lo + 1, hi, 3)) if step == 1 else list(range(lo + step // 2 + 1, hi, step)); values = VERIFY_VALUES  # step 1: on the semitone grid, only the CC values are off it
     else:
         pitches = list(range(lo, hi + 1, step)); values = [int(x) for x in a.values.split(",")]
         if NEUTRAL not in values: values.append(NEUTRAL)
@@ -66,7 +66,7 @@ def measure(plan, outdir):
     return {k: float(np.median(v)) for k, v in acc.items()}, idx.get("dropped", 0)
 
 
-def build_table(levels, meta):
+def build_table(levels, meta, smooth=False):
     pitches, values = meta["pitches"], meta["values"]
     db = []
     for p in pitches:
@@ -76,7 +76,7 @@ def build_table(levels, meta):
     sm = [row[:] for row in db]
     for i in range(1, len(db) - 1):
         for j in range(len(values)):
-            if values[j] != NEUTRAL: sm[i][j] = round(float(np.median([db[i - 1][j], db[i][j], db[i + 1][j]])), 2)
+            if smooth and values[j] != NEUTRAL: sm[i][j] = round(float(np.median([db[i - 1][j], db[i][j], db[i + 1][j]])), 2)
     return {"cc": meta["cc"], "pitches": pitches, "values": values, "db": sm, "raw_db": db}
 
 
@@ -103,7 +103,7 @@ def residuals(levels, table):
 
 def cmd_fit(a):
     plan = json.load(open(a.plan)); levels, dropped = measure(plan, a.outdir)
-    t = build_table(levels, plan["meta"])
+    t = build_table(levels, plan["meta"], a.smooth)
     t.update({"token": plan["meta"]["token"], "reference": "dB re CC value 64 at the same pitch; dry part, vel 100, CC11 80, CC90 64",
               "dictionary": a.dictionary, "droppedFrames": dropped})
     json.dump(t, open(a.table, "w"), indent=1)
@@ -155,9 +155,9 @@ def cmd_selftest(_):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); sub = ap.add_subparsers(dest="c", required=True)
     p = sub.add_parser("plan"); p.add_argument("token"); p.add_argument("plan"); p.add_argument("--lo", type=int); p.add_argument("--hi", type=int)
-    p.add_argument("--step", type=int, default=3); p.add_argument("--cc", type=int, default=91); p.add_argument("--values", default=",".join(map(str, DEFAULT_VALUES)))
-    p.add_argument("--reps", type=int, default=3); p.add_argument("--verify", action="store_true"); p.add_argument("--grid", action="store_true"); p.set_defaults(f=cmd_plan)
-    p = sub.add_parser("fit"); p.add_argument("plan"); p.add_argument("outdir"); p.add_argument("table"); p.add_argument("--dictionary", default="violin"); p.set_defaults(f=cmd_fit)
+    p.add_argument("--step", type=int, default=1); p.add_argument("--cc", type=int, default=91); p.add_argument("--values", default=",".join(map(str, DEFAULT_VALUES)))
+    p.add_argument("--reps", type=int, default=2); p.add_argument("--verify", action="store_true"); p.add_argument("--grid", action="store_true"); p.set_defaults(f=cmd_plan)
+    p = sub.add_parser("fit"); p.add_argument("plan"); p.add_argument("outdir"); p.add_argument("table"); p.add_argument("--dictionary", default="violin"); p.add_argument("--smooth", action="store_true"); p.set_defaults(f=cmd_fit)
     p = sub.add_parser("verify"); p.add_argument("plan"); p.add_argument("outdir"); p.add_argument("table"); p.set_defaults(f=cmd_verify)
     p = sub.add_parser("selftest"); p.set_defaults(f=cmd_selftest)
     a = ap.parse_args(); a.f(a)
