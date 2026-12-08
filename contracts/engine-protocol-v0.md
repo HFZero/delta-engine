@@ -656,6 +656,12 @@ directory the engine was built with) and `--acoustics-presets <dir>` (presets el
   the engine passes it to the library (`dacoust_live_add_source_ex` / `dacoust_live_move_source_ex`, dacoust_live >= 1.2.0, which the
   engine now requires) and the reply carries `elApplied: true` (also for `el` 0 and for named positions, whose elevation comes from
   the hall file).
+  Optional section extent, for both forms (dacoust_live >= 1.4, `dacoust_live_add_source_ext`): `width`, `depth`, `height` (metres, 0..40; all below
+  0.5 = a point, bit-identical to a plain source), `widthAxis` (degrees, azimuth from +x towards +y, default 90), `emitters` (0..8, 0 = automatic, one per
+  about 1.8 m of extent), `stereoIn` (bool: the left half of the section is fed from the left input of the source, the right half from the right input,
+  instead of the (L+R)/2 mono sum). A string section is placed this way (`acoustics.source.set {token, position:"violins_I", width:3.5, depth:2.5,
+  stereoIn:true}`). Stored, persisted and returned in `placement` like the rest. Changing the extent of an attached source adds the source again
+  (like a named position); moving a coordinate placement with the same extent keeps it. Cost: about `emitters` point sources in Direct and Early.
 - `acoustics.source.remove {token}`: the instrument becomes dry again, the placement is forgotten. Reply `{token, removed}`.
 - `acoustics.balance.set {direct_db, early_db, late_db, wet_db?}`: gains in dB (-200..60; <= -120 = off) on the direct, early and
   late buses and, optionally, on the whole acoustics output; ramped linearly per block (no zipper noise). Reply: status body.

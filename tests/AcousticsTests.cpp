@@ -940,3 +940,28 @@ TEST_CASE("acoustics: source elevation round trip (stored, returned, persisted, 
 }
 
 #endif
+
+TEST_CASE("acoustics: a section extent parses, round-trips and is refused when malformed", "[acoustics]")
+{
+    juce::String err;
+    const auto good = juce::JSON::parse(R"({"position":"violins_I","width":3.5,"depth":2.5,"widthAxis":90,"emitters":3,"stereoIn":true})");
+    const auto p = delta::AcousticsPlacement::fromVar(good, err);
+    REQUIRE(p.has_value());
+    CHECK(p->named());
+    CHECK(p->extent.any());
+    CHECK(p->extent.emitters == 3);
+    CHECK(p->extent.stereoIn);
+    const auto again = delta::AcousticsPlacement::fromVar(p->toVar(), err);
+    REQUIRE(again.has_value());
+    CHECK(again->extent == p->extent);
+    CHECK(again->position == "violins_I");
+
+    const auto point = delta::AcousticsPlacement::fromVar(juce::JSON::parse(R"({"x":1,"y":2,"z":0})"), err);
+    REQUIRE(point.has_value());
+    CHECK(!point->extent.any());
+    CHECK(!point->toVar().hasProperty("width")); // a point keeps the old file format
+
+    for (const char* bad : { R"({"position":"a","width":-1})", R"({"position":"a","width":99})", R"({"position":"a","emitters":9})",
+                             R"({"position":"a","stereoIn":"yes"})", R"({"position":"a","widthAxis":"x"})" })
+        CHECK(!delta::AcousticsPlacement::fromVar(juce::JSON::parse(bad), err).has_value());
+}

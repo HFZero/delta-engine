@@ -32,19 +32,40 @@ bool finiteIn(double v, double lo, double hi) { return std::isfinite(v) && v >= 
 
 #if DELTA_WITH_ACOUSTICS
 String libMessage(const char* s) { return s != nullptr && *s != 0 ? String(juce::CharPointer_UTF8(s)) : String(); }
+
+/** Adds a source to the library, point or section (dacoust_live >= 1.4: dacoust_live_add_source_ext; a point is identical to add_source_ex). */
+int addToLibrary(dacoust_live* l, const AcousticsPlacement& p)
+{
+    const auto& e = p.extent;
+    return dacoust_live_add_source_ext(l, p.named() ? p.position.toRawUTF8() : nullptr, p.x, p.y, p.z, p.az, p.el,
+                                       p.directivity.isNotEmpty() && !p.named() ? p.directivity.toRawUTF8() : nullptr, e.width, e.depth, e.height, e.widthAxis,
+                                       e.emitters, e.stereoIn ? 1 : 0);
+}
 #endif
 } // namespace
 
 // ---- placement ------------------------------------------------------------------------------------
 var AcousticsPlacement::toVar() const
 {
+    auto withExtent = [this](var o) {
+        if (!extent.any())
+            return o;
+        auto* d = o.getDynamicObject();
+        d->setProperty("width", static_cast<double>(extent.width));
+        d->setProperty("depth", static_cast<double>(extent.depth));
+        d->setProperty("height", static_cast<double>(extent.height));
+        d->setProperty("widthAxis", static_cast<double>(extent.widthAxis));
+        d->setProperty("emitters", extent.emitters);
+        d->setProperty("stereoIn", extent.stereoIn);
+        return o;
+    };
     if (named())
-        return pr::makeObject({ { "position", position } });
+        return withExtent(pr::makeObject({ { "position", position } }));
     auto r4 = [](float v) { return std::round(static_cast<double>(v) * 1e4) / 1e4; }; // no float noise in replies / files
     auto o = pr::makeObject({ { "x", r4(x) }, { "y", r4(y) }, { "z", r4(z) }, { "az", r4(az) }, { "el", r4(el) } });
     if (directivity.isNotEmpty())
         o.getDynamicObject()->setProperty("directivity", directivity);
-    return o;
+    return withExtent(o);
 }
 
 std::optional<AcousticsPlacement> AcousticsPlacement::fromVar(const var& v, String& error)
@@ -54,6 +75,43 @@ std::optional<AcousticsPlacement> AcousticsPlacement::fromVar(const var& v, Stri
     {
         error = "placement must be an object {position} or {x, y, z, az}";
         return std::nullopt;
+    }
+    for (const char* k : { "width", "depth", "height" })
+        if (v.hasProperty(k))
+        {
+            if (!(v[k].isDouble() || v[k].isInt() || v[k].isInt64()) || !finiteIn(v[k], 0.0, 40.0))
+            {
+                error = String("'") + k + "' must be a number of metres, 0..40 (extent of a section)";
+                return std::nullopt;
+            }
+            (k[0] == 'w' ? p.extent.width : k[0] == 'd' ? p.extent.depth : p.extent.height) = static_cast<float>(static_cast<double>(v[k]));
+        }
+    if (v.hasProperty("widthAxis"))
+    {
+        if (!(v["widthAxis"].isDouble() || v["widthAxis"].isInt() || v["widthAxis"].isInt64()) || !finiteIn(v["widthAxis"], -100000.0, 100000.0))
+        {
+            error = "'widthAxis' must be a number (degrees)";
+            return std::nullopt;
+        }
+        p.extent.widthAxis = static_cast<float>(static_cast<double>(v["widthAxis"]));
+    }
+    if (v.hasProperty("emitters"))
+    {
+        if (!(v["emitters"].isInt() || v["emitters"].isInt64()) || static_cast<int>(v["emitters"]) < 0 || static_cast<int>(v["emitters"]) > 8)
+        {
+            error = "'emitters' must be an integer 0..8 (0 = automatic)";
+            return std::nullopt;
+        }
+        p.extent.emitters = static_cast<int>(v["emitters"]);
+    }
+    if (v.hasProperty("stereoIn"))
+    {
+        if (!v["stereoIn"].isBool())
+        {
+            error = "'stereoIn' must be true or false";
+            return std::nullopt;
+        }
+        p.extent.stereoIn = static_cast<bool>(v["stereoIn"]);
     }
     const bool hasPos = v.hasProperty("position") && v["position"].toString().isNotEmpty();
     const bool hasXyz = v.hasProperty("x") || v.hasProperty("y") || v.hasProperty("z");
@@ -825,7 +883,7 @@ void AcousticsService::rebuildLocked()
 bool AcousticsService::attachLocked(const String& token, const AcousticsPlacement& p, int slot, String& error)
 {
 #if DELTA_WITH_ACOUSTICS
-    const int id = dacoust_live_add_source_ex(live->l, p.named() ? p.position.toRawUTF8() : nullptr, p.x, p.y, p.z, p.az, p.el, p.directivity.isNotEmpty() && !p.named() ? p.directivity.toRawUTF8() : nullptr);
+    const int id = addToLibrary(live->l, p);
     if (id < 0)
     {
         error = libMessage(dacoust_live_last_error(live->l));
@@ -1569,15 +1627,15 @@ var AcousticsService::sourceSet(const String& token, const AcousticsPlacement& p
                 if (!attachLocked(token, p, *slot, error))
                     pr::fail(pr::err::invalidField, "cannot place '" + token + "': " + error);
             }
-            else if (it->second.placed.named() && p.named() && it->second.placed.position == p.position && !it->second.pending)
+            else if (it->second.placed.named() && p.named() && it->second.placed.position == p.position && it->second.placed.extent == p.extent && !it->second.pending)
             {
                 // already there
             }
-            else if (p.named() || it->second.placed.named())
+            else if (p.named() || it->second.placed.named() || !(p.extent == it->second.placed.extent))
             {
                 // A named position (or leaving one) is a new source: the old one is removed once the new one is routed.
                 const int oldId = it->second.id;
-                const int id = dacoust_live_add_source_ex(live->l, p.named() ? p.position.toRawUTF8() : nullptr, p.x, p.y, p.z, p.az, p.el, p.directivity.isNotEmpty() && !p.named() ? p.directivity.toRawUTF8() : nullptr);
+                const int id = addToLibrary(live->l, p);
                 if (id < 0)
                     pr::fail(pr::err::invalidField, "cannot place '" + token + "': " + libMessage(dacoust_live_last_error(live->l)));
                 it->second.id = id;
