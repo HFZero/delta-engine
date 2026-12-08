@@ -61,7 +61,7 @@ This is a summary for the next thread. Live details are on the Owner's Mac under
 
 ## Next steps (proposed order)
 
-1. Horn (`V_Hn_1` or `V_Flghn_1`) and piano (`ARTU_Pno_1`, Arturia Piano V3, approved) in the test set, each with a CC map and init events.
+1. Horn (`V_Hn_1` or `V_Flghn_1`) and piano (`STE_Pno_1`, HALion Sonic; `ARTU_Pno_1` retired 2026-12-08) in the test set, each with a CC map and init events.
 2. Workstation recording through Acoustics.
 3. An XY component in Delta Remote. This needs the Owner's OK to add it to the closed catalogue.
 4. A PC instrument over the network (SWAM strings with real bow pressure).

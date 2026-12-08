@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Start the M1 Delta Engine (performer build) on run/m1.sock and restore the instruments, then the flute performer.
+# Start the M1 Delta Engine (performer build) on run/m1.sock and restore the instruments, then every performer in performers/ (no hard-coded list; ARTU_Pno_1 retired).
 # Usage: start-m1-performer.sh [buffer=64]
 setopt NO_BG_NICE
 B=${1:-64}; E=/Users/work/DELTA-Agent-Lab/delta-engine-m0; R=/Users/work/DELTA-Agent-Lab/delta-engine-repo
@@ -11,10 +11,28 @@ fi
 nohup $BUILD/delta-engine_artefacts/Release/delta-engine.app/Contents/MacOS/delta-engine --socket $E/run/m1.sock \
   --state-dir $E/run/state --sample-rate 48000 --buffer-size $B --acoustics-dir /Users/work/Documents/VSC/delta-acoustics > $E/run/engine-m1.log 2>&1 &
 echo $! > $E/run/engine-m1.pid; sleep 3
-for t in SM_Vc_Solo V_Fl_1 V_Hn_1 STE_Pno_1 ARTU_Pno_1 IR_Fl_Cls IR_Fl_Ext IR_Fl_Trns; do
+# Restore every instrument that a performer in performers/ uses (tokens read from the definitions),
+# plus standalone instruments that are not part of a performer yet. Missing state files are skipped.
+EXTRA_TOKENS=(V_Hn_1 STE_Pno_1)
+TOKENS=($(python3 - $R/performers <<'PY'
+import json, glob, sys
+seen = []
+for f in sorted(glob.glob(sys.argv[1] + "/*.performer.json")):
+    for part in json.load(open(f)).get("parts", []):
+        t = part.get("token")
+        if t and t not in seen:
+            seen.append(t)
+print(" ".join(seen))
+PY
+) $EXTRA_TOKENS)
+for t in $TOKENS; do
   [[ -f $E/run/state/$t.state.json ]] && call "{\"id\":2,\"cmd\":\"instrument.state.restore\",\"token\":\"$t\"}"
 done
-call "{\"id\":3,\"cmd\":\"performer.load\",\"name\":\"flute_1\",\"path\":\"$R/performers/flute_1.performer.json\"}"
-call '{"id":4,"cmd":"performer.init","name":"flute_1"}'
+# Load and initialise every performer found in performers/.
+for f in $R/performers/*.performer.json; do
+  n=${${f:t}%.performer.json}
+  call "{\"id\":3,\"cmd\":\"performer.load\",\"name\":\"$n\",\"path\":\"$f\"}"
+  call "{\"id\":4,\"cmd\":\"performer.init\",\"name\":\"$n\"}"
+done
 call '{"id":5,"cmd":"events.schedule","token":"SM_Vc_Solo","events":[{"at":"now","type":"cc","channel":1,"controller":11,"value":70}]}' >/dev/null
 call '{"id":6,"cmd":"acoustics.status"}'
