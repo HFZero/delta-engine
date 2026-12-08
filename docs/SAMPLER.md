@@ -44,6 +44,8 @@ and techniques never reach it. New event type for `performer.events.schedule`:
 
 Resolved to `noteOn` on the slot of `id` (first sampler part unless `part`); `until` sends a stopping `noteOff` (velocity 1) at that
 sample, otherwise the sound plays to its end. The routed reply entry is `{index, part, sound, channel, note, velocity}`.
+`{"type":"soundStop","at":N,"id":"<sound id>","part"?}` sends only the stopping `noteOff` (velocity 1) for that sound (used by
+the sequencer when a lane stops). Same errors.
 Errors: `invalid_field` (no sampler part, unknown sound), `not_loaded`.
 
 Not in stage 1: gate / loop modes, per-event pitch, effect slots, CDP / spectral processing (later stages, run offline by DELTA).

@@ -243,4 +243,7 @@ TEST_CASE("performer: audio layer plays `sound` events through the same output",
     auto gain = r.send(R"({"id":4,"cmd":"performer.events.schedule","name":"p","events":[{"at":2000,"type":"sound","id":"frozen","gain_db":-6,"until":2100}]})");
     REQUIRE(isOk(gain));
     CHECK(static_cast<int>(gain["routed"][0]["velocity"]) == 64);
+    auto stop = r.send(R"({"id":5,"cmd":"performer.events.schedule","name":"p","events":[{"at":2200,"type":"soundStop","id":"frozen"}]})");
+    REQUIRE(isOk(stop));
+    CHECK(static_cast<int>(stop["accepted"]) == 1);
 }

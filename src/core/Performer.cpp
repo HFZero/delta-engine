@@ -683,7 +683,7 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                 setAt(e, at);
                 toAll(e);
             }
-            else if (type == "sound")
+            else if (type == "sound" || type == "soundStop")
             {
                 // Audio layer: `{"type":"sound","at":N,"id":"<sound id>","part"?:"<sampler token>","gain_db"?:<=0,"until"?:N}`.
                 const auto id = pr::requireString(ev, "id");
@@ -719,8 +719,14 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                     vel = juce::jlimit(1, 127, static_cast<int>(std::lround(127.0 * std::pow(10.0, *db / 20.0))));
                 }
                 auto& o = out[static_cast<size_t>(pi)];
-                o.add(note("noteOn", at, info.channel, info.note, vel));
-                if (pr::has(ev, "until"))
+                if (type == "soundStop")
+                    o.add(note("noteOff", at, info.channel, info.note, 1)); // `soundStop`: stop with a release fade, no noteOn
+                else
+                    o.add(note("noteOn", at, info.channel, info.note, vel));
+                if (type == "soundStop")
+                {
+                }
+                else if (pr::has(ev, "until"))
                 {
                     const auto until = pr::requireInt(ev, "until", at + 1, std::numeric_limits<juce::int64>::max() / 2);
                     o.add(note("noteOff", until, info.channel, info.note, 1)); // velocity 1 = stop with a release fade
@@ -731,7 +737,7 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                                             { "note", info.note }, { "velocity", vel } }));
             }
             else
-                pr::fail(pr::err::invalidField, "'type' must be noteOn, noteOff, cc, pitchBend, sound or technique");
+                pr::fail(pr::err::invalidField, "'type' must be noteOn, noteOff, cc, pitchBend, sound, soundStop or technique");
         }
         catch (pr::ProtocolError& e)
         {
