@@ -33,6 +33,10 @@
     {
       "controller": 14,
       "value": 0
+    },
+    {
+      "controller": 34,
+      "value": 0
     }
   ]
 }
