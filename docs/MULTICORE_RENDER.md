@@ -1,4 +1,4 @@
-# Multi-core render: design (2026-12-08, proposal, awaiting the Owner's acceptance)
+# Multi-core render: design (2026-12-08, option A accepted by the Owner 2026-12-08)
 
 ## Problem
 
