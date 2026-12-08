@@ -104,6 +104,10 @@ public:
     std::optional<int> slotOf(const juce::String& token) const;
     /** `engine.latency`: the live-play latency probe (see LatencyProbe.h), optionally reset afterwards. */
     juce::var latency(bool reset);
+    /** engine.status.sleep / engine.sleep.set reply: plugin sleep settings and counters. */
+    juce::var sleepSummary() const;
+    /** engine.sleep.set: changes the given fields (enabled, thresholdDb, holdMs), keeps the rest. */
+    juce::var sleepSet(const juce::var& params);
     juce::var scheduleEvents(const juce::String& token, const juce::var& events);
 
     // ---- deep parameters (instrument.params.*) ----------------------------------------------

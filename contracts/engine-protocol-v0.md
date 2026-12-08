@@ -92,6 +92,7 @@ Result:
 | `acoustics` | object | `{available, enabled, hall, mode, sources, cpuLoad}`, see "DELTA Acoustics" |
 | `appMode` | string | `"accessory"` (background agent: no Dock icon, no menu bar; the default) or `"regular"` (ordinary app: Dock icon, windows can be focused); see `engine.app.mode.set` |
 | `master` | object | `{gainDb, muted, limiter:{enabled, ceilingDb, latencySamples, grMaxDb}, meter}`, see "Master output" |
+| `sleep` | object | `{enabled, thresholdDb, holdMs, sleeping, instruments, sleeps, wakes}`: plugin sleep settings, `sleeping` = instruments not rendered in the most recent audio block, `instruments` = instruments loaded, `sleeps` / `wakes` cumulative; see `engine.sleep.set` |
 | `counters` | object | `fifoOverflow`, `pendingOverflow`, `staleEvents`, `paramEventsStale`, `lateEvents`, `callbackOverruns` (cumulative; the last = audio callbacks that took longer than the buffer duration) |
 
 ### `engine.app.mode.set`
@@ -107,6 +108,23 @@ focused) is for setup sessions; switch back to `"accessory"` afterwards. The sam
 Result: `{"appMode":"regular"|"accessory","native":bool}`. `native` is true where the engine really changes the OS
 activation policy (macOS, via `Process::setDockIconVisible`); elsewhere the switch is a no-op, `native` is false and only
 the reported `appMode` changes. Errors: `missing_field`, `invalid_field` (any other `mode`, case-sensitive).
+
+### `engine.sleep.set`
+
+Request: `{"cmd":"engine.sleep.set","enabled":true,"thresholdDb":-90,"holdMs":1000}` (every field optional; a field
+left out keeps its value; no field = just read). Result: the `engine.status.sleep` object.
+
+Plugin sleep (on by default, -90 dBFS, 1000 ms). The audio thread skips an instrument's `processBlock` while it
+sleeps; its output is exact silence. An instrument **falls asleep** when, for `holdMs` in a row, it had no held notes
+(note on without its note off; CC 120 / 123 end held notes), received no MIDI or parameter event, and the peak of its
+main output stayed at or below `thresholdDb` (so a release / sample tail is always rendered to the end). It **wakes**
+in the very block of the first note, note off, channel-mode controller (120..127) or parameter event, which is
+delivered at its exact sample offset. Controllers 0..119 and pitch bend do **not** wake it: the latest value per channel
+and controller is kept and replayed at offset 0 of the waking block, ahead of the waking event (so e.g. a modelled
+instrument sees its CC11 before the note). `played` records are emitted for deferred events as usual. Disabling wakes
+every sleeping instrument (with the replay) from the next block. The acoustics (reverb) is always rendered.
+Errors: `invalid_field` (`enabled` not a bool, `thresholdDb` outside -200..0, `holdMs` not an integer in 0..600000).
+See `docs/PLUGIN_SLEEP.md`.
 
 ### `engine.latency`
 

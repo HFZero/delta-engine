@@ -83,6 +83,7 @@ private:
     std::array<Voice, numVoices> voices;
     std::array<float, 16> pitchBend {}; // semitones, per channel
     std::array<float, 16> volume {};    // CC7, 0..1, per channel
+    std::array<float, 16> expression {}; // CC11, 0..1, per channel (like a modelled instrument: 0 = silent)
     double sr = 48000.0;
     float attackInc = 0.01f, releaseDec = 0.001f;
     std::uint64_t ageCounter = 0;

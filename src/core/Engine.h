@@ -30,7 +30,11 @@ struct EngineConfig
     static constexpr int playedFifoCapacity = 16384;   // "played" records audio thread -> event hub
     static constexpr int pendingCapacity = 8192;       // scheduled, not yet due (audio thread heap)
     static constexpr int maxEventsPerBlockPerInstrument = 1024;
-    static constexpr int midiReserveBytes = 16 * 1024; // >= 1024 events * 9 bytes
+    /** Per-instrument MIDI buffer reserve: room for maxEventsPerBlockPerInstrument routed events plus a full replay of
+        the controllers deferred while the instrument slept (16 channels * 120 controllers + 16 pitch bends), 9 bytes each. */
+    static constexpr int maxDeferredReplay = 16 * 120 + 16;
+    static constexpr int midiReserveBytes = 32 * 1024;
+    static_assert(midiReserveBytes >= (maxEventsPerBlockPerInstrument + maxDeferredReplay) * 9, "MIDI reserve too small");
     /** A processing chunk is split at parameter-event sample offsets into at most this many sub-blocks;
         parameter events beyond that are applied together at the last split point (see docs, "param" events). */
     static constexpr int maxSubBlocks = 32;
@@ -110,12 +114,38 @@ public:
     };
 
     juce::MidiBuffer midi;
-    int midiCount = 0;                       // midi + param events routed this chunk (bounded)
+    int midiCount = 0;                       // events routed this chunk (deferred controllers not included)                       // midi + param events routed this chunk (bounded)
     std::unique_ptr<ParamEvent[]> paramEvents; // preallocated, maxEventsPerBlockPerInstrument entries
     int paramCount = 0;
 
+    // ---- sleep (audio thread only; see docs/PLUGIN_SLEEP.md) --------------------------------------------------
+    /** True while processBlock() is skipped: no held notes, no MIDI and output below the threshold for the hold time. */
+    bool isAsleep() const noexcept { return asleep; }
+    /** Notes currently held (note on seen, note off not yet), over all channels. */
+    int heldNoteCount() const noexcept { return heldCount; }
+
 private:
     friend class Engine;
+    /** Tracks held notes for a MIDI event that is delivered to the plugin. */
+    void trackNote(EventType type, std::uint8_t channel, std::uint8_t note, std::uint16_t velocity) noexcept;
+    void trackControllerDelivered(std::uint8_t channel, std::uint8_t controller) noexcept;
+    /** Stores a controller / pitch bend that arrived while asleep (latest value per channel and controller). */
+    void defer(const ScheduledEvent& ev) noexcept;
+    /** Leaves sleep: the deferred controllers go into `midi` at offset 0, ahead of anything routed later. */
+    void wake() noexcept;
+    /** After a rendered chunk: counts quiet samples and falls asleep after `holdSamples` of them. True if it fell asleep. */
+    bool updateSleep(int numSamples, float threshold, std::int64_t holdSamples) noexcept;
+
+    bool asleep = false;
+    std::int64_t quietSamples = 0;
+    std::array<std::uint64_t, 32> held {};      // 16 channels * 128 notes
+    int heldCount = 0;
+    std::array<std::uint8_t, 16 * 120> ccValue {};
+    std::array<std::uint64_t, 32> ccDirty {};   // bit (channel * 128 + controller), controllers 0..119
+    std::array<std::uint16_t, 16> bendValue {};
+    std::uint16_t bendDirty = 0;
+    bool anyDeferred = false;
+
     void renderBlockRaw(int numSamples, std::atomic<std::uint64_t>& staleParams) noexcept;
     std::unique_ptr<juce::AudioProcessor> proc;
     // Parameter-table snapshot: owner is touched on the message thread only; the audio thread reads `paramPtr`
@@ -182,6 +212,24 @@ public:
     /** Audio callbacks whose processing took longer than the buffer duration (cumulative). */
     std::uint64_t callbackOverrunCount() const { return callbackOverruns.load(std::memory_order_relaxed); }
 
+    // ---- plugin sleep (any thread) ---------------------------------------------------------------------------
+    struct SleepConfig
+    {
+        bool enabled = true;
+        float thresholdDb = -90.0f; // output peak (all main channels) at or below this counts as quiet
+        int holdMs = 1000;          // quiet time (no held notes, no MIDI) before the instrument sleeps
+    };
+    /** Takes effect from the next audio block. Disabling wakes every sleeping instrument. */
+    void setSleepConfig(const SleepConfig& c);
+    SleepConfig sleepConfig() const;
+    /** Instruments whose processBlock() was skipped in the most recent audio block. */
+    int sleepingCount() const { return sleepingNow.load(std::memory_order_relaxed); }
+    /** Cumulative: times an instrument fell asleep / was woken. */
+    std::uint64_t sleepCount() const { return sleeps.load(std::memory_order_relaxed); }
+    std::uint64_t wakeCount() const { return wakes.load(std::memory_order_relaxed); }
+    /** Instruments currently published to the audio thread (any thread). */
+    int liveCount() const;
+
     // ---- played stream (single consumer: the event hub thread) ----------------------
     /** While off the audio thread records nothing. */
     void setPlayedCapture(bool on) { playedCapture.store(on, std::memory_order_relaxed); }
@@ -239,6 +287,7 @@ private:
     bool waitForBlockBoundary();
     void renderChunk(float* const* out, int numChannels, int offset, int n) noexcept;
     void drainFifo() noexcept;
+    void recordPlayed(const ScheduledEvent& ev, std::int64_t at) noexcept;
     void pushPending(const ScheduledEvent& ev) noexcept;
     void publishAnchor(std::int64_t blockStart, std::int64_t hostNs) noexcept;
 
@@ -291,6 +340,12 @@ private:
     std::unique_ptr<Pending[]> heap;
     int heapCount = 0;
     std::uint64_t nextSeq = 0;
+
+    std::atomic<bool> sleepEnabled { true };
+    std::atomic<float> sleepThresholdDb { -90.0f };
+    std::atomic<int> sleepHoldMs { 1000 };
+    std::atomic<int> sleepingNow { 0 };
+    std::atomic<std::uint64_t> sleeps { 0 }, wakes { 0 };
 
     std::atomic<std::uint64_t> fifoOverflow { 0 }, pendingOverflow { 0 }, staleEvents { 0 }, staleParamEvents { 0 }, lateEvents { 0 }, callbackOverruns { 0 }, nonFiniteInstrBlocks { 0 }, nonFiniteAcousticsBlocks { 0 };
 };

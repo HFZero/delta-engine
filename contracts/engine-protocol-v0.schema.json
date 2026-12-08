@@ -95,6 +95,7 @@
         { "properties": { "cmd": { "const": "engine.status" } } },
         { "properties": { "cmd": { "const": "engine.app.mode.set" }, "mode": { "enum": ["regular", "accessory"] } }, "required": ["mode"] },
         { "properties": { "cmd": { "const": "engine.latency" }, "reset": { "type": "boolean" } } },
+        { "properties": { "cmd": { "const": "engine.sleep.set" }, "enabled": { "type": "boolean" }, "thresholdDb": { "type": "number", "minimum": -200, "maximum": 0 }, "holdMs": { "type": "integer", "minimum": 0, "maximum": 600000 } } },
         { "properties": { "cmd": { "const": "master.gain.set" }, "db": { "oneOf": [ { "type": "number", "minimum": -100, "maximum": 24 }, { "type": "null" }, { "const": "-inf" } ] } }, "required": ["db"] },
         { "properties": { "cmd": { "const": "master.limiter.set" }, "enabled": { "type": "boolean" }, "ceilingDb": { "type": "number", "minimum": -24, "maximum": 0 } }, "required": ["enabled"] },
         { "properties": { "cmd": { "const": "master.meter" }, "reset": { "type": "boolean" } } },
@@ -268,6 +269,16 @@
         "hostNowNs": { "type": "integer" },
         "callbackOverruns": { "type": "integer", "minimum": 0 },
         "tokens": { "type": "array", "items": { "$ref": "#/$defs/token" } },
+        "sleep": {
+          "type": "object",
+          "description": "engine.status.sleep and the engine.sleep.set reply",
+          "required": ["enabled", "thresholdDb", "holdMs", "sleeping", "instruments", "sleeps", "wakes"],
+          "properties": {
+            "enabled": { "type": "boolean" }, "thresholdDb": { "type": "number" }, "holdMs": { "type": "integer", "minimum": 0 },
+            "sleeping": { "type": "integer", "minimum": 0 }, "instruments": { "type": "integer", "minimum": 0 },
+            "sleeps": { "type": "integer", "minimum": 0 }, "wakes": { "type": "integer", "minimum": 0 }
+          }
+        },
         "counters": {
           "type": "object",
           "properties": {

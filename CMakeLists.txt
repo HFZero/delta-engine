@@ -172,7 +172,8 @@ add_executable(delta-engine-tests
   tests/MasterTests.cpp
   tests/NanGuardTests.cpp
   tests/AppModeTests.cpp
-  tests/PerformerTests.cpp)
+  tests/PerformerTests.cpp
+  tests/SleepTests.cpp)
 add_dependencies(delta-engine-tests delta-engine-scan)
 target_compile_definitions(delta-engine-tests PRIVATE DELTA_TEST_SCANNER="$<TARGET_FILE:delta-engine-scan>"
   DELTA_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")

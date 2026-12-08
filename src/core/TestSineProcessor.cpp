@@ -20,6 +20,7 @@ TestSineProcessor::TestSineProcessor()
                                                          juce::StringArray { "Normal", "Up 1", "Up 2" }, 0));
     addParameter(mute = new juce::AudioParameterBool(juce::ParameterID { "mute", 1 }, "Mute", false));
     volume.fill(1.0f);
+    expression.fill(1.0f);
 }
 
 void TestSineProcessor::refreshParameterList()
@@ -52,6 +53,7 @@ void TestSineProcessor::prepareToPlay(double sampleRate, int)
         v = Voice {};
     pitchBend.fill(0.0f);
     volume.fill(1.0f);
+    expression.fill(1.0f);
 }
 
 void TestSineProcessor::startVoice(int channel, int note, float velocity)
@@ -88,6 +90,8 @@ void TestSineProcessor::handleMidi(const juce::MidiMessage& m)
         pitchBend[static_cast<size_t>(ch)] = (static_cast<float>(m.getPitchWheelValue()) - 8192.0f) / 8192.0f * 2.0f;
     else if (m.isController() && m.getControllerNumber() == 7)
         volume[static_cast<size_t>(ch)] = static_cast<float>(m.getControllerValue()) / 127.0f;
+    else if (m.isController() && m.getControllerNumber() == 11)
+        expression[static_cast<size_t>(ch)] = static_cast<float>(m.getControllerValue()) / 127.0f;
     else if (m.isAllNotesOff() || m.isAllSoundOff())
         for (auto& v : voices) v.releasing = v.active;
 }
@@ -113,7 +117,7 @@ void TestSineProcessor::renderRange(juce::AudioBuffer<float>& buffer, int start,
         const auto ch = static_cast<size_t>(v.channel);
         const double freq = 440.0 * std::pow(2.0, (v.note - 69 + pitchBend[ch]) / 12.0);
         const double inc = freq * pitchScale / sr;
-        const float amp = g * v.velocity * volume[ch];
+        const float amp = g * v.velocity * volume[ch] * expression[ch];
 
         for (int i = start; i < end; ++i)
         {

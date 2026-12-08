@@ -3,6 +3,7 @@
 #include "Params.h"
 #include <cmath>
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <thread>
 
@@ -117,6 +118,116 @@ void Instrument::renderBlockRaw(int numSamples, std::atomic<std::uint64_t>& stal
         cursor = end;
         ++blocks;
     }
+}
+
+// ---------------------------------------------------------------------------------
+// Instrument: sleep bookkeeping (audio thread only, no allocation)
+// ---------------------------------------------------------------------------------
+void Instrument::trackNote(EventType type, std::uint8_t channel, std::uint8_t note, std::uint16_t velocity) noexcept
+{
+    const unsigned bit = (static_cast<unsigned>(channel & 15u) << 7) | (note & 127u);
+    auto& word = held[bit >> 6];
+    const std::uint64_t mask = std::uint64_t(1) << (bit & 63u);
+    const bool on = type == EventType::noteOn && velocity > 0;
+    if (on && (word & mask) == 0)
+    {
+        word |= mask;
+        ++heldCount;
+    }
+    else if (!on && (word & mask) != 0)
+    {
+        word &= ~mask;
+        --heldCount;
+    }
+}
+
+void Instrument::trackControllerDelivered(std::uint8_t channel, std::uint8_t controller) noexcept
+{
+    if (controller != 120 && controller != 123)
+        return; // only "all sound off" / "all notes off" end held notes
+    const auto ch = static_cast<size_t>(channel & 15u);
+    for (size_t w = ch * 2; w < ch * 2 + 2; ++w)
+    {
+        heldCount -= std::popcount(held[w]);
+        held[w] = 0;
+    }
+}
+
+void Instrument::defer(const ScheduledEvent& ev) noexcept
+{
+    const unsigned ch = ev.channel & 15u;
+    if (ev.type == EventType::pitchBend)
+    {
+        bendValue[ch] = ev.data2;
+        bendDirty = static_cast<std::uint16_t>(bendDirty | (1u << ch));
+    }
+    else
+    {
+        const unsigned bit = (ch << 7) | (ev.data1 & 127u);
+        ccValue[ch * 120 + ev.data1] = static_cast<std::uint8_t>(ev.data2 & 127u);
+        ccDirty[bit >> 6] |= std::uint64_t(1) << (bit & 63u);
+    }
+    anyDeferred = true;
+}
+
+void Instrument::wake() noexcept
+{
+    asleep = false;
+    quietSamples = 0;
+    if (!anyDeferred)
+        return;
+    // Controllers first (channel, then controller number), then pitch bends; all at offset 0. Nothing else was routed to
+    // this instrument in the current chunk while it slept, so they precede every event that follows.
+    for (unsigned ch = 0; ch < 16; ++ch)
+        for (unsigned w = ch * 2; w < ch * 2 + 2; ++w)
+        {
+            auto bits = ccDirty[w];
+            while (bits != 0)
+            {
+                const unsigned b = static_cast<unsigned>(std::countr_zero(bits));
+                bits &= bits - 1;
+                const unsigned controller = ((w & 1u) << 6) | b;
+                const juce::uint8 bytes[3] = { static_cast<juce::uint8>(0xB0 | ch), static_cast<juce::uint8>(controller),
+                                               ccValue[ch * 120 + controller] };
+                midi.addEvent(bytes, 3, 0);
+            }
+            ccDirty[w] = 0;
+        }
+    for (unsigned ch = 0; ch < 16; ++ch)
+        if ((bendDirty & (1u << ch)) != 0)
+        {
+            const juce::uint8 bytes[3] = { static_cast<juce::uint8>(0xE0 | ch), static_cast<juce::uint8>(bendValue[ch] & 0x7f),
+                                           static_cast<juce::uint8>((bendValue[ch] >> 7) & 0x7f) };
+            midi.addEvent(bytes, 3, 0);
+        }
+    bendDirty = 0;
+    anyDeferred = false;
+}
+
+bool Instrument::updateSleep(int numSamples, float threshold, std::int64_t holdSamples) noexcept
+{
+    if (midiCount > 0 || heldCount > 0)
+    {
+        quietSamples = 0;
+        return false;
+    }
+    float peak = 0.0f;
+    for (int c = 0; c < std::min(mainOuts, scratch.getNumChannels()); ++c)
+    {
+        const auto r = juce::FloatVectorOperations::findMinAndMax(scratch.getReadPointer(c), numSamples);
+        peak = std::max({ peak, -r.getStart(), r.getEnd() });
+    }
+    if (peak > threshold)
+    {
+        quietSamples = 0;
+        return false;
+    }
+    quietSamples += numSamples;
+    if (quietSamples < holdSamples)
+        return false;
+    asleep = true;
+    scratch.clear(); // from now on the instrument's output is exact silence
+    return true;
 }
 
 // ---------------------------------------------------------------------------------
@@ -267,6 +378,21 @@ int Engine::popPlayed(PlayedRecord* out, int max) noexcept
     return n1 + n2;
 }
 
+void Engine::recordPlayed(const ScheduledEvent& ev, std::int64_t at) noexcept
+{
+    if (!playedCapture.load(std::memory_order_relaxed))
+        return;
+    int s1 = 0, n1 = 0, s2 = 0, n2 = 0;
+    playedFifo.prepareToWrite(1, s1, n1, s2, n2);
+    if (n1 + n2 < 1)
+        playedDropped.fetch_add(1, std::memory_order_relaxed);
+    else
+    {
+        playedBuffer[static_cast<size_t>(s1)] = { at, ev.gen, ev.slot, ev.type, ev.channel, ev.data1, ev.data2 };
+        playedFifo.finishedWrite(1);
+    }
+}
+
 void Engine::process(float* const* out, int numChannels, int numSamples) noexcept
 {
     juce::ScopedNoDenormals noDenormals;
@@ -307,6 +433,7 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
 
     drainFifo();
 
+    const bool sleepOn = sleepEnabled.load(std::memory_order_relaxed);
     std::array<Instrument*, EngineConfig::maxInstruments> inst {};
     for (int i = 0; i < EngineConfig::maxInstruments; ++i)
     {
@@ -322,6 +449,11 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
             p->midi.clear();
             p->midiCount = 0;
             p->paramCount = 0;
+            if (p->asleep && !sleepOn)
+            {
+                p->wake(); // sleep switched off: replay what was deferred and render from this chunk on
+                wakes.fetch_add(1, std::memory_order_relaxed);
+            }
         }
     }
 
@@ -353,6 +485,23 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
         }
 
         const int offsetInBlock = std::min(sampleOffset, n - 1);
+        if (target->asleep)
+        {
+            // In a mix group (a performer's part), controllers (not the channel-mode ones, 120..127) and pitch bend do
+            // not wake a sleeping instrument: the latest value per channel and controller is kept and replayed ahead of
+            // the event that wakes it. Any other instrument (standalone, or a group leader) is woken by every event,
+            // because some plugins smooth controllers (Sample Modeling ramps CC11) and must see them in real time.
+            // Everything else (notes, channel-mode messages, parameter changes) wakes it in this very chunk.
+            if (((ev.type == EventType::cc && ev.data1 < 120) || ev.type == EventType::pitchBend)
+                && mixLeader[ev.slot].load(std::memory_order_relaxed) >= 0)
+            {
+                target->defer(ev);
+                recordPlayed(ev, blockStart + offsetInBlock);
+                continue;
+            }
+            target->wake();
+            wakes.fetch_add(1, std::memory_order_relaxed);
+        }
         if (ev.type == EventType::param)
         {
             target->paramEvents[target->paramCount++] = { offsetInBlock, ev.param, ev.paramGen, ev.value };
@@ -373,21 +522,14 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
         }
         target->midi.addEvent(bytes, 3, offsetInBlock);
         ++target->midiCount;
+        if (ev.type == EventType::noteOn || ev.type == EventType::noteOff)
+            target->trackNote(ev.type, ev.channel, ev.data1, ev.data2);
+        else if (ev.type == EventType::cc)
+            target->trackControllerDelivered(ev.channel, ev.data1);
         if (ev.probeTicket != 0 && ev.type == EventType::noteOn && ev.data2 > 0)
             latencyProbe.arm(ev.probeTicket, ev.slot, blockStart, blockStartNs, offsetInBlock, sr.load(std::memory_order_relaxed));
 
-        if (playedCapture.load(std::memory_order_relaxed))
-        {
-            int s1 = 0, n1 = 0, s2 = 0, n2 = 0;
-            playedFifo.prepareToWrite(1, s1, n1, s2, n2);
-            if (n1 + n2 < 1)
-                playedDropped.fetch_add(1, std::memory_order_relaxed);
-            else
-            {
-                playedBuffer[static_cast<size_t>(s1)] = { blockStart + offsetInBlock, ev.gen, ev.slot, ev.type, ev.channel, ev.data1, ev.data2 };
-                playedFifo.finishedWrite(1);
-            }
-        }
+        recordPlayed(ev, blockStart + offsetInBlock);
     }
 
     // Render and sum to the stereo bus. Instruments routed to an acoustics source are not mixed dry: the sink
@@ -405,6 +547,10 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
     const float* slotR[EngineConfig::maxInstruments]; // nullptr = mono
     bool consumed[EngineConfig::maxInstruments];
     bool grouped[EngineConfig::maxInstruments];
+    int sleeping = 0;
+    const float sleepThreshold = juce::Decibels::decibelsToGain(sleepThresholdDb.load(std::memory_order_relaxed), -1000.0f);
+    const auto sleepHold = static_cast<std::int64_t>(sleepHoldMs.load(std::memory_order_relaxed) * 0.001
+                                                     * sr.load(std::memory_order_relaxed));
     for (int slotIndex = 0; slotIndex < EngineConfig::maxInstruments; ++slotIndex)
     {
         slotL[slotIndex] = slotR[slotIndex] = nullptr;
@@ -412,10 +558,20 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
         auto* p = inst[static_cast<size_t>(slotIndex)];
         if (p == nullptr)
             continue;
-        const auto badBefore = p->nonFiniteBlockCount();
-        p->renderBlock(n, staleParamEvents);
-        if (p->nonFiniteBlockCount() != badBefore)
-            nonFiniteInstrBlocks.fetch_add(1, std::memory_order_relaxed);
+        if (p->asleep)
+            ++sleeping; // processBlock skipped; the scratch buffer holds silence
+        else
+        {
+            const auto badBefore = p->nonFiniteBlockCount();
+            p->renderBlock(n, staleParamEvents);
+            if (p->nonFiniteBlockCount() != badBefore)
+                nonFiniteInstrBlocks.fetch_add(1, std::memory_order_relaxed);
+            if (sleepOn && p->updateSleep(n, sleepThreshold, sleepHold))
+            {
+                sleeps.fetch_add(1, std::memory_order_relaxed);
+                ++sleeping; // counted from the block in which it fell asleep
+            }
+        }
         const auto& buf = p->output();
         const float* l = buf.getReadPointer(0);
         const float* r = buf.getReadPointer(p->mainOutputChannels() > 1 ? 1 : 0);
@@ -423,6 +579,7 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
         slotL[slotIndex] = l;
         slotR[slotIndex] = p->mainOutputChannels() > 1 ? r : nullptr;
     }
+    sleepingNow.store(sleeping, std::memory_order_relaxed);
     if (groupBuf != nullptr && static_cast<size_t>(n) <= groupBufBlock)
         for (int slotIndex = 0; slotIndex < EngineConfig::maxInstruments; ++slotIndex)
         {
@@ -560,6 +717,18 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
     pos.store(blockEnd, std::memory_order_release);
 }
 
+void Engine::setSleepConfig(const SleepConfig& c)
+{
+    sleepThresholdDb.store(std::clamp(c.thresholdDb, -200.0f, 0.0f));
+    sleepHoldMs.store(std::clamp(c.holdMs, 0, 600000));
+    sleepEnabled.store(c.enabled);
+}
+
+Engine::SleepConfig Engine::sleepConfig() const
+{
+    return { sleepEnabled.load(), sleepThresholdDb.load(), sleepHoldMs.load() };
+}
+
 bool Engine::setAcousticsSink(AcousticsSink* sink)
 {
     acousticsSink.store(sink); // seq_cst
@@ -661,6 +830,15 @@ void Engine::publishParamTable(Instrument& instrument, std::shared_ptr<const Par
     if (!waitForBlockBoundary())
         (void) new std::shared_ptr<const ParamTable>(std::move(old)); // audio thread stuck: leak rather than free in use
     // else: `old` is released here, on the message thread, after the audio thread has passed a block boundary
+}
+
+int Engine::liveCount() const
+{
+    int n = 0;
+    for (auto& l : live)
+        if (l.load(std::memory_order_relaxed) != nullptr)
+            ++n;
+    return n;
 }
 
 int Engine::attachedCount() const
