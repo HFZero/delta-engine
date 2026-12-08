@@ -248,3 +248,26 @@ TEST_CASE("performer: a technique whose part is not loaded plays on a loaded par
     CHECK(ok["routed"][0]["part"].toString() == "A");
     CHECK_FALSE(ok["routed"][0].hasProperty("unloaded"));
 }
+
+TEST_CASE("timbre: CC90-93 of a part are dropped unless they come from the timbre writer", "[performer][timbre]")
+{
+    Rig r;
+    auto sink = std::make_shared<Sink>();
+    r.hub.subscribe(sink, delta::topic::played);
+    REQUIRE(isOk(r.load("A")));
+    REQUIRE(isOk(r.send(R"({"id":3,"cmd":"instrument.cc.drop.set","token":"A","controllers":[90,91,92,93]})")));
+    // Direct events.schedule: foreign CC91 is dropped, the timbre writer's CC91 and any other CC pass.
+    auto reply = r.send(R"({"id":4,"cmd":"events.schedule","token":"A","events":[
+        {"at":"now","type":"cc","channel":1,"controller":91,"value":10},
+        {"at":"now","type":"cc","channel":1,"controller":91,"value":20,"source":"timbre"},
+        {"at":"now","type":"cc","channel":1,"controller":11,"value":30}]})");
+    REQUIRE(isOk(reply));
+    flush(r);
+    const auto a = sink->played("A", 2);
+    REQUIRE(a.size() == 2);
+    CHECK(static_cast<int>(a[0]["controller"]) == 91);
+    CHECK(static_cast<int>(a[0]["value"]) == 20);
+    CHECK(static_cast<int>(a[1]["controller"]) == 11);
+    // Clearing the list lets everything through again.
+    REQUIRE(isOk(r.send(R"({"id":5,"cmd":"instrument.cc.drop.set","token":"A","controllers":[]})")));
+}
