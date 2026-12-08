@@ -1,6 +1,7 @@
 #include "AllocCounter.h"
 #include "Rig.h"
 #include "core/RenderClock.h"
+#include <catch2/catch_approx.hpp>
 #include <atomic>
 #include <chrono>
 #include <thread>
