@@ -119,9 +119,10 @@ sleeps; its output is exact silence. An instrument **falls asleep** when, for `h
 (note on without its note off; CC 120 / 123 end held notes), received no MIDI or parameter event, and the peak of its
 main output stayed at or below `thresholdDb` (so a release / sample tail is always rendered to the end). It **wakes**
 in the very block of the first note, note off, channel-mode controller (120..127) or parameter event, which is
-delivered at its exact sample offset. Controllers 0..119 and pitch bend do **not** wake it: the latest value per channel
-and controller is kept and replayed at offset 0 of the waking block, ahead of the waking event (so e.g. a modelled
-instrument sees its CC11 before the note). `played` records are emitted for deferred events as usual. Disabling wakes
+delivered at its exact sample offset. Controllers 0..119 and pitch bend wake a standalone instrument or a mix-group
+leader too (some plugins smooth controllers, e.g. Sample Modeling CC11, and must receive them in real time), but **not**
+a performer part (mix-group follower): for a part the latest value per channel and controller is kept and replayed at
+offset 0 of the waking block, ahead of the waking event (so the part sees its CC11 / CC1 before the note). `played` records are emitted for deferred events as usual. Disabling wakes
 every sleeping instrument (with the replay) from the next block. The acoustics (reverb) is always rendered.
 Errors: `invalid_field` (`enabled` not a bool, `thresholdDb` outside -200..0, `holdMs` not an integer in 0..600000).
 See `docs/PLUGIN_SLEEP.md`.
