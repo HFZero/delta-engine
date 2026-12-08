@@ -97,6 +97,8 @@ public:
     void renderBlock(int numSamples, std::atomic<std::uint64_t>& staleParams) noexcept;
     const juce::AudioBuffer<float>& output() const { return scratch; }
     int mainOutputChannels() const { return mainOuts; }
+    /** Blocks in which the plugin produced NaN / inf / absurd values (the block was replaced by silence). Cumulative. */
+    std::uint64_t nonFiniteBlockCount() const { return nonFiniteBlocks.load(std::memory_order_relaxed); }
 
     /** A parameter change due inside the current chunk (offset in samples from the chunk start). */
     struct ParamEvent
@@ -114,6 +116,7 @@ public:
 
 private:
     friend class Engine;
+    void renderBlockRaw(int numSamples, std::atomic<std::uint64_t>& staleParams) noexcept;
     std::unique_ptr<juce::AudioProcessor> proc;
     // Parameter-table snapshot: owner is touched on the message thread only; the audio thread reads `paramPtr`
     // (once per block) and never takes ownership. Swapped by Engine::publishParamTable().
@@ -122,6 +125,7 @@ private:
     juce::MidiBuffer segmentMidi;            // per-sub-block MIDI (preallocated)
     juce::AudioBuffer<float> scratch;
     int mainOuts = 2;
+    std::atomic<std::uint64_t> nonFiniteBlocks { 0 };
 };
 
 class Engine
@@ -171,6 +175,10 @@ public:
     /** Param events dropped because the parameter table they were resolved against was replaced. */
     std::uint64_t paramEventsStaleCount() const { return staleParamEvents.load(); }
     std::uint64_t lateEventCount() const { return lateEvents.load(); }
+    /** Instrument blocks silenced because the plugin output was NaN / inf / absurd (all instruments, cumulative). */
+    std::uint64_t nonFiniteInstrumentBlockCount() const { return nonFiniteInstrBlocks.load(std::memory_order_relaxed); }
+    /** Acoustics blocks silenced because the sink output was NaN / inf / absurd (cumulative). */
+    std::uint64_t nonFiniteAcousticsBlockCount() const { return nonFiniteAcousticsBlocks.load(std::memory_order_relaxed); }
     /** Audio callbacks whose processing took longer than the buffer duration (cumulative). */
     std::uint64_t callbackOverrunCount() const { return callbackOverruns.load(std::memory_order_relaxed); }
 
@@ -284,7 +292,7 @@ private:
     int heapCount = 0;
     std::uint64_t nextSeq = 0;
 
-    std::atomic<std::uint64_t> fifoOverflow { 0 }, pendingOverflow { 0 }, staleEvents { 0 }, staleParamEvents { 0 }, lateEvents { 0 }, callbackOverruns { 0 };
+    std::atomic<std::uint64_t> fifoOverflow { 0 }, pendingOverflow { 0 }, staleEvents { 0 }, staleParamEvents { 0 }, lateEvents { 0 }, callbackOverruns { 0 }, nonFiniteInstrBlocks { 0 }, nonFiniteAcousticsBlocks { 0 };
 };
 
 } // namespace delta

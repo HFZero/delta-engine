@@ -29,6 +29,7 @@ struct MeterReading
     float peakDb[maxChannels] {};   // dBFS of the output (after limiter), floor -150
     float rmsDb[maxChannels] {};
     std::uint64_t clips = 0;        // samples above 0 dBFS (after gain, before the limiter), per channel, cumulative since reset
+    std::uint64_t nonFinite = 0;    // samples that were NaN / inf / beyond +-1e6 on arrival at the master and were replaced by 0, cumulative
     float limiterGrMaxDb = 0.0f;    // largest limiter gain reduction since the last read / reset, dB (>= 0)
 };
 
@@ -55,6 +56,8 @@ public:
     MeterReading read(bool reset);
     /** Window accumulators used by the "meter" topic (consumed by one reader: the event hub). */
     MeterReading takeWindow();
+    /** Samples replaced by silence by the always-on sanitizer (NaN / inf / beyond +-1e6), cumulative. */
+    std::uint64_t nonFiniteSampleCount() const { return nonFiniteCount.load(std::memory_order_relaxed); }
 
     // ---- audio thread ----
     void process(float* const* out, int numChannels, int offset, int n) noexcept;
@@ -82,6 +85,7 @@ private:
 
     Acc hold, window;
     std::atomic<std::uint64_t> clipCount { 0 };
+    std::atomic<std::uint64_t> nonFiniteCount { 0 };
 };
 
 class MasterService
