@@ -13,9 +13,15 @@ INSTR = {"violin": ("Vln", ["Vln1", "Vln2"]), "viola": ("Vla", ["Vla"]), "cello"
 # Chamber divisi lanes A/B/C are separate instances (Owner, 2026-12-08); plain "Ch" goes to lane A.
 LAYERS = {"En": ("Ens", ["Ens"], "Ensemble"), "ChA": ("Ch", ["Ch", "SecA"], "Chamber lane A"),
           "ChB": ("Ch", ["SecB"], "Chamber lane B"), "ChC": ("Ch", ["SecC"], "Chamber lane C")}
-UNVER = ["Keyswitch numbers and controller-selected attacks are taken from the verified SOLO profile of the same script (v2.0.4), not exercised on the Ensemble / Chamber instances in the engine.",
+# Keyswitch base of the Ensemble / Chamber instances: in the Owner's template the keyswitch notes of these instances are moved
+# down by stock Kontakt note-transformer scripts (used for Divisimate), so their reset keyswitch C sits at MIDI note 0 in every group,
+# not where the manual / the solo instances have it (violin, viola C1 = 36; cello C0 = 24; bass solo 12). Measured 2026-12-08 on all 10
+# instances (scan of C = 0..48, then E / F / F# / G at C = 0: tremolo, pizzicato, col legno, harmonics respond;
+# DELTA-Agent-Lab/string-sections/section-demo/ks_confirm.txt). The solo keyswitch notes are moved by (KS_BASE - solo reset note).
+KS_BASE = 0
+UNVER = ["Keyswitch numbers come from the verified SOLO profile of the same script (v2.0.4), moved to the measured base KS_BASE (C = MIDI 0) of the Owner's Ensemble / Chamber instances; Ord / Trem / Pizz / CLeg / Harm checked on all 10 instances in the engine (2026-12-08), Leg / Det and the controller-selected attacks not.",
          "Techniques of the solo profile that Ensemble / Chamber may not have (Port, Poly, Leg_cresc) are left out; Stac is not offered (inferred only in the library profile).",
-         "Contrabass: the solo bass keyswitch numbers (12..19) are used; the Ensemble / Chamber bass was not checked. Measured 2026-12-08: MIDI note 33 is silent in both Db patches (40 and 47 play).",
+         "Contrabass: harmonics (G) changes the level but showed no octave jump at MIDI 43; to be checked by ear. MIDI note 33 is silent in both Db patches (40 and 47 play).",
          "Vibrato: CC1 as on the solo (Chamber); the vendor CC list gives CC99 for the Ensemble, not sent here.",
          "Level: at the same CC11 the Ensemble differs from the Chamber by +5.5 (Vln1) +0.8 (Vln2) -5.6 (Vla) +1.5 (Vc) -4.5 dB (Db), template settings; no per-part gain table yet."]
 
@@ -33,6 +39,12 @@ def prof(instr, layer):
     d["roles"] = {"standalone": True, "layer_of": []}
     d["load"] = {"residency": "resident", "note": "Kontakt 8 state SM_En_<group> / SM_Ch_<A|B|C>_<group> (the three lanes share the Chamber state) in the engine state directory."}
     src = {t["path"]: t for t in solo["techniques"]}
+    shift = KS_BASE - src["Ord"]["select"]["note"]   # Ord = reset keyswitch C of the solo layout
+    for t in src.values():
+        sel = t.get("select", {})
+        if sel.get("method") == "keyswitch":
+            sel["note"] += shift
+            if "before" in sel: sel["before"] += shift
     tl = []
     for s in secs:
         for p in KEEP:

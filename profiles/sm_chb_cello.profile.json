@@ -28,9 +28,9 @@
     ],
     "verified_by_owner": false,
     "unverified": [
-      "Keyswitch numbers and controller-selected attacks are taken from the verified SOLO profile of the same script (v2.0.4), not exercised on the Ensemble / Chamber instances in the engine.",
+      "Keyswitch numbers come from the verified SOLO profile of the same script (v2.0.4), moved to the measured base KS_BASE (C = MIDI 0) of the Owner's Ensemble / Chamber instances; Ord / Trem / Pizz / CLeg / Harm checked on all 10 instances in the engine (2026-12-08), Leg / Det and the controller-selected attacks not.",
       "Techniques of the solo profile that Ensemble / Chamber may not have (Port, Poly, Leg_cresc) are left out; Stac is not offered (inferred only in the library profile).",
-      "Contrabass: the solo bass keyswitch numbers (12..19) are used; the Ensemble / Chamber bass was not checked. Measured 2026-12-08: MIDI note 33 is silent in both Db patches (40 and 47 play).",
+      "Contrabass: harmonics (G) changes the level but showed no octave jump at MIDI 43; to be checked by ear. MIDI note 33 is silent in both Db patches (40 and 47 play).",
       "Vibrato: CC1 as on the solo (Chamber); the vendor CC list gives CC99 for the Ensemble, not sent here.",
       "Level: at the same CC11 the Ensemble differs from the Chamber by +5.5 (Vln1) +0.8 (Vln2) -5.6 (Vla) +1.5 (Vc) -4.5 dB (Db), template settings; no per-part gain table yet."
     ]
@@ -65,7 +65,7 @@
       "support": "native",
       "select": {
         "method": "keyswitch",
-        "note": 24,
+        "note": 0,
         "velocity": 127
       },
       "overlap": "global_state",
@@ -77,7 +77,7 @@
       "support": "native",
       "select": {
         "method": "keyswitch",
-        "note": 24,
+        "note": 0,
         "velocity": 127
       },
       "overlap": "global_state",
@@ -89,9 +89,9 @@
       "support": "native",
       "select": {
         "method": "keyswitch",
-        "note": 26,
+        "note": 2,
         "velocity": 127,
-        "before": 24
+        "before": 0
       },
       "overlap": "global_state",
       "note": "D0: bow change / detache mode (or CC64)."
@@ -102,9 +102,9 @@
       "support": "native",
       "select": {
         "method": "keyswitch",
-        "note": 28,
+        "note": 4,
         "velocity": 127,
-        "before": 24
+        "before": 0
       },
       "overlap": "global_state",
       "note": "E0: automated tremolo, rate CC19."
@@ -115,9 +115,9 @@
       "support": "native",
       "select": {
         "method": "keyswitch",
-        "note": 29,
+        "note": 5,
         "velocity": 127,
-        "before": 24
+        "before": 0
       },
       "overlap": "global_state",
       "note": "F0: dynamics by velocity, slap above 110."
@@ -128,9 +128,9 @@
       "support": "native",
       "select": {
         "method": "keyswitch",
-        "note": 30,
+        "note": 6,
         "velocity": 127,
-        "before": 24
+        "before": 0
       },
       "overlap": "global_state",
       "note": "F#0: col legno."
@@ -141,9 +141,9 @@
       "support": "native",
       "select": {
         "method": "keyswitch",
-        "note": 31,
+        "note": 7,
         "velocity": 127,
-        "before": 24
+        "before": 0
       },
       "overlap": "global_state",
       "note": "G0: natural / artificial harmonics, sounding one octave higher than the played key."
