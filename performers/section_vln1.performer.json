@@ -1,0 +1,26 @@
+{
+  "name": "section_vln1",
+  "leader": "SM_En_Vln1",
+  "channel": 1,
+  "default": "Ord",
+  "parts": [
+    {
+      "token": "SM_En_Vln1",
+      "profilePath": "../profiles/sm_en_violin.profile.json"
+    },
+    {
+      "token": "SM_Ch_Vln1",
+      "profilePath": "../profiles/sm_ch_violin.profile.json"
+    }
+  ],
+  "init": [
+    {
+      "controller": 11,
+      "value": 70
+    },
+    {
+      "controller": 1,
+      "value": 40
+    }
+  ]
+}
