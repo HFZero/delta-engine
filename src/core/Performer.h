@@ -43,6 +43,7 @@ struct PerformerTechnique
 struct PerformerPart
 {
     juce::String token;
+    bool sampler = false;              // audio layer: a built-in sampler (`kind:"sampler"`); plays `sound` events, no techniques, no controllers
     // expression
     int dynFrom = 11, dynTo = 11;
     bool dynForwardOriginal = false;   // also send the original CC11 (only meaningful when dynTo != dynFrom)

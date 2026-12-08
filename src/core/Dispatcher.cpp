@@ -1,4 +1,5 @@
 #include "Dispatcher.h"
+#include "SamplerCommands.h"
 #include <limits>
 #include <cmath>
 
@@ -172,6 +173,9 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
 
     if (cmd == "instrument.cc.drop.set")
         return controller.ccDropSet(pr::requireString(p, "token"), p.hasProperty("controllers") ? p["controllers"] : var());
+
+    if (cmd.startsWith("sampler."))
+        return handleSamplerCommand(controller, cmd, p);
 
     if (cmd == "engine.sleep.set")
         return controller.sleepSet(p);

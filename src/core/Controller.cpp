@@ -1,5 +1,6 @@
 #include "Controller.h"
 #include <exception>
+#include "SamplerProcessor.h"
 #include "TestSineProcessor.h"
 #include <chrono>
 #include <limits>
@@ -264,6 +265,9 @@ var Controller::describe(const PluginRef& ref, int timeoutMs, bool rescanBlocked
 {
     if (ref.format == "internal")
     {
+        if (ref.fileOrIdentifier == SamplerProcessor::identifier)
+            return pr::makeObject({ { "plugins", var(juce::Array<var> { PluginRef { "internal", SamplerProcessor::identifier, "Delta Sampler", "DELTA",
+                                                                                  SamplerProcessor::identifier }.toVar() }) } });
         if (ref.fileOrIdentifier != TestSineProcessor::identifier)
             pr::fail(pr::err::loadFailed, "unknown internal instrument '" + ref.fileOrIdentifier + "'");
         return pr::makeObject({ { "plugins", var(juce::Array<var> { internalPluginVar() }) } });

@@ -684,10 +684,18 @@ presets missing).
 Several loaded instruments that play as one musician, with profile-driven technique routing and controller translation;
 full description in `docs/PERFORMER.md`. Commands: `performer.define {name, leader?, channel?, default?, parts:[{token, profile|profilePath}], init?}`,
 `performer.load {name, path?}`, `performer.remove {name}`, `performer.list`, `performer.describe {name}`, `performer.init {name}`,
-`performer.events.schedule {name, events}` (events: `noteOn` with `technique`, `noteOff`, `cc`, `pitchBend`, `technique`; reply
+`performer.events.schedule {name, events}` (events: `noteOn` with `technique`, `noteOff`, `cc`, `pitchBend`, `technique`, `sound` (audio layer, see Sampler); reply
 `{accepted, routed:[{index, part, technique, path, support, exact, fallback, dropped}], keyswitches, warnings?, errors?}`).
 Errors: `invalid_field` (unknown performer, bad definition), `missing_field`, `state_error` (`performer.load`).
 
+
+### Sampler (`sampler.*`) and the performer audio layer
+
+Built-in instrument `delta.sampler` (`instrument.load` with `format:"internal"`) that plays frozen sounds (audio files) triggered by
+MIDI notes, and a `sound` event for `performer.events.schedule` (part `kind:"sampler"`). Commands: `sampler.sound.load {token, id, path,
+gain_db?, semitones?, reverse?, start?, end?, attack_ms?, release_ms?}`, `sampler.sound.set`, `sampler.sound.remove {token, id}`,
+`sampler.sound.list {token}`. Full description: `docs/SAMPLER.md`. Errors: `not_loaded`, `invalid_field`, `too_many_instruments` (no free
+sampler slot).
 
 ### Master output (`master.*`)
 

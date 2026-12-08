@@ -1,5 +1,6 @@
 #include "PluginLoader.h"
 #include "Protocol.h"
+#include "SamplerProcessor.h"
 #include "TestSineProcessor.h"
 
 namespace delta
@@ -51,6 +52,13 @@ std::unique_ptr<juce::AudioProcessor> PluginLoader::create(PluginRef& ref, const
 
     if (ref.format == "internal")
     {
+        if (ref.fileOrIdentifier == SamplerProcessor::identifier)
+        {
+            ref.name = "Delta Sampler";
+            ref.manufacturer = "DELTA";
+            ref.uid = SamplerProcessor::identifier;
+            return std::make_unique<SamplerProcessor>();
+        }
         if (ref.fileOrIdentifier != TestSineProcessor::identifier)
         {
             error = "unknown internal instrument '" + ref.fileOrIdentifier + "'";

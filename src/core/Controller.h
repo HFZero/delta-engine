@@ -58,6 +58,7 @@ public:
 
     ~Controller();
 
+    double sampleRate() const { return engine.sampleRate(); }
     void setDeviceInfo(const DeviceInfo& info);
     /** Optional: load/unload notifications and the played-stream token table. Call before serving requests. */
     void setEventHub(EventHub* h);
