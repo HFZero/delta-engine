@@ -293,11 +293,18 @@ TEST_CASE("performer: a part's transpose shifts its notes (on and off) but not t
       {"at":"now","type":"noteOn","note":40,"velocity":90},{"at":"now","type":"noteOff","note":40}]})");
     REQUIRE(isOk(reply));
     flush(r);
-    const auto t = sink->played("T", 4); // KS on, KS off, note on, note off
+    const auto t = sink->played("T", 4); // KS on/off and note on/off; the KS release may land after the note
     REQUIRE(t.size() == 4);
-    CHECK(static_cast<int>(t[0]["note"]) == 5);   // keyswitch not transposed
-    CHECK(static_cast<int>(t[2]["note"]) == 52);  // note +12
-    CHECK(static_cast<int>(t[3]["note"]) == 52);  // the noteOff follows
+    int ks = 0, notes = 0;
+    for (const auto& e : t)
+    {
+        const int n = static_cast<int>(e["note"]);
+        if (n == 5) ++ks;          // keyswitch not transposed
+        else if (n == 52) ++notes; // note +12, on and off
+    }
+    CHECK(ks == 2);
+    CHECK(notes == 2);
+    CHECK(static_cast<int>(t[0]["note"]) == 5); // the keyswitch still comes first
     auto bad = r.send(R"({"id":3,"cmd":"performer.events.schedule","name":"tp","events":[{"at":"now","type":"noteOn","note":120,"velocity":90}]})");
     CHECK(!isOk(bad)); // 132 is outside 0..127
 }
