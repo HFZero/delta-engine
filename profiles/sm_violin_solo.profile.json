@@ -50,6 +50,20 @@
         "number": 1
       },
       "note": "CC1 = vibrato intensity; CC19 rate, CC23 delay (setup in scripts/violin_cc_map.py)."
+    },
+    "timbre": {
+      "lane": "composer XY (Delta Remote)",
+      "owner": "composer",
+      "target": {
+        "type": "cc",
+        "numbers": [
+          90,
+          91,
+          92,
+          93
+        ]
+      },
+      "note": "Timbral Shaping: CC90 formant shift, CC91/92/93 gain of the 1st/2nd/3rd active bar group, 64 = neutral. Owner 2026-12-08: these four CCs belong to the composer only; performer init, profiles, humanizer and other modules never send them. Today active: the Owner's bars (preset #2, harmonics 3-9, one group) make CC91 work; CC92/93 inert until the bars are regrouped. See docs/TIMBRAL_SHAPING.md."
     }
   },
   "techniques": [

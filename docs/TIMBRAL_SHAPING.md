@@ -1,6 +1,6 @@
 # Timbral Shaping (Sample Modeling strings): measurements, bar layout, CC ownership
 
-Status: PROPOSAL (2026-12-08). Nothing here changes code or plugin states. Measurements: Mac, M1 running, dry, CC11 80,
+Status: ownership DECIDED by the Owner 2026-12-08 (composer only, section below); bar layout accepted, bars not set yet. No code or plugin state changes. Measurements: Mac, M1 running, dry, CC11 80,
 7 pitches per instrument, median of harmonics 2..10 against CC 64, noise about +-0.3 dB.
 
 ## Measured
@@ -32,18 +32,19 @@ Procedure per instrument (viola, cello, double bass; violin preset #2 needs rewo
 Timbral Shaping page, set the three groups, save as a Timbral Shaping preset, then the engine state is re-saved
 (`instrument.state.save`), and the measurement (CC 0 / 64 / 127 per CC, 7 pitches) is repeated. Needs the Owner at the Mac.
 
-## CC ownership: base + offset, one writer
+## CC ownership: composer only (Owner decision 2026-12-08)
 
-- One writer of CC90-93 per SM part: a timbre resolver in delta-midi, next to the allocator. The engine gets a per-part CC drop list
-  for 90-93 from every other source (open item in the violin hand-off). CC88-90 (Delta EQ) never reach SM parts.
-- Per instrument and axis: `final = clamp(base + offset)`.
-  - base: automaton (profile default, per technique, Performer). May change at any time.
-  - offset: composer (XY position mapped through the instrument dictionary, +-depth in CC units, 0 = no change).
-  - Nobody writes to the other layer. Optional explicit mode "take over": the finger sets the absolute value of an axis, released
-    by a card touch (Remote preset model: tablet tweaks are temporary, HOLD keeps them).
-- No jumps: touch-down starts from the current offset; release eases the offset to 0 over about 0.4 s unless HOLD; the resolver slews
-  the final CC (about 30 Hz, bounded step); base changes at technique switches are ramped the same way. The plugin's 250 ms smoothing is on top.
-- Remote sends only the XY position, rate limited (no raw CC, Remote rule). The recorded gesture is two curves (X, Y) replayed as offset.
-- CC91 changes the level (up to about 6 dB between the ends): the dictionary carries a level compensation (CC11 or part trim).
-- Open decisions for the Owner: base + offset versus composer-only ownership of CC90-93; default CC91 about 80 for the violin; XY component
-  in the closed Remote catalogue.
+- CC90-93 belong to the composer (XY field of Delta Remote, recorded as automation). Performer init, profiles, the humanizer and
+  any other module never send them. The four `sm_*_solo` profiles state this in `expression.timbre` (`owner: composer`).
+  Today this already holds: the only sender is the xypad prototype (`delta-m1/xypad`).
+- One writer per SM part. If a module ever needs to add timbre movement, it is an offset summed with the composer's value in one
+  place (engine or bridge) and sent by that one place, never a second sender alternating with the composer.
+- The XY maps are split: a "timbre" map (CC90-93 only) for the composer, and a "life" map (CC21 bow noise, CC22 overtones, CC24,
+  CC28, CC33) for Performer. Today `map-sm-strings.json` mixes both in its corners.
+- No jumps: the plugin itself smooths CC90-93 over about 250 ms (measured), so the XY can send its values directly; rate limit the
+  Remote (position, not raw CC streams).
+- CC91 changes the level (127: -2.1 dB, 0: +3.0 dB median; up to about 6 dB on one note): the XY dictionary may compensate it
+  (CC7 or part trim), to be decided by ear.
+- CC88-90 (Delta EQ scheme) never reach SM parts (CC90 is the formant shift there).
+- Still open: the bars themselves (Owner at the Mac, procedure above), default CC91 about 80 for the violin, the XY component in
+  the closed Remote catalogue.
