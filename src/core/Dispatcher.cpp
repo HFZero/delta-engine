@@ -431,7 +431,8 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
             tokens = t;
         }
         return controller.captureStart(path, pr::optBool(p, "master"), tokens,
-                                       pr::optInt(p, "at", 0, std::numeric_limits<juce::int64>::max()));
+                                       pr::optInt(p, "at", 0, std::numeric_limits<juce::int64>::max()),
+                                       pr::optInt(p, "outputPairs", 1, 8));
     }
 
     if (cmd == "capture.stop")
