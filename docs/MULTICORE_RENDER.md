@@ -85,3 +85,89 @@ divided likewise. The callback then costs roughly reverb + the slowest few instr
   every thread, the command. ThreadSanitizer build: `cmake -B build-tsan -DDELTA_TSAN=ON`.
 - Not done (stage 2): workgroup join (the worker start hook `setWorkerStartHook` is the place), Mac measurements.
   Not run on the Mac or with real plugins.
+
+## Stage 2: Mac measurements (2026-12-09, branch `claude/project-thread-sqq9hy`, commit 78c799c)
+
+Build: Release, JUCE 8.0.12, `-DDELTA_ACOUSTICS_DIR=delta-acoustics-main`. The macOS workgroup / time-constraint code in
+`RenderPool.{h,cpp}` compiled without changes and without warnings; `delta-engine-tests`: all 181 test cases pass on the Mac.
+
+Setup: a separate test engine (own socket and state copy, not the live `m1.sock`), Apple M2 Max (8 performance +
+4 efficiency cores), Audient EVO16, 48 kHz. 83 instruments: the 11 M1 performers (leaders + IRCAM parts) and the 20 SM
+string section instances (Kontakt 8), plugin sleep on, acoustics on (`compose`, 11 sources). Master muted. Scenarios:
+idle (all asleep), 11 leaders with onsets 0.13 s apart, 11 leaders with all onsets in the same sample, 16 playing,
+24 and 31 playing with same-sample onsets (notes 1.8 s, retriggered every 2 s). Each cell: 8 s of `engine.status`
+polled every 0.25 s; before every cell the script waits until every instrument is asleep again. `workgroupWorkers`
+was 7 (all created workers joined the device workgroup) throughout. Caveat: the live M1 engine and another session's
+test engine were running on the same Mac (idle), so these are numbers on a shared machine.
+
+Cells: mean cpuLoad / max / callback overruns in 8 s / worstWaitUs (longest wait of the audio thread for workers).
+Columns: `threads` (audio thread included).
+
+**Buffer 64** (acoustics on, 11 sources; cells: mean cpuLoad / max / overruns in 8 s / worstWaitUs)
+
+| scenario | 1 | 2 | 4 | 6 | 8 |
+|---|---|---|---|---|---|
+| idle | 0.11 / 0.13 / 0 / 0 | 0.10 / 0.12 / 0 / 0 | 0.10 / 0.12 / 0 / 0 | 0.12 / 0.13 / 0 / 0 | 0.12 / 0.13 / 0 / 0 |
+| tutti11 | 0.43 / 0.47 / 0 / 0 | 0.30 / 0.32 / 0 / 377 | 0.24 / 0.25 / 0 / 339 | 0.22 / 0.23 / 0 / 405 | 0.24 / 0.28 / 0 / 388 |
+| tutti11same | 0.47 / 0.52 / 9 / 0 | 0.32 / 0.34 / 3 / 163 | 0.23 / 0.25 / 0 / 316 | 0.22 / 0.24 / 0 / 361 | 0.22 / 0.25 / 0 / 376 |
+| play16 | 0.79 / 0.89 / 243 / 0 | 0.56 / 0.60 / 1 / 374 | 0.39 / 0.42 / 0 / 461 | 0.35 / 0.38 / 0 / 400 | 0.43 / 0.54 / 0 / 476 |
+| play24same | 1.82 / 2.06 / 2172 / 0 | 1.09 / 1.25 / 1849 / 186 | 0.68 / 0.77 / 9 / 315 | 0.63 / 0.70 / 5 / 398 | 0.67 / 0.75 / 104 / 581 |
+| play31same | 2.52 / 2.70 / 1730 / 0 | 1.72 / 1.83 / 2227 / 161 | 1.06 / 1.10 / 3272 / 303 | 0.98 / 1.06 / 2094 / 548 | 1.04 / 1.14 / 2722 / 698 |
+
+acoustics share (ac_mean) per scenario at 1 / 6 / 8 threads: tutti11 0.09/0.10/0.11; play16 0.10/0.10/0.17; play24same 0.12/0.11/0.18; play31same 0.12/0.12/0.16
+
+**Buffer 128** (acoustics on, 11 sources; cells: mean cpuLoad / max / overruns in 8 s / worstWaitUs)
+
+| scenario | 1 | 2 | 4 | 6 | 8 |
+|---|---|---|---|---|---|
+| idle | 0.12 / 0.13 / 0 / 0 | 0.12 / 0.13 / 0 / 0 | 0.12 / 0.13 / 0 / 0 | 0.13 / 0.14 / 0 / 0 | 0.12 / 0.12 / 0 / 0 |
+| tutti11 | 0.41 / 0.45 / 0 / 0 | 0.29 / 0.31 / 0 / 369 | 0.22 / 0.23 / 0 / 403 | 0.20 / 0.21 / 0 / 480 | 0.19 / 0.21 / 0 / 416 |
+| tutti11same | 0.36 / 0.40 / 4 / 0 | 0.29 / 0.30 / 2 / 158 | 0.23 / 0.24 / 0 / 327 | 0.20 / 0.21 / 0 / 347 | 0.20 / 0.26 / 0 / 375 |
+| play16 | 0.75 / 0.82 / 31 / 0 | 0.47 / 0.52 / 0 / 306 | 0.33 / 0.36 / 0 / 381 | 0.28 / 0.30 / 0 / 512 | 0.31 / 0.38 / 0 / 469 |
+| play24same | 1.43 / 1.53 / 1265 / 0 | 0.81 / 0.88 / 34 / 220 | 0.56 / 0.63 / 3 / 288 | 0.49 / 0.52 / 0 / 286 | 0.54 / 0.62 / 1 / 396 |
+| play31same | 2.40 / 2.55 / 900 / 0 | 1.32 / 1.42 / 1375 / 175 | 0.82 / 0.87 / 11 / 335 | 0.70 / 0.74 / 4 / 462 | 0.83 / 0.90 / 436 / 885 |
+
+acoustics share (ac_mean) per scenario at 1 / 6 / 8 threads: tutti11 0.10/0.10/0.10; play16 0.09/0.09/0.13; play24same 0.10/0.10/0.16; play31same 0.12/0.11/0.18
+
+Reading:
+
+- Scaling is real but stops at about 6 threads. Plugin part of an 11-leader tutti (cpuLoad minus acoustics):
+  b128 0.31 -> 0.10 at 6 threads (3x); 24 playing with same-sample onsets: b128 1.43 with 1265 overruns -> 0.49
+  with none at 6 threads, b64 1.82 -> 0.63 (5 overruns). 16 playing at b64: 0.79 with 243 overruns -> 0.35, none.
+- 8 threads is worse than 6 everywhere under load: the reverb (still serial on the audio thread) slows from 0.10-0.12
+  to 0.16-0.18 of the buffer, worstWaitUs grows (up to 885 us at b128), overruns come back (play31 b128: 4 -> 436).
+  With 7 workers + the audio thread all 8 performance cores are taken, and Kontakt's own aux threads (below), the
+  live engine and the OS compete for them.
+- Same-sample onsets cost no more than staggered ones once threads >= 4 (spikes are spread over cores).
+- worstWaitUs of 300-500 us = the audio thread waiting for the slowest single job: one Kontakt SM instance (its
+  convolver and KSP script) is the critical path, it cannot be split by us. Next serial floor: reverb about 0.10.
+- 31 playing with same-sample onsets still overruns at b64 at any thread count (about 1.0); at b128 6 threads is
+  borderline (0.70, 4 overruns in 8 s).
+
+### Plugins: own multi-threading and hidden locks (stage 2, item 4)
+
+- **Kontakt 8:** global preference `numCPUs_VST = 12` (`~/Library/Preferences/com.native-instruments.Kontakt 8.plist`,
+  also `numCPUs = 12`; not stored in the instrument states). It is active inside our host: `sample` of the test
+  engine shows 264 `AuxProcess #1..#11` threads (11 per Kontakt instance, 24 instances) doing Kontakt's
+  `Convolver_FFTW::processBuffer`, while `BEngine::Process` on our render threads waits on their semaphores (small:
+  about 2 % of render-thread samples at 6 threads, 24 playing). These threads are not in our workgroup.
+  Not changed: it is the Owner's global Kontakt setting (Cubase/VEP use it too). Worth one A/B run with
+  multiprocessor support off (`numCPUs_VST = 1`) only with the Owner's yes.
+- **UVI Workstation:** no multi-core setting in the 117 UVI states (`uvi_state.py read`: only `AllowStreaming` /
+  `Streaming`) nor in `UVIWorkstation.settings` / its plists. `sample`: 51 `ConvolutionWorkerThread`s all idle; one
+  shared `StreamingThread`.
+- **Hidden locks between instances:** none measurable. In the `sample` at 6 threads (24 playing) the only
+  `__ulock_wait` on our workers is our own parked semaphore (`RenderPool::workerMain`, about 57 % of their time);
+  lock waits under Kontakt or UVI frames: < 0.1 % of samples. Workers spend their busy time in
+  `BEngine::Process` (Kontakt) and UVI render, the audio thread in the reverb and its own jobs.
+
+### Recommendation (stage 3 decides)
+
+Default `threads = 6` on this Mac (audio thread + 5 workers), i.e. `min(performance cores - 2, 6)` in general, so two
+performance cores stay free for the serial reverb, Kontakt's aux threads and the OS. Keep buffer 128 as the live
+default: with 6 threads it carries 24 playing instruments with same-sample onsets without overruns; b64 is safe up to
+about 16 playing. Not measured: a real 8-thread run without other engines on the Mac, Kontakt multiprocessor off,
+long runs (minutes) for rare overruns. Next serial bottleneck: acoustics (about 0.10 of the buffer).
+
+Scripts and raw rows: `~/DELTA-Agent-Lab/multicore-test` on the Owner's Mac (`start.sh <buffer>`, `sweep2.sh`, `m.py`,
+`play.py`, `thr.py`, `rows.jsonl`, `sample-b64-*.txt`).
