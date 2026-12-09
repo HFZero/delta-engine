@@ -8,7 +8,9 @@ plans:
             Spitfire CC1 (dynamics) 64 / CC11 (expression) 127; Liikkuva the same CCs
   dyn     - long middle note with CC1 = 0/32/64/96/127 (CC11 127), then CC11 = 0/32/64/96/127 (CC1 127)
             (dynamics / expression curves; same for every token)
-Writes outdir/<token>.wav + index.json.
+env: MIC=tree  -> Spitfire FS / IS with Close 0 (CC22 0) and Tree 1.0 (CC23 127) at the start of every cell
+     PAIRS=3     -> capture.start outputPairs (engine started with --aux-outputs): <token>.out2.wav, .out3.wav
+Writes outdir/<token>.wav (+ aux pairs) + index.json.
 """
 import json, os, sys, time
 sys.path.insert(0, "/Users/work/DELTA-Agent-Lab/delta-engine-asax/scripts/timbre")
@@ -16,6 +18,8 @@ from lib import Engine
 
 sock, out, plan = sys.argv[1:4]; TOK = sys.argv[4:]
 CH = json.loads(os.environ.get("CHANNELS", "{}"))   # token -> MIDI channel (1-based), default 1
+MIC = os.environ.get("MIC", "")
+PAIRS = int(os.environ.get("PAIRS", "1"))
 
 def reg(tok):
     if tok.startswith("LIIK_LS"): return [36, 43, 50, 57]
@@ -44,14 +48,17 @@ def cells(tok):
     return c
 
 e = Engine(sock); sr = e.call({"cmd": "engine.status"})["sampleRate"]
-cap = e.call({"cmd": "capture.start", "path": out, "tokens": TOK, "master": False}); start = cap["startPosition"]
+cap = e.call({"cmd": "capture.start", "path": out, "tokens": TOK, "master": False, "outputPairs": PAIRS}); start = cap["startPosition"]
 t0 = e.call({"cmd": "engine.status"})["anchor"]["position"] + int(2.0 * sr)
 index = {}; end = t0
 for tok in TOK:
     t = t0; q = []; idx = []
     for c in cells(tok):
         ch = c.get("ch", CH.get(tok, 1))
-        for k, v in c["cc"].items(): q.append({"at": t, "type": "cc", "channel": ch, "controller": k, "value": v})
+        ccs = dict(c["cc"])
+        if MIC == "tree" and tok.startswith(("FS_", "IS_")): ccs.update({22: 0, 23: 127})
+        c["cc"] = ccs
+        for k, v in ccs.items(): q.append({"at": t, "type": "cc", "channel": ch, "controller": k, "value": v})
         on = t + int(0.4 * sr)
         for n, dt, d in c["notes"]:
             a = on + int(dt * sr)
@@ -65,5 +72,7 @@ for tok in TOK:
         e.call({"cmd": "events.schedule", "token": tok, "events": sorted(q[i:i + 800], key=lambda x: x["at"])})
 while e.call({"cmd": "engine.status"})["anchor"]["position"] < end + int(0.5 * sr): time.sleep(1)
 st = e.call({"cmd": "capture.stop"})
-json.dump({"sr": sr, "plan": plan, "tokens": index, "dropped": st["droppedFrames"]}, open(os.path.join(out, "index.json"), "w"), indent=1)
+for tok in TOK:   # aux pairs share the token's cells (analyse_sections.py reads <name>.wav)
+    for k in range(2, PAIRS + 1): index[f"{tok}.out{k}"] = index[tok]
+json.dump({"sr": sr, "plan": plan, "mic": MIC or "template", "pairs": PAIRS, "tokens": index, "dropped": st["droppedFrames"]}, open(os.path.join(out, "index.json"), "w"), indent=1)
 print("dropped", st["droppedFrames"], "->", out)
