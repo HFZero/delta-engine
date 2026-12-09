@@ -161,6 +161,25 @@ Reading:
   lock waits under Kontakt or UVI frames: < 0.1 % of samples. Workers spend their busy time in
   `BEngine::Process` (Kontakt) and UVI render, the audio thread in the reverb and its own jobs.
 
+### Kontakt multiprocessor A/B (2026-12-09, Owner's yes)
+
+Kontakt `numCPUs_VST` set to 1 for the run (plist backed up), test engine restarted so Kontakt read it (process threads
+430 -> 159: the `AuxProcess` threads are gone), same scenarios, then restored to 12 (`defaults read` = 12; only
+Kontakt's own FFTW cache lines differ from the backup). mean cpuLoad / overruns in 8 s:
+
+| scenario | MP 12, 1 thread | MP 1, 1 thread | MP 12, 6 threads | MP 1, 6 threads |
+|---|---|---|---|---|
+| b128 tutti11 | 0.41 / 0 | 0.38 / 0 | 0.20 / 0 | 0.20 / 0 |
+| b128 play16 | 0.75 / 31 | 0.86 / 217 | 0.28 / 0 | 0.30 / 0 |
+| b128 play24same | 1.43 / 1265 | 2.07 / 1004 | 0.49 / 0 | 0.55 / 0 |
+| b64 tutti11 | 0.43 / 0 | 0.47 / 0 | 0.22 / 0 | 0.23 / 0 |
+| b64 play16 | 0.79 / 243 | 1.13 / 3048 | 0.35 / 0 | 0.38 / 0 |
+| b64 play24same | 1.82 / 2172 | 2.67 / 1676 | 0.63 / 5 | 0.69 / 5 |
+
+Kontakt's own multiprocessing helps a lot on the serial path and still a little (about 5-10 %) at 6 threads; it does
+not fight our workers. Keep it at 12 (also the Cubase/VEP setting). (The MP 12 columns come from the earlier runs the
+same night; differences under about 0.03 are within run-to-run noise.)
+
 ### Recommendation (stage 3 decides)
 
 Default `threads = 6` on this Mac (audio thread + 5 workers), i.e. `min(performance cores - 2, 6)` in general, so two
