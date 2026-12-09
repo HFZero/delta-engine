@@ -41,7 +41,18 @@ def seq(a, b):
     return np.concatenate(parts)
 fs_tree = w(R, "FS_Lng_Sup_ST") * db(G["fs_tree"]); cl_tree = w(R, "FS_Lng_CLTr") * db(G["fs_tree"])
 is_tree = w(R, "IS_Lng") * db(G["is_tree"])
+S = "listen_swell"; ST0, SOFF = 120000, 432000
+def cut(x): 
+    seg = x[ST0 - int(0.2 * SR): SOFF + int(1.5 * SR)].copy(); f = int(0.3 * SR); seg[-f:] *= np.linspace(1, 0, f)[:, None]; return seg
+def sseq(a, b): return np.concatenate([cut(a), cut(b)])
+sw_sm = fit([w(S, t) for t in SM])
+sw_lk = fit([narrow(w(S, "LIIK_HS_ST_Close.out2"), LIIK_WIDTH) * db(G["lh_tree"]), narrow(w(S, "LIIK_LS_ST_Close.out2"), LIIK_WIDTH) * db(G["ll_tree"])])
+SWG = "Swell CC11 5 → 70 → 5 (3 s in, 3.5 s out): SM, then the technique (Tree)"
 V = [  # (file, group, label, signal)
+    ("30_swell_sm_fs_st", SWG, "SM ord → Frozen Super Sul Tasto (+10.5 dB)", sseq(sw_sm, w(S, "FS_Lng_Sup_ST") * db(G["fs_tree"]))),
+    ("31_swell_sm_fs_cltr", SWG, "SM ord → Frozen Col Legno Tratto (+10.5 dB)", sseq(sw_sm, w(S, "FS_Lng_CLTr") * db(G["fs_tree"]))),
+    ("32_swell_sm_liik_st", SWG, "SM ord → Liikkuva Sul Tasto (HS +0.5 / LS −3.5 dB)", sseq(sw_sm, sw_lk)),
+    ("33_swell_sm_is", SWG, "SM ord → Intimate Long (+4 dB)", sseq(sw_sm, w(S, "IS_Lng") * db(G["is_tree"]))),
     ("20_seq_sm_fs_st", "SM ord → technique, one after another (Tree)", "SM ord → Frozen Super Sul Tasto (+10.5 dB)", seq(sm, fs_tree)),
     ("21_seq_sm_fs_cltr", "SM ord → technique, one after another (Tree)", "SM ord → Frozen Col Legno Tratto (+10.5 dB)", seq(sm, cl_tree)),
     ("22_seq_sm_liik_st", "SM ord → technique, one after another (Tree)", "SM ord → Liikkuva Sul Tasto (HS +0.5 / LS −3.5 dB)", seq(sm, liik_tree)),
