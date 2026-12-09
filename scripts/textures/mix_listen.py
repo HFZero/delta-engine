@@ -110,7 +110,20 @@ for f, grp, label, st in rows:
         h.append(f"<h2>{grp}</h2><table><tr><th>Wariant</th><th>Odsłuch</th><th>Szczyt</th><th>RMS</th><th>Korel.</th><th>S/M</th></tr>"); cur = grp
     h.append(f"<tr><td>{label}</td><td><audio controls preload='none' src='{f}.mp3'></audio></td><td class='n'>{st['peak']:.1f}</td>"
              f"<td class='n'>{st['rms']:.1f}</td><td class='n'>{st['corr']:.2f}</td><td class='n'>{st['sm']:.1f}</td></tr>")
-h.append("</table><p><small>Korel. = korelacja lewy/prawy (niżej = szerzej). S/M = bok/środek w dB (wyżej = szerzej).</small></p></body></html>")
+h.append("</table>")
+if os.path.exists(f"{OUT}/room.json"):
+    HN = {"elbphilharmonie": "Elbphilharmonie", "abbey_road_studio1": "Abbey Road Studio 1"}; MN = {"swell": "swell", "chords": "akordy"}
+    rm = json.load(open(f"{OUT}/room.json"))
+    for hall in dict.fromkeys(x["hall"] for x in rm["files"]):
+        h.append(f"<h2>W sali DELTA: {HN.get(hall, hall)} (SM ord, potem technika)</h2><table><tr><th>Wariant</th><th>Odsłuch</th><th>Szczyt</th><th>RMS</th></tr>")
+        for x in rm["files"]:
+            if x["hall"] == hall:
+                h.append(f"<tr><td>{MN[x['material']]}: SM → {x['label']}</td><td><audio controls preload='none' src='{x['file']}'></audio></td>"
+                         f"<td class='n'>{x['peak']:.1f}</td><td class='n'>{x['rms']:.1f}</td></tr>")
+        h.append("</table>")
+    h.append("<p><small>Sala: mix decca, tryb compose, balans direct −6 / early −3 / late −2 dB. Sekcje SM na swoich miejscach, tekstury jako szeroka sekcja. "
+             "Liikkuva w sali gra z Close, bo sala bierze tylko główne wyjście instrumentu (Tree Liikkuvy to wyjście dodatkowe). Wspólna głośność dla plików w sali.</small></p>")
+h.append("<p><small>Korel. = korelacja lewy/prawy (niżej = szerzej). S/M = bok/środek w dB (wyżej = szerzej).</small></p></body></html>")
 open(f"{OUT}/index.html", "w").write("\n".join(h))
 print("ok", len(rows), "files, common gain %.1f dB" % (20 * np.log10(common)))
 for f, g, l, s in rows: print(f"{f:26s} peak {s['peak']:6.1f} rms {s['rms']:6.1f} corr {s['corr']:5.2f} S/M {s['sm']:5.1f}")
