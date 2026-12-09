@@ -62,10 +62,12 @@ for f, grp, label, x in V:
     rows.append((f, grp, label, st))
 json.dump({"gains_db": G, "liik_width": LIIK_WIDTH, "common_gain_db": float(20 * np.log10(common)),
            "files": [{"file": f + ".mp3", "group": g, "label": l, **s} for f, g, l, s in rows]}, open(f"{OUT}/renders.json", "w"), indent=1)
-css = ("body{font:15px -apple-system,sans-serif;max-width:900px;margin:2em auto;padding:0 1em;color:#222;overflow-x:hidden}"
-       "h2{margin-top:1.4em;border-bottom:1px solid #ccc}table{border-collapse:collapse;width:100%}td,th{padding:.35em .5em;text-align:left;"
-       "border-bottom:1px solid #eee;vertical-align:middle}th{font-weight:600;color:#555;font-size:13px}td.n{font-variant-numeric:tabular-nums;"
-       "white-space:nowrap}audio{height:32px;width:260px}small{color:#666}")
+css = (":root{color-scheme:light dark;--bg:light-dark(#fff,#16171a);--ink:light-dark(#1d1d1f,#ececef);--mute:light-dark(#555,#a8a8b0);--line:light-dark(#e4e4e8,#34353a)}"
+       ":root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}"
+       "body{font:15px -apple-system,sans-serif;max-width:900px;margin:2em auto;padding:0 1em;background:var(--bg);color:var(--ink);overflow-x:hidden}"
+       "h2{margin-top:1.4em;border-bottom:1px solid var(--line)}table{border-collapse:collapse;width:100%}td,th{padding:.35em .5em;text-align:left;"
+       "border-bottom:1px solid var(--line);vertical-align:middle}th{font-weight:600;color:var(--mute);font-size:13px}td.n{font-variant-numeric:tabular-nums;"
+       "white-space:nowrap}audio{height:32px;width:260px;max-width:100%}small{color:var(--mute)}")
 h = [f"<!DOCTYPE html><html lang='pl'><head><meta charset='utf-8'><title>Tekstury smyczkowe A/B</title><meta name='viewport' content='width=device-width'><meta name='claude:search' content='A/B listening page for string texture libraries layered under a sampled string ensemble. Each row has an audio player with level and stereo width figures; variants compare close and tree microphone mixes.'><style>{css}</style></head><body>",
      "<h1>Tekstury smyczkowe: Frozen, Intimate, Liikkuva i SM (A/B)</h1>",
      "<p><small>Dwa akordy (G, potem C), po 4 s. SM Ensemble: każda sekcja gra jeden głos (CC11 70, CC1 40). Frozen i Intimate grają cały akord, "
