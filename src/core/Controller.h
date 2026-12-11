@@ -75,6 +75,8 @@ public:
     juce::var load(const juce::String& token, PluginRef plugin, int scanTimeoutMs = defaultScanTimeoutMs,
                    bool allowInProcessDescribe = false, bool applyInit = true);
     juce::var unload(const juce::String& token);
+    /** Experiment: forwards track name / colour to the plugin (VST3 IInfoListener via JUCE updateTrackProperties). */
+    juce::var setTrackProperties(const juce::String& token, std::optional<juce::String> name, std::optional<juce::uint32> colourARGB);
     juce::var list();
     juce::var show(const juce::String& token, std::optional<bool> onTop, std::optional<std::pair<int, int>> topLeft);
     juce::var hide(const juce::String& token);

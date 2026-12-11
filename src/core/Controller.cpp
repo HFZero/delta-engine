@@ -787,6 +787,24 @@ var Controller::show(const String& token, std::optional<bool> onTopArg, std::opt
     });
 }
 
+var Controller::setTrackProperties(const String& token, std::optional<String> name, std::optional<juce::uint32> colourARGB)
+{
+    return onMain([&] {
+        Entry e;
+        (void) requireEntry(token);
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            e = *findLocked(token);
+        }
+        juce::AudioProcessor::TrackProperties props;
+        props.name = name;
+        props.colourARGB = colourARGB;
+        e.instrument->processor().updateTrackProperties(props);
+        return pr::makeObject({ { "token", token }, { "name", name.value_or(String()) },
+                                { "colourARGB", static_cast<juce::int64>(colourARGB.value_or(0)) } });
+    });
+}
+
 var Controller::hide(const String& token)
 {
     if (windows == nullptr)

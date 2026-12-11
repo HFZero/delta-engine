@@ -336,6 +336,18 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
             pr::optBool(p, "allowInProcessDescribe").value_or(false));
     }
 
+    if (cmd == "instrument.track.set") // experiment (SSL 360 channel context probe)
+    {
+        const auto token = pr::requireToken(p);
+        std::optional<String> name;
+        if (pr::has(p, "name"))
+            name = p["name"].toString();
+        std::optional<juce::uint32> colour;
+        if (pr::has(p, "colourARGB"))
+            colour = static_cast<juce::uint32>(static_cast<juce::int64>(p["colourARGB"]));
+        return controller.setTrackProperties(token, name, colour);
+    }
+
     if (cmd == "instrument.unload")
         return controller.unload(pr::requireToken(p));
 
