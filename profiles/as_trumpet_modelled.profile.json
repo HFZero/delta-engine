@@ -1,0 +1,135 @@
+{
+  "schema": "delta.library_profile/v1",
+  "profile_id": "as.trumpet.modelled",
+  "revision": 1,
+  "status": "draft",
+  "kind": "modelled",
+  "key": {
+    "V": "AS",
+    "L": "V",
+    "I": [
+      "Tpt"
+    ],
+    "S": [
+      "Solo"
+    ]
+  },
+  "label": "Acoustic Samples VHorns Trumpet 1 (physically modelled, UVI Workstation), token V_Tpt_1",
+  "roles": {
+    "standalone": true,
+    "layer_of": []
+  },
+  "provenance": {
+    "sources": [
+      "V_Tpt_1 state mapped with scripts/brass_cc_map.py (universal Acoustic Samples scheme, delta-m1 HORN_CONTROLS.md)"
+    ],
+    "verified_by_owner": false,
+    "unverified": [
+      "CC ranges assumed as on the flute / horn; EQ CC88-90 not measured on this instrument."
+    ]
+  },
+  "expression": {
+    "dynamics": {
+      "lane": "CC11",
+      "target": {
+        "type": "cc",
+        "number": 11
+      },
+      "translate": {
+        "from_cc": 11,
+        "to_cc": 11,
+        "forward_original": true
+      },
+      "note": "CC11 = airflow (windCC 11, as the preset ships it)."
+    },
+    "vibrato": {
+      "lane": "CC1",
+      "target": {
+        "type": "cc",
+        "number": 1
+      },
+      "note": "CC1 = vibrato amount (vibratoCC 1, as the preset ships it); the script's glide control also listens to CC1 (glideCC 1, factory)."
+    }
+  },
+  "techniques": [
+    {
+      "id": "ordinario",
+      "path": "Ord",
+      "support": "native",
+      "select": {
+        "method": "always"
+      },
+      "overlap": "per_note"
+    },
+    {
+      "id": "legato",
+      "path": "Leg",
+      "support": "native",
+      "select": {
+        "method": "always"
+      },
+      "overlap": "per_note",
+      "note": "Legato follows from overlapping notes in the script."
+    },
+    {
+      "id": "flutter",
+      "path": "Flz",
+      "support": "native",
+      "select": {
+        "method": "controller",
+        "target": {
+          "type": "cc",
+          "number": 15,
+          "name": "flutter amount"
+        },
+        "value": 127,
+        "reset": 0
+      },
+      "overlap": "per_note",
+      "note": "CC15 flutter amount (DELTA CC map); CC15 = 0 for every other technique."
+    }
+  ],
+  "fallback_policy": "Declared fallback first, then another part of the same performer, then ordinario with a visible report. Nothing is silent.",
+  "mics": {
+    "scheme": "acoustic_samples_109",
+    "note": "Mic 1-4 on CC109-112, virtual space mics level on CC113 (kept 0). Mic mix of the preset as the Owner set it.",
+    "channels": [
+      {
+        "name": "Mic 1",
+        "composer_cc": 109,
+        "native": {
+          "type": "cc",
+          "number": 109
+        }
+      },
+      {
+        "name": "Mic 2",
+        "composer_cc": 110,
+        "native": {
+          "type": "cc",
+          "number": 110
+        }
+      },
+      {
+        "name": "Mic 3",
+        "composer_cc": 111,
+        "native": {
+          "type": "cc",
+          "number": 111
+        }
+      },
+      {
+        "name": "Mic 4",
+        "composer_cc": 112,
+        "native": {
+          "type": "cc",
+          "number": 112
+        }
+      }
+    ]
+  },
+  "load": {
+    "residency": "resident",
+    "note": "Instrument state V_Tpt_1.state.json in the engine state directory."
+  }
+}
