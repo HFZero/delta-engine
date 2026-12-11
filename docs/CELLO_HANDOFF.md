@@ -1,5 +1,9 @@
 # Cello stage handoff (2026-12-05)
 
+Listening page: artifact MgdkxyVGVibwZ4cF66cnF5 (https://claude.ai/artifact/MgdkxyVGVibwZ4cF66cnF5, private to the Owner).
+Dry / wet (Elbphilharmonie, Decca) x matching EQ 0 / 50 / 100 / 160 %, section markers, levels and open listening points.
+Not yet heard by the Owner (merged on his word without a listening).
+
 Branch `claude/cello-performer-wt` (worktree `~/DELTA-Agent-Lab/delta-engine-cello`), from the default branch `claude/project-thread-21t01u`
 at b7153f7 (viola merged). Same process as the violin and viola (docs/VIOLIN_HANDOFF.md, docs/VIOLA_HANDOFF.md); no engine change.
 The Owner asked for the cello and double bass after the viola, each merged without waiting for a listening; Timbral Shaping later.
