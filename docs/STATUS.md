@@ -1,4 +1,4 @@
-# Status (delta-engine, default branch claude/project-thread-21t01u), updated 2026-12-05
+# Status (delta-engine, default branch claude/project-thread-21t01u), updated 2026-12-05 (horn)
 
 Multi-core render, stage 1 (2026-12-08, branch `claude/project-thread-vg94hs`): `RenderPool` (worker threads, plain, no workgroup yet) renders awake instruments in parallel; the rest of the chunk stays serial, so output is bit-identical to the serial render. `engine.render.threads.set`, `engine.status.render`; default 1 thread. Tests `tests/RenderPoolTests.cpp` (Linux, incl. ThreadSanitizer). Not run on the Mac. Next: stage 2 (audio workgroup join, Mac measurements). See `docs/MULTICORE_RENDER.md`.
 
@@ -27,4 +27,5 @@ Woodwind performers merged into the default branch (it acts as main), Owner's de
 - Viola (branch `claude/viola-performer-wt`; merged on the Owner's word without a listening, 2026-12-05): `performers/viola_1.performer.json` = Samplemodeling Viola Solo (Kontakt, body Vla S 5) + 23 IRCAM presets, `docs/VIOLA_HANDOFF.md`. Timbral Shaping not done yet.
 - Cello (branch `claude/cello-performer-wt`; merged on the Owner's word without a listening, 2026-12-05): `performers/cello_1.performer.json` = Samplemodeling Cello Solo (Kontakt, body Vc S 1) + 21 IRCAM presets, `docs/CELLO_HANDOFF.md`. Timbral Shaping not done yet.
 - Double bass (branch `claude/contrabass-performer-wt`; merged on the Owner's word without a listening, 2026-12-05): `performers/contrabass_1.performer.json` = Samplemodeling Double Bass Solo (Kontakt, body Db S 6, script transpose +12 st so keys = sounding pitch) + 22 IRCAM presets (menu / transition keyswitches moved -12), `docs/CONTRABASS_HANDOFF.md`. Timbral Shaping not done yet.
+- Horn (branch `claude/horn-performer-wt`, draft PR, waiting for the Owner's listening): `performers/horn_1.performer.json` = Acoustic Samples VBrass French Horn 1 (`V_Hn_1`) + IRCAM Classical / Extended / Transitions (Extended and Transitions keyswitches moved -12), `docs/HORN_HANDOFF.md`. Shared brass / saxophone scripts `scripts/brass_*.py` (table `scripts/brass_ks.py`) for the alto saxophone, trumpet and trombone stages that follow.
 - Open: engine EQ module, per-pitch gain, separate IRCAM instances per part, fixed durations.
