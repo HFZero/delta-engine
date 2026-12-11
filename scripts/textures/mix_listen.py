@@ -12,7 +12,7 @@ from lib import read_wav
 
 OUT = "/Users/work/DELTA-Agent-Lab/string-sections/listen/textures"
 SM = ["SM_En_Db", "SM_En_Vc", "SM_En_Vla", "SM_En_Vln2", "SM_En_Vln1"]
-G = {"fs_t": 7.0, "fs_tree": 10.5, "is_t": 2.5, "is_tree": 4.0,
+G = {"fs_t": 7.0, "fs_tree": 10.5, "is_t": 2.5, "is_tree": -4.0,
      "lh_close": 7.0, "ll_close": -1.5, "lh_tree": 0.5, "ll_tree": -3.5}
 LIIK_WIDTH = 0.65
 db = lambda g: 10 ** (g / 20)
@@ -52,11 +52,11 @@ V = [  # (file, group, label, signal)
     ("30_swell_sm_fs_st", SWG, "SM ord → Frozen Super Sul Tasto (+10.5 dB)", sseq(sw_sm, w(S, "FS_Lng_Sup_ST") * db(G["fs_tree"]))),
     ("31_swell_sm_fs_cltr", SWG, "SM ord → Frozen Col Legno Tratto (+10.5 dB)", sseq(sw_sm, w(S, "FS_Lng_CLTr") * db(G["fs_tree"]))),
     ("32_swell_sm_liik_st", SWG, "SM ord → Liikkuva Sul Tasto (HS +0.5 / LS −3.5 dB)", sseq(sw_sm, sw_lk)),
-    ("33_swell_sm_is", SWG, "SM ord → Intimate Long (+4 dB)", sseq(sw_sm, w(S, "IS_Lng") * db(G["is_tree"]))),
+    ("33_swell_sm_is", SWG, "SM ord → Intimate Long (−4 dB)", sseq(sw_sm, w(S, "IS_Lng") * db(G["is_tree"]))),
     ("20_seq_sm_fs_st", "SM ord → technique, one after another (Tree)", "SM ord → Frozen Super Sul Tasto (+10.5 dB)", seq(sm, fs_tree)),
     ("21_seq_sm_fs_cltr", "SM ord → technique, one after another (Tree)", "SM ord → Frozen Col Legno Tratto (+10.5 dB)", seq(sm, cl_tree)),
     ("22_seq_sm_liik_st", "SM ord → technique, one after another (Tree)", "SM ord → Liikkuva Sul Tasto (HS +0.5 / LS −3.5 dB)", seq(sm, liik_tree)),
-    ("23_seq_sm_is", "SM ord → technique, one after another (Tree)", "SM ord → Intimate Long (+4 dB)", seq(sm, is_tree)),
+    ("23_seq_sm_is", "SM ord → technique, one after another (Tree)", "SM ord → Intimate Long (−4 dB)", seq(sm, is_tree)),
     ("01_sm_alone", "SM", "SM Ensemble alone (CC11 70)", sm),
     ("02_fs_supst_template", "Frozen vs Liikkuva (no SM)", "Frozen Super Sul Tasto, template mics, +7 dB", w(T, "FS_Lng_Sup_ST") * db(G["fs_t"])),
     ("03_liik_st_close", "Frozen vs Liikkuva (no SM)", "Liikkuva Sul Tasto HS+LS, Close, HS +7 / LS -1.5 dB, width 0.65", liik_close),
@@ -69,9 +69,9 @@ V = [  # (file, group, label, signal)
     ("10_sm_liik_close", "SM + texture, Close / template mics", "SM + Liikkuva Sul Tasto Close", fit([sm, liik_close])),
     ("11_sm_fs_tree", "SM + texture, Tree", "SM + Frozen Super Sul Tasto Tree (+10.5 dB)", fit([sm, w(R, "FS_Lng_Sup_ST") * db(G["fs_tree"])])),
     ("12_sm_fs_cltr_tree", "SM + texture, Tree", "SM + Frozen Col Legno Tratto Tree (+10.5 dB)", fit([sm, w(R, "FS_Lng_CLTr") * db(G["fs_tree"])])),
-    ("13_sm_is_tree", "SM + texture, Tree", "SM + Intimate Long Tree (+4 dB)", fit([sm, w(R, "IS_Lng") * db(G["is_tree"])])),
+    ("13_sm_is_tree", "SM + texture, Tree", "SM + Intimate Long Tree (−4 dB)", fit([sm, w(R, "IS_Lng") * db(G["is_tree"])])),
     ("14_sm_liik_tree", "SM + texture, Tree", "SM + Liikkuva Sul Tasto Tree", fit([sm, liik_tree])),
-    ("15_is_tree_alone", "Intimate: how loud next to SM (Tree)", "Intimate Long Tree alone, +4 dB", w(R, "IS_Lng") * db(G["is_tree"])),
+    ("15_is_tree_alone", "Intimate: how loud next to SM (Tree)", "Intimate Long Tree alone, −4 dB", w(R, "IS_Lng") * db(G["is_tree"])),
     ("16_sm_is_tree_0", "Intimate: how loud next to SM (Tree)", "SM + Intimate Tree, 0 dB", fit([sm, w(R, "IS_Lng")])),
     ("17_sm_is_tree_m4", "Intimate: how loud next to SM (Tree)", "SM + Intimate Tree, -4 dB", fit([sm, w(R, "IS_Lng") * db(-4.0)])),
 ]

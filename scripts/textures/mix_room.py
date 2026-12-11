@@ -7,7 +7,7 @@ import numpy as np
 sys.path.insert(0, "/Users/work/DELTA-Agent-Lab/delta-engine-asax/scripts/timbre")
 from lib import read_wav
 OUT = "/Users/work/DELTA-Agent-Lab/string-sections/listen/textures"
-G = {"FS_Lng_Sup_ST": 10.5, "FS_Lng_CLTr": 10.5, "IS_Lng": 4.0, "LIIK_HS_ST_Close": 7.0, "LIIK_LS_ST_Close": -1.5}
+G = {"FS_Lng_Sup_ST": 10.5, "FS_Lng_CLTr": 10.5, "IS_Lng": -4.0, "LIIK_HS_ST_Close": 7.0, "LIIK_LS_ST_Close": -1.5}
 db = lambda g: 10 ** (g / 20)
 idx = json.load(open("room/index.json"))
 def seg(hall, mat, g):
