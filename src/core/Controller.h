@@ -124,7 +124,8 @@ public:
     // ---- capture (capture.*): engine output to WAV --------------------------------------------
     /** `master` default: true when `tokens` is absent, false when present. Failures throw protocol::ProtocolError. */
     juce::var captureStart(const juce::String& path, std::optional<bool> master,
-                           const std::optional<juce::StringArray>& tokens, std::optional<juce::int64> at);
+                           const std::optional<juce::StringArray>& tokens, std::optional<juce::int64> at,
+                           std::optional<juce::int64> outputPairs = std::nullopt);
     juce::var captureStop();
     juce::var captureStatus();
     /** Tests: ring capacity (frames) for the next capture; 0 = default. */
