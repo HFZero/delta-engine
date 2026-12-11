@@ -111,6 +111,20 @@ for f, grp, label, st in rows:
     h.append(f"<tr><td>{label}</td><td><audio controls preload='none' src='{f}.mp3'></audio></td><td class='n'>{st['peak']:.1f}</td>"
              f"<td class='n'>{st['rms']:.1f}</td><td class='n'>{st['corr']:.2f}</td><td class='n'>{st['sm']:.1f}</td></tr>")
 h.append("</table>")
+if os.path.exists(f"{OUT}/voicings.json"):
+    vj = json.load(open(f"{OUT}/voicings.json")); WN = {"dry": "na sucho", "elbphilharmonie": "Elbphilharmonie", "abbey_road_studio1": "Abbey Road Studio 1"}
+    h.append("<h2>Szerokie współbrzmienia: SM ord, potem technika</h2><p><small>Pięć akordów po 4 s, każdy najpierw SM ord (CC11 70, CC1 40, do dwóch dźwięków na sekcję), "
+             "zaraz potem ten sam akord techniką z tekstury (CC1 64, CC11 127, Tree): " + "; ".join(vj["voicings"]) + ". "
+             "Δ = poziom techniki względem SM ord (mediana z 5 akordów). Intimate w dwóch wariantach wzmocnienia. "
+             "W sali Liikkuva gra z Close. Każde miejsce (na sucho, każda sala) ma własną wspólną głośność.</small></p>")
+    lv = {(x["where"], x["variant"]): x for x in vj["levels"]}
+    for where in dict.fromkeys(x["where"] for x in vj["files"]):
+        h.append(f"<h3>{WN.get(where, where)}</h3><table><tr><th>Technika</th><th>Odsłuch</th><th>Δ dB</th></tr>")
+        for x in vj["files"]:
+            if x["where"] == where:
+                k = x["file"][len(f"vc_{where}_"):-4]
+                h.append(f"<tr><td>SM → {x['label']}</td><td><audio controls preload='none' src='{x['file']}'></audio></td><td class='n'>{lv[(where, k)]['median_db']:+.1f}</td></tr>")
+        h.append("</table>")
 if os.path.exists(f"{OUT}/room.json"):
     HN = {"elbphilharmonie": "Elbphilharmonie", "abbey_road_studio1": "Abbey Road Studio 1"}; MN = {"swell": "swell", "chords": "akordy"}
     rm = json.load(open(f"{OUT}/room.json"))
