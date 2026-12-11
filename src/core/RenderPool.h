@@ -32,6 +32,12 @@ public:
 
     /** Optional hook called on each worker thread once, when it starts (the workgroup join goes here). */
     void setWorkerStartHook(void (*hook)(void* context, int workerIndex), void* context);
+    /** Any thread. Asks every worker to run the start hook again (before its next job): the device, and so its
+        workgroup, changed. Parked workers are woken for it. */
+    void rerunStartHook() noexcept;
+    /** Called by the hook: how many workers are currently in the device workgroup (set per worker index). */
+    void noteWorkgroupJoined(int workerIndex, bool joined) noexcept;
+    int workersInWorkgroup() const noexcept { return joinedCount.load(std::memory_order_relaxed); }
 
     /** Audio thread only. Runs `fn(context, job)` for job = 0..numJobs-1 and waits for all of them. */
     void run(JobFn fn, void* context, int numJobs) noexcept;
@@ -68,6 +74,10 @@ private:
 
     void (*startHook)(void*, int) = nullptr;
     void* startHookCtx = nullptr;
+
+    std::atomic<std::uint32_t> hookEpoch { 0 };
+    std::array<std::atomic<bool>, maxThreads - 1> joinedFlags {};
+    std::atomic<int> joinedCount { 0 };
 
     std::atomic<std::uint64_t> runs { 0 }, workerJobs { 0 };
     std::atomic<std::int64_t> worstWaitNs { 0 };

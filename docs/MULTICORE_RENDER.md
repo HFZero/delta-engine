@@ -83,5 +83,9 @@ divided likewise. The callback then costs roughly reverb + the slowest few instr
 - Tests `tests/RenderPoolTests.cpp`: every job once (1/2/4/8 threads), parked workers wake again, output bit-identical
   for 1/2/4/8 threads (24 instruments, mix-group followers, sleep on and off, blocks 64/128/37), zero allocations on
   every thread, the command. ThreadSanitizer build: `cmake -B build-tsan -DDELTA_TSAN=ON`.
-- Not done (stage 2): workgroup join (the worker start hook `setWorkerStartHook` is the place), Mac measurements.
+- Stage 2 (code written, not yet run on the Mac): `src/core/WorkgroupJoiner.h` joins each worker to
+  `AudioIODevice::getWorkgroup()` from the worker start hook (`thread_local` token, so it leaves on the same thread).
+  `RenderPool::rerunStartHook()` makes workers rejoin (parked ones are woken) when the device restarts.
+  `engine.status.render` gains `workersInWorkgroup`. Linux builds have no workgroup, so it stays 0 there.
+- Still open: Mac build and measurements (cpu-report), the default thread count, Kontakt/UVI own multithreading.
   Not run on the Mac or with real plugins.

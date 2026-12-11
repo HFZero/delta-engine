@@ -10,6 +10,7 @@
 #include "core/PluginScanService.h"
 #include "core/RenderClock.h"
 #include "core/SocketServer.h"
+#include "core/WorkgroupJoiner.h"
 #include <chrono>
 #include <csignal>
 #include <thread>
@@ -112,6 +113,8 @@ public:
                                   : juce::File(socketPath).getParentDirectory().getChildFile("state");
 
         engine = std::make_unique<delta::Engine>();
+        workgroup = std::make_unique<delta::WorkgroupJoiner>(engine->renderThreadPool());
+        engine->renderThreadPool().setWorkerStartHook(&delta::WorkgroupJoiner::hook, workgroup.get());
         engine->prepare(sampleRate, bufferSize);
         store = std::make_unique<delta::StateStore>(stateDir);
         loader = std::make_unique<delta::PluginLoader>();
@@ -298,6 +301,8 @@ private:
                                     device->getCurrentBufferSizeSamples(), device->getInputLatencyInSamples(),
                                     device->getCurrentSampleRate() });
         engine->setRunning(true);
+        if (workgroup)
+            workgroup->setDevice(device);
 
         if (oldRate != engine->sampleRate() || oldBlock != engine->maxBlockSize())
             juce::MessageManager::callAsync([this] { if (controller) controller->reprepareAll(); });
@@ -305,6 +310,7 @@ private:
 
     void audioDeviceStopped() override { engine->setRunning(false); }
 
+    std::unique_ptr<delta::WorkgroupJoiner> workgroup; // declared before engine: outlives the pool's workers
     std::unique_ptr<delta::Engine> engine;
     std::unique_ptr<delta::StateStore> store;
     std::unique_ptr<delta::PluginLoader> loader;

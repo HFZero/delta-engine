@@ -46,6 +46,27 @@ void RenderPool::setWorkerStartHook(void (*hook)(void*, int), void* context)
     startHookCtx = context;
 }
 
+void RenderPool::rerunStartHook() noexcept
+{
+    hookEpoch.fetch_add(1, std::memory_order_seq_cst);
+    const int n = created.load();
+    for (int i = 0; i < n; ++i)
+    {
+        auto& w = *workers[static_cast<size_t>(i)];
+        if (w.parked.exchange(false)) // same hand-over as run(): whoever flips `parked` owns the wake-up
+            w.wake.release();
+    }
+}
+
+void RenderPool::noteWorkgroupJoined(int workerIndex, bool joined) noexcept
+{
+    if (workerIndex < 0 || workerIndex >= maxThreads - 1)
+        return;
+    const bool was = joinedFlags[static_cast<size_t>(workerIndex)].exchange(joined);
+    if (was != joined)
+        joinedCount.fetch_add(joined ? 1 : -1, std::memory_order_relaxed);
+}
+
 void RenderPool::setThreads(int total)
 {
     total = std::clamp(total, 1, maxThreads);
@@ -80,12 +101,19 @@ int RenderPool::drain() noexcept
 void RenderPool::workerMain(int index) noexcept
 {
     juce::ScopedNoDenormals noDenormals;
+    std::uint32_t seenEpoch = hookEpoch.load(std::memory_order_acquire);
     if (startHook != nullptr)
         startHook(startHookCtx, index);
     auto& self = *workers[static_cast<size_t>(index)];
     auto lastBusy = std::chrono::steady_clock::now();
     while (!quit.load(std::memory_order_relaxed))
     {
+        if (const auto e = hookEpoch.load(std::memory_order_acquire); e != seenEpoch)
+        {
+            seenEpoch = e;
+            if (startHook != nullptr)
+                startHook(startHookCtx, index); // device changed: join its (new) workgroup
+        }
         if (index + 1 < active.load(std::memory_order_relaxed))
         {
             const int ran = drain();
@@ -111,7 +139,8 @@ void RenderPool::workerMain(int index) noexcept
         // ticket (both seq_cst), so one of the two sees the other. Whoever flips `parked` back owns the wake-up.
         self.parked.store(true, std::memory_order_seq_cst);
         const auto t = ticket.load(std::memory_order_seq_cst);
-        if (quit.load(std::memory_order_seq_cst) || nextOf(t) < jobsOf(t))
+        if (quit.load(std::memory_order_seq_cst) || nextOf(t) < jobsOf(t)
+            || hookEpoch.load(std::memory_order_seq_cst) != seenEpoch)
         {
             if (!self.parked.exchange(false))
                 self.wake.acquire(); // the audio thread already released the semaphore: consume it

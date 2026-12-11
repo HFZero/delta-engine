@@ -243,6 +243,7 @@ var Controller::renderSummary()
     return pr::makeObject({ { "threads", engine.renderThreads() },
                             { "parallelRuns", static_cast<juce::int64>(pool.parallelRuns()) },
                             { "jobsOnWorkers", static_cast<juce::int64>(pool.jobsOnWorkers()) },
+                            { "workersInWorkgroup", pool.workersInWorkgroup() },
                             { "worstWaitUs", static_cast<double>(pool.takeWorstWaitNs()) / 1000.0 } });
 }
 

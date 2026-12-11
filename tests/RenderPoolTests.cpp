@@ -126,6 +126,29 @@ TEST_CASE("render: no allocation on any render thread", "[engine][render]")
     CHECK(rig.engine.renderThreadPool().jobsOnWorkers() > 0);
 }
 
+TEST_CASE("render: rerunStartHook makes every worker run the hook again", "[engine][render]")
+{
+    static std::atomic<int> calls { 0 };
+    calls.store(0);
+    delta::RenderPool pool;
+    pool.setWorkerStartHook([](void*, int) { calls.fetch_add(1); }, nullptr);
+    pool.setThreads(3); // two workers
+    auto waitFor = [](int n) {
+        for (int i = 0; i < 2000 && calls.load() < n; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return calls.load() >= n;
+    };
+    REQUIRE(waitFor(2));
+    pool.rerunStartHook();
+    CHECK(waitFor(4)); // idle workers notice the new epoch on their own while they still spin
+    pool.noteWorkgroupJoined(0, true);
+    pool.noteWorkgroupJoined(1, true);
+    pool.noteWorkgroupJoined(1, true);
+    CHECK(pool.workersInWorkgroup() == 2);
+    pool.noteWorkgroupJoined(0, false);
+    CHECK(pool.workersInWorkgroup() == 1);
+}
+
 TEST_CASE("engine.render.threads.set and engine.status.render", "[engine][render]")
 {
     Rig rig;
