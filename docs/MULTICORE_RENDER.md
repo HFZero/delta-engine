@@ -225,3 +225,19 @@ Build b2510db, test engine (83 instruments, buffer 128, acoustics on), threads 6
 48 kHz / 128, the anchor position was advancing and `workgroupWorkers` was still 5. Then play24same at 6 threads: mean
 cpuLoad 0.44, 0 overruns, worstWaitUs 283, 32 220 jobs on workers. The workers rejoin the new device workgroup (a failed join
 would lower the count). Build: 0 warnings, 182/182 tests. The live M1 was not touched.
+
+### Scenario definitions (`multicore-test/play.py`)
+
+- Test engine: 83 instruments loaded (piano, the 11 M1 performers with their IRCAM technique parts, 5 string sections of
+  4 SM Kontakt instances each). Before every point the harness waits until all of them are asleep.
+- `play.py` sends events straight to instrument tokens (no performer logic): per instrument CC11 = 90 and CC1 = 90, then
+  **one note at a time** (no chords), velocity 80, held 1.8 s and retriggered every 2 s for 12 s; the measurement window is
+  8 s of that. Fixed pitch per instrument, from Cb E2 (40) to the violin chamber C 81.
+- `tutti11`: the 11 M1 leaders (V_Fl_1, V_Ob_1, V_Cl_1, V_Bn_1, V_Hn_1, V_Tbn_1, SM_Vn/Va/Vc/Cb_Solo, V_ASax_1),
+  onsets staggered by 0.13 s per instrument. `tutti11same`: the same 11 with all onsets together.
+- `play16`: those 11 + SM_En_Vln1, SM_Ch_A/B/C_Vln1, SM_En_Vln2 (staggered).
+- `play24same`: + SM_Ch_A/B/C_Vln2, SM_En_Vla, SM_Ch_A/B/C_Vla, SM_En_Vc, all onsets together.
+- `play31same`: all 31 tokens (+ SM_Ch_A/B/C_Vc, SM_En_Db, SM_Ch_A/B/C_Db), all onsets together.
+- Awake during a point: the played instruments (11/16/24/31). The IRCAM technique parts get no events and stay asleep.
+  The sleeping count itself is not logged by `m.py`.
+- So "tutti" here is 11 single-line solo voices (one note each), not a full orchestral tutti with divisi or chords.
