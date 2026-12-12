@@ -241,3 +241,35 @@ would lower the count). Build: 0 warnings, 182/182 tests. The live M1 was not to
 - Awake during a point: the played instruments (11/16/24/31). The IRCAM technique parts get no events and stay asleep.
   The sleeping count itself is not logged by `m.py`.
 - So "tutti" here is 11 single-line solo voices (one note each), not a full orchestral tutti with divisi or chords.
+
+### Fast runs (2026-12-12, Owner: dense notes change CPU use completely)
+
+Scenarios (`multicore-test/runs.py`, the same 24 tokens as `play24same`, all starting together, acoustics on, master
+muted). Each token plays an up/down scale over one octave above its base note: legato (note length 1.3 × step),
+velocity 70–100 random (seed 1), CC11 = CC1 = 90. Events are streamed in 1 s windows, because the pending buffer holds 8192
+events.
+- `run16`: 16ths at 140 bpm = 9.33 notes/s per token, 224 notes/s in all.
+- `run32`: 32nds at 120 bpm = 16 notes/s per token, 384 notes/s (extreme case for winds and strings).
+- `runchord`: `run16` with 2-note dyads (third) on the 13 string-section tokens (SM_En_/SM_Ch_), 345 notes/s.
+
+Build 409f891 (PR #33), test engine with 83 instruments. 2 runs per point, both shown. Cells: mean cpuLoad / max / overruns
+in 8 s / worstWaitUs.
+
+| scenario | b128, 1 thread | b128, 6 threads | b64, 1 thread | b64, 6 threads |
+|---|---|---|---|---|
+| play24same | 1.15/1.25/1753/0, 1.44/1.53/1253/0 | 0.50/0.53/0/296, 0.49/0.51/0/276 | 1.67/1.83/2302/0, 1.96/2.18/2085/0 | 0.64/0.67/6/372, 0.63/0.67/7/513 |
+| run16 | 1.97/2.06/1028/0 (×2) | 0.62/0.65/5/421, 0.63/0.66/6/617 | 2.59/2.79/1707/0, 2.59/2.76/1702/0 | 0.86/0.94/746/544, 0.87/0.95/775/644 |
+| run32 | 2.38/2.49/906/0, 2.37/2.49/905/0 | 0.74/0.79/145/636, 0.75/0.78/136/583 | 3.16/3.29/1488/0, 3.13/3.28/1485/0 | 1.06/1.10/2574/621, 1.06/1.14/2593/668 |
+| runchord | 2.33/2.44/919/0, 2.34/2.42/920/0 | 0.79/0.84/164/677, 0.80/0.85/157/787 | 3.11/3.28/1491/0, 3.10/3.33/1490/0 | 1.14/1.20/3216/581, 1.14/1.23/3191/642 |
+
+How the notes were counted: a second connection subscribed to `played` and counted the noteOns delivered to each token.
+`pendingOverflow`, `fifoOverflow` and `staleEvents` stayed 0 in every point, and `lateEvents` rose by only 2–34. Wherever
+cpuLoad stayed below 1, every scheduled note was delivered (e.g. b128 / 6 threads: 2688, 4608 and 4144 of 2688, 4608 and
+4144). Where cpuLoad > 1 (all 1-thread points, b64 / 6 threads run32 and runchord), 900–3350 notes were still missing when
+counting stopped, the same number for every token. The overloaded engine renders slower than real time (its sample clock
+falls behind the wall clock), so the end of the run had not played yet. The engine drops none, but the music would be late
+and crackling. What happens to voices inside the plugins (voice stealing) is not measured.
+
+Reading: dense runs cost much more than sustained notes. At b128 / 6 threads: play24same 0.50 → run16 0.62 (5–6 overruns)
+→ run32 0.75 and runchord 0.80, with 136–164 overruns in 8 s (audible). At b64 / 6 threads even `run16` overruns
+(about 750 in 8 s). 24 voices of fast runs therefore need b128 and 6 threads, and 32nds or string dyads exceed even that.
