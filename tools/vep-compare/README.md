@@ -52,10 +52,14 @@ Verified equivalence with the engine runs (`rows-real.jsonl`, b128-t6): note cou
 
 ## Steps for the Owner
 
+0. The Owner starts VEP and Cubase himself (remotely is fine) and gives the go-ahead. Nothing in this folder starts audio,
+   VEP, Cubase or a MIDI port before that signal, and never while the Owner is working in the studio.
 1. Open `mapping.tsv`. For each of the 24 rows load the instrument named in `template_track_name` (VEP instance, port, channel given).
-   Answer the questions in `needs_owner_decision` first (especially the four `SM_*_Solo` rows, `same_library = unknown`, and the
-   host of each instance: some instruments live on the second PC, which is normally off).
-   Use the same libraries and the same instrument count as the engine (24 instruments).
+   Owner's answers (2026-12-12): the four soloists are the `*_p01` tracks; the AS wind models are the `V_*` tracks (match by
+   track name, the instance name is uncertain); Chamber SecA/SecB sharing one VEP input is probably deliberate; SecC's
+   instance is uncertain but does not matter for the measurement; none of the 24 instruments is on the second PC (only
+   percussion and VSL harmonium/organ), so the second PC can stay off. Use the same libraries and the same instrument count
+   as the engine (24 instruments).
 2. Make one Cubase project (a copy, never the original template) where the 24 tracks send to those VEP ports/channels. Keep reverbs/sends
    as in the template, and note which are active (see fairness below).
 3. Choose the audio buffer: test 128, 256 and 512 samples (same sample rate 48 kHz as the engine runs). Note VEP's own buffer
