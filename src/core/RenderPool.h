@@ -6,6 +6,8 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <mutex>
+#include <juce_audio_basics/juce_audio_basics.h>
 #include <semaphore>
 #include <thread>
 
@@ -33,6 +35,17 @@ public:
     /** Optional hook called on each worker thread once, when it starts (the workgroup join goes here). */
     void setWorkerStartHook(void (*hook)(void* context, int workerIndex), void* context);
 
+    /** Any non-audio thread (audioDeviceAboutToStart). The device's audio workgroup: every worker joins it, on its
+        own thread, the next time it is idle (start, before parking, after waking), and rejoins when it changes.
+        A disengaged workgroup (Linux, tests) means the workers stay ordinary threads. macOS also puts each
+        worker on a time-constraint (real-time) policy sized from the buffer; see setRealtimeBudget. */
+    void setWorkgroup(const juce::AudioWorkgroup& wg);
+    /** Any non-audio thread. Nominal buffer period and the computation share a worker may use, for the macOS
+        time-constraint policy of workers started from now on and of those that rejoin. No effect elsewhere. */
+    void setRealtimeBudget(double bufferPeriodSeconds) noexcept;
+    /** Workers currently joined to the workgroup (any thread). */
+    int workersInWorkgroup() const noexcept { return joined.load(std::memory_order_relaxed); }
+
     /** Audio thread only. Runs `fn(context, job)` for job = 0..numJobs-1 and waits for all of them. */
     void run(JobFn fn, void* context, int numJobs) noexcept;
 
@@ -51,6 +64,7 @@ private:
     };
 
     void workerMain(int index) noexcept;
+    void syncWorkgroup(juce::WorkgroupToken& token, std::uint32_t& seen, bool& isJoined) noexcept;
     /** Claims and runs jobs of the current run. Returns the number it ran. */
     int drain() noexcept;
 
@@ -65,6 +79,12 @@ private:
     std::atomic<int> remaining { 0 };
     JobFn fnNow = nullptr;
     void* ctxNow = nullptr;
+
+    std::mutex wgMutex; // taken only on a workgroup change, never per block
+    juce::AudioWorkgroup workgroup;
+    std::atomic<std::uint32_t> wgGeneration { 0 };
+    std::atomic<int> joined { 0 };
+    std::atomic<double> rtPeriod { 0.0 };
 
     void (*startHook)(void*, int) = nullptr;
     void* startHookCtx = nullptr;

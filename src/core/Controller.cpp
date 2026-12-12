@@ -243,7 +243,8 @@ var Controller::renderSummary()
     return pr::makeObject({ { "threads", engine.renderThreads() },
                             { "parallelRuns", static_cast<juce::int64>(pool.parallelRuns()) },
                             { "jobsOnWorkers", static_cast<juce::int64>(pool.jobsOnWorkers()) },
-                            { "worstWaitUs", static_cast<double>(pool.takeWorstWaitNs()) / 1000.0 } });
+                            { "worstWaitUs", static_cast<double>(pool.takeWorstWaitNs()) / 1000.0 },
+                            { "workgroupWorkers", pool.workersInWorkgroup() } });
 }
 
 var Controller::renderThreadsSet(const var& params)
@@ -252,6 +253,17 @@ var Controller::renderThreadsSet(const var& params)
     if (!t)
         pr::fail(pr::err::missingField, "missing field 'threads'");
     engine.setRenderThreads(static_cast<int>(*t));
+    return renderSummary();
+}
+
+var Controller::audioRestart()
+{
+    if (!deviceRestarter)
+        pr::fail(pr::err::internal, "no audio device to restart (running with --no-audio)");
+    bool ok = false;
+    runOnMain([&] { ok = deviceRestarter(); });
+    if (!ok)
+        pr::fail(pr::err::internal, "the audio device could not be restarted");
     return renderSummary();
 }
 

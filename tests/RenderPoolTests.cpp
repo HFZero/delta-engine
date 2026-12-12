@@ -140,3 +140,17 @@ TEST_CASE("engine.render.threads.set and engine.status.render", "[engine][render
     CHECK(errCode(rig.send(R"({"id":1,"cmd":"engine.render.threads.set","threads":99})")) == "invalid_field");
     REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"engine.render.threads.set","threads":1})")));
 }
+
+TEST_CASE("engine.audio.restart: unavailable without a device, runs the restarter when there is one", "[engine][render]")
+{
+    Rig rig;
+    CHECK(errCode(rig.send(R"({"id":1,"cmd":"engine.audio.restart"})")) == "internal_error");
+    int calls = 0;
+    rig.controller.setDeviceRestarter([&] { ++calls; return true; });
+    auto r = rig.send(R"({"id":1,"cmd":"engine.audio.restart"})");
+    REQUIRE(isOk(r));
+    CHECK(calls == 1);
+    CHECK(r.hasProperty("workgroupWorkers"));
+    rig.controller.setDeviceRestarter([] { return false; });
+    CHECK(errCode(rig.send(R"({"id":1,"cmd":"engine.audio.restart"})")) == "internal_error");
+}

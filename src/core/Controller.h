@@ -60,6 +60,8 @@ public:
 
     double sampleRate() const { return engine.sampleRate(); }
     void setDeviceInfo(const DeviceInfo& info);
+    /** Optional: closes and reopens the audio device (message thread; null = unavailable, e.g. --no-audio). */
+    void setDeviceRestarter(std::function<bool()> r) { deviceRestarter = std::move(r); }
     /** Optional: load/unload notifications and the played-stream token table. Call before serving requests. */
     void setEventHub(EventHub* h);
 
@@ -111,6 +113,7 @@ public:
     juce::var sleepSet(const juce::var& params);
     juce::var renderSummary();
     juce::var renderThreadsSet(const juce::var& params);
+    juce::var audioRestart();
     /** instrument.cc.drop.set: controllers of this instrument that only `source:"timbre"` events may write (others are dropped). */
     /** instrument.trim.set {token, db}: output trim of the instrument in dB (-24..12), smoothed on the audio thread. */
     juce::var trimSet(const juce::String& token, const juce::var& params);
@@ -161,6 +164,7 @@ private:
 
     juce::var instrumentTokens() const; // [{token,name,format}] for the "instruments" event
     void runOnMain(const std::function<void()>& fn);
+    std::function<bool()> deviceRestarter;
     template <class F> auto onMain(F&& f);
 
     /** Calling thread. nullopt for "internal"; throws load_failed (with the reason) otherwise on failure. */
