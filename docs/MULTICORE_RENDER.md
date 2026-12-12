@@ -273,3 +273,96 @@ and crackling. What happens to voices inside the plugins (voice stealing) is not
 Reading: dense runs cost much more than sustained notes. At b128 / 6 threads: play24same 0.50 → run16 0.62 (5–6 overruns)
 → run32 0.75 and runchord 0.80, with 136–164 overruns in 8 s (audible). At b64 / 6 threads even `run16` overruns
 (about 750 in 8 s). 24 voices of fast runs therefore need b128 and 6 threads, and 32nds or string dyads exceed even that.
+
+## CC smoke test (2026-12-12, run of docs/SMOKE_CC_TEST_DESIGN.md)
+
+Build 1873a73 (PR #33), test engine on its own socket (83 instruments, 24 playing, acoustics on, master muted), the live
+M1 untouched. Scripts in `~/DELTA-Agent-Lab/multicore-test`: `gate.py` -> `cc_gate.json`, `smoke.py` (one cell),
+`smokerun.sh`, rows `rows-smoke.jsonl` and `rows-real.jsonl`.
+
+**Gate (section 5, steps 1–3; step 4, the audio probe, not run).** Static: UVI `SignalConnection` and `windCC` / `vibratoCC`.
+Delivery: every CC once with `played` subscribed. Readback: Kontakt script knobs via `instrument.params.get`. Kontakt
+updates the knob's text, not always its float value.
+- AS winds / brass (UVI): 23–26 CCs pass. Not mapped in the state (removed): CC22 on Ob, Cl, Bn, Tbn and ASax; CC23 and
+  CC30 on Tbn; CC30 on ASax; CC112 on Fl, Ob, Cl and Bn.
+- SM solo and sections: all 16 candidates pass delivery and readback: 11, 1, 5, 19, 21–24, 26–28, 33, 90–93.
+  CC92 / 93 and CC90–93 outside the violin move the knob but were inert in sound on 2026-12-08 (bars at zero). They are
+  sent anyway, on the Owner's request, with `"source":"timbre"`.
+- Sleep: `sleeping` stayed 59 of 83 in every cell, so only the 24 playing instruments woke.
+
+**Levels.** C0 = no CCs (CC11 = 90 and CC1 = 64 set once before the notes). R = the Owner's realistic profile: CC11 / CC1 / CC7 on
+a 10 ms grid; winds also vibrato CC28–31 at 20 Hz; SM also CC19 vibrato rate, CC26 / 28 attack at 20 Hz, CC22 overtones
+as 0.4 s episodes every 3–5 s, and CC90 / 91 ± 8 at 20 Hz; 6 200 CC events/s in all. C1 = CC11 + CC1 + pitch bend.
+C2 = every CC that passed the gate, by class E 200 Hz / A 50 Hz / T 25 Hz, plus pitch bend 100 Hz: 18–21 CCs per instrument,
+20 400 events/s. C3 = C2 + mics CC18 and 109–112. "C2 winds only" / "C2 SM only" = C2 on one family, none on the other.
+**pendingOverflow, fifoOverflow, queue_full, lateEvents and staleEvents were 0 in every cell**, as were the `nonFinite`
+counters. Every event arrived on time, so these are CPU results only.
+
+**Scenarios** (24 play24same tokens, all starting together): `ramp10` = long notes, then from 6 s an accelerando
+(exponential in the inter-onset interval) to 10 notes/s at 18 s, held to 24 s. `burst10` = 3 × (4 s long notes, 4 s at
+10 n/s). `split10` = two halves of 12 playing at once (alternate tokens, winds and strings in both): A as `ramp10`, B the
+reverse (10 n/s, slowing from 6 s, long notes from 18 s). `split10b` = the same with the halves swapped. The Owner calls
+10 n/s the realistic maximum; `ramp`, `burst`, `run32` and `runchord` go to 16 n/s and are upper bounds only. `run16` =
+9.3 n/s. A first `split10b` ran at 16 n/s by a script bug; it was re-run, and the wrong rows are kept as `split16b`.
+
+**Buffer 128, 6 threads** (mean cpuLoad / max / overruns per 8 s; mean of 2 runs)
+
+| scenario | C0 | R | C1 | C2 | C2 winds only | C2 SM only | C3 |
+|---|---|---|---|---|---|---|---|
+| play24same | 0.51 / 0.55 / 0 | 0.58 / 0.64 / 18 | – | 0.74 / 0.83 / 340 | 0.64 / 0.71 / 17 | 0.58 / 0.65 / 35 | – |
+| run16 | 0.64 / 0.68 / 17 | 0.74 / 0.80 / 153 | 0.74 / 0.81 / 84 | 0.93 / 1.02 / 820 | 0.81 / 0.90 / 294 | 0.74 / 0.79 / 260 | 0.96 / 1.05 / 961 |
+| ramp10 | 0.53 / 0.70 / 6 | 0.66 / 0.80 / 85 | – | 0.83 / 1.02 / 530 | – | – | – |
+| burst10 | 0.57 / 0.70 / 20 | 0.67 / 0.81 / 102 | – | 0.84 / 1.00 / 547 | – | – | – |
+| split10 | 0.53 / 0.66 / 0 | 0.65 / 0.71 / 51 | – | 0.82 / 0.92 / 465 | – | – | – |
+| split10b | 0.53 / 0.71 / 1 | 0.65 / 0.80 / 59 | – | 0.82 / 1.00 / 476 | – | – | – |
+| ramp | 0.61 / 0.83 / 48 | 0.70 / 0.93 / 191 | – | 0.89 / 1.17 / 806 | – | – | – |
+| burst | 0.64 / 0.83 / 81 | 0.73 / 0.93 / 269 | – | 0.93 / 1.19 / 995 | – | – | – |
+| run32 | 0.77 / 0.84 / 172 | – | – | 1.06 / 1.19 / 1626 | – | – | – |
+| runchord | 0.82 / 0.88 / 168 | – | – | 1.14 / 1.24 / 2165 | – | – | – |
+
+**Buffer 128, 1 thread** (mean cpuLoad / max / overruns per 8 s; mean of 2 runs)
+
+| scenario | C0 | R | C1 | C2 | C2 winds only | C2 SM only | C3 |
+|---|---|---|---|---|---|---|---|
+| play24same | 1.51 / 1.68 / 2999 | 1.82 / 2.02 / 3000 | – | 2.64 / 2.94 / 3000 | – | – | – |
+| run16 | 2.04 / 2.17 / 3000 | 2.38 / 2.60 / 3001 | – | 3.18 / 3.46 / 3000 | – | – | – |
+| ramp10 | 1.72 / 2.18 / 2998 | 2.10 / 2.59 / 3000 | – | – | – | – | – |
+| split10 | 1.72 / 2.16 / 3000 | 2.13 / 2.59 / 3000 | – | – | – | – | – |
+| run32 | 2.45 / 2.68 / 3000 | – | – | 3.57 / 3.93 / 2999 | – | – | – |
+
+**Buffer 64, 6 threads** (mean cpuLoad / max / overruns per 8 s; mean of 2 runs)
+
+| scenario | C0 | R | C1 | C2 | C2 winds only | C2 SM only | C3 |
+|---|---|---|---|---|---|---|---|
+| play24same | 0.64 / 0.69 / 6 | 0.80 / 0.90 / 901 | – | 1.16 / 1.35 / 3853 | – | – | – |
+| run16 | 0.88 / 0.97 / 870 | 1.05 / 1.18 / 2973 | – | 1.37 / 1.54 / 5736 | – | – | – |
+| ramp10 | 0.71 / 1.01 / 289 | 0.93 / 1.20 / 1815 | – | – | – | – | – |
+| burst10 | 0.78 / 0.99 / 554 | 0.94 / 1.16 / 1845 | – | – | – | – | – |
+| ramp | 0.84 / 1.13 / 1290 | 1.01 / 1.32 / 2554 | – | 1.33 / 1.69 / 4903 | – | – | – |
+| burst | 0.88 / 1.16 / 1854 | 1.05 / 1.34 / 2994 | – | 1.38 / 1.68 / 4988 | – | – | – |
+| run32 | 1.05 / 1.14 / 3535 | – | – | 1.51 / 1.69 / 5991 | – | – | – |
+
+**Per 2 s window, buffer 128, 6 threads, run 1** (notes/s per instrument: cpuLoad / overruns in 2 s)
+
+- `ramp10-C0`: 0-2 s: 0.5 n/s 0.44/0 · 2-4 s: 0.5 n/s 0.44/0 · 4-6 s: 0.5 n/s 0.44/0 · 6-8 s: 0.5 n/s 0.43/0 · 8-10 s: 1.0 n/s 0.44/0 · 10-12 s: 2.0 n/s 0.48/0 · 12-14 s: 2.5 n/s 0.50/0 · 14-16 s: 4.5 n/s 0.49/0 · 16-18 s: 8.0 n/s 0.55/0 · 18-20 s: 10.0 n/s 0.58/3 · 20-22 s: 10.0 n/s 0.58/1 · 22-24 s: 10.0 n/s 0.59/3
+- `ramp10-CR`: 0-2 s: 0.5 n/s 0.58/0 · 2-4 s: 0.5 n/s 0.59/1 · 4-6 s: 0.5 n/s 0.60/4 · 6-8 s: 0.5 n/s 0.61/4 · 8-10 s: 1.0 n/s 0.60/6 · 10-12 s: 2.0 n/s 0.62/14 · 12-14 s: 2.5 n/s 0.63/20 · 14-16 s: 4.5 n/s 0.68/21 · 16-18 s: 8.0 n/s 0.72/37 · 18-20 s: 10.0 n/s 0.75/42 · 20-22 s: 10.0 n/s 0.75/33 · 22-24 s: 10.0 n/s 0.76/40
+- `ramp10-C2`: 0-2 s: 0.5 n/s 0.74/67 · 2-4 s: 0.5 n/s 0.74/67 · 4-6 s: 0.5 n/s 0.73/69 · 6-8 s: 0.5 n/s 0.74/61 · 8-10 s: 1.0 n/s 0.76/86 · 10-12 s: 2.0 n/s 0.78/83 · 12-14 s: 2.5 n/s 0.81/96 · 14-16 s: 4.5 n/s 0.84/165 · 16-18 s: 8.0 n/s 0.89/150 · 18-20 s: 10.0 n/s 0.94/180 · 20-22 s: 10.0 n/s 0.94/172 · 22-24 s: 10.0 n/s 0.92/176
+- `split10-C0`: 0-2 s: A0.5/B10.0 n/s 0.51/0 · 2-4 s: A0.5/B10.0 n/s 0.51/0 · 4-6 s: A0.5/B10.5 n/s 0.51/0 · 6-8 s: A0.5/B7.5 n/s 0.49/0 · 8-10 s: A1.0/B5.0 n/s 0.49/0 · 10-12 s: A2.0/B3.0 n/s 0.47/0 · 12-14 s: A2.5/B2.0 n/s 0.47/0 · 14-16 s: A4.5/B1.0 n/s 0.47/0 · 16-18 s: A8.0/B1.0 n/s 0.50/0 · 18-20 s: A10.0/B0.5 n/s 0.50/0 · 20-22 s: A10.0/B0.5 n/s 0.49/0 · 22-24 s: A10.0/B0.5 n/s 0.51/0
+- `split10-CR`: 0-2 s: A0.5/B10.0 n/s 0.65/22 · 2-4 s: A0.5/B10.0 n/s 0.65/27 · 4-6 s: A0.5/B10.5 n/s 0.68/14 · 6-8 s: A0.5/B7.5 n/s 0.65/12 · 8-10 s: A1.0/B5.0 n/s 0.66/8 · 10-12 s: A2.0/B3.0 n/s 0.61/10 · 12-14 s: A2.5/B2.0 n/s 0.63/9 · 14-16 s: A4.5/B1.0 n/s 0.64/6 · 16-18 s: A8.0/B1.0 n/s 0.64/6 · 18-20 s: A10.0/B0.5 n/s 0.67/13 · 20-22 s: A10.0/B0.5 n/s 0.65/9 · 22-24 s: A10.0/B0.5 n/s 0.65/14
+- `split10-C2`: 0-2 s: A0.5/B10.0 n/s 0.84/98 · 2-4 s: A0.5/B10.0 n/s 0.85/119 · 4-6 s: A0.5/B10.5 n/s 0.85/110 · 6-8 s: A0.5/B7.5 n/s 0.83/101 · 8-10 s: A1.0/B5.0 n/s 0.80/93 · 10-12 s: A2.0/B3.0 n/s 0.78/105 · 12-14 s: A2.5/B2.0 n/s 0.80/89 · 14-16 s: A4.5/B1.0 n/s 0.81/91 · 16-18 s: A8.0/B1.0 n/s 0.81/107 · 18-20 s: A10.0/B0.5 n/s 0.83/118 · 20-22 s: A10.0/B0.5 n/s 0.82/97 · 22-24 s: A10.0/B0.5 n/s 0.84/94
+- `burst10-CR`: 0-2 s: 0.5 n/s 0.58/2 · 2-4 s: 0.5 n/s 0.57/4 · 4-6 s: 10.0 n/s 0.74/44 · 6-8 s: 10.0 n/s 0.75/35 · 8-10 s: 0.5 n/s 0.60/0 · 10-12 s: 0.5 n/s 0.61/4 · 12-14 s: 10.0 n/s 0.74/42 · 14-16 s: 10.0 n/s 0.77/43 · 16-18 s: 0.5 n/s 0.57/1 · 18-20 s: 0.5 n/s 0.57/2 · 20-22 s: 10.0 n/s 0.76/46 · 22-24 s: 10.0 n/s 0.76/39
+
+**Reading.**
+- Main real-life result, R at 6 threads, b128, up to 10 n/s: split10 0.65 (max 0.71–0.80), ramp10 0.66, burst10 0.67,
+  against 0.53–0.57 without CCs. That is +0.10–0.13, but **50–100 overruns per 8 s**. C0 is at 0–20 overruns.
+- Overruns at a mean of only 0.65: with CCs, `worstWaitUs` rises from about 470 us to about 1 050 us (C2: 1 170 us), so
+  single instruments take longer per block. The audio thread waits on that slowest job, and the critical path, not the
+  average, causes the overruns.
+- C2 (everything) costs +0.29 at every note density. With C2 even long notes overrun (340 per 8 s).
+- By family (run16, C2): winds only +0.17 from 6 400 CC/s (7 UVI instruments); SM only +0.10 from 14 000 CC/s
+  (17 Kontakt instruments). Per event the AS VWinds / VBrass models cost about 4× what SM does.
+- Note density: without CCs, 10 n/s costs +0.05–0.10 over long notes. The density and the CC load add up.
+- 1 thread is overloaded everywhere (1.5–3.6). At b64 even C0 overruns as soon as notes are fast, and R overruns
+  everywhere: **b64 is not usable with CC modulation**.
+- Not measured: what each CC does to the sound (step 4), the `performer.events.schedule` fan-out row and the
+  sender-free `ps` share per family.
