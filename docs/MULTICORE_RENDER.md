@@ -217,3 +217,11 @@ opened the device normally. So the rejoin after a device restart is still **not 
 observe. A sample-rate switch is not a usable test trigger. A test command that restarts the device inside the engine
 (`deviceManager.restartLastAudioDevice()`) would be. Also seen: `engine.shutdown` replies ok, but the process with
 plugins loaded did not exit within 8 s in any of the 4 runs (killed).
+
+### Rejoin after `engine.audio.restart` (2026-12-12)
+
+Build b2510db, test engine (83 instruments, buffer 128, acoustics on), threads 6. `workgroupWorkers` was 5 before.
+`engine.audio.restart` was sent 3 times. Each time the reply showed `workgroupWorkers` 5, and 1 s later `running` was true,
+48 kHz / 128, the anchor position was advancing and `workgroupWorkers` was still 5. Then play24same at 6 threads: mean
+cpuLoad 0.44, 0 overruns, worstWaitUs 283, 32 220 jobs on workers. The workers rejoin the new device workgroup (a failed join
+would lower the count). Build: 0 warnings, 182/182 tests. The live M1 was not touched.
