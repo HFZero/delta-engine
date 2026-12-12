@@ -122,6 +122,14 @@ master stay serial in the same order, so the output is bit-identical for every t
 rendered in parallel, `jobsOnWorkers` = instrument renders done by workers (cumulative); `worstWaitUs` = longest wait of
 the audio thread for a worker since the previous `engine.status` / `engine.render.threads.set`; `workgroupWorkers` = workers currently joined to the device's audio workgroup (macOS; 0 elsewhere).
 
+### `engine.audio.restart`
+
+Request: `{"cmd":"engine.audio.restart"}`. Result: the `engine.status.render` object. Closes and reopens the audio device on the
+message thread (blocks until done), so the engine goes through `audioDeviceAboutToStart` again: it re-prepares, and the render
+workers rejoin the (new) device workgroup (`workgroupWorkers` returns to `threads - 1` shortly after). Audio drops out for the
+duration of the restart. Meant for tests and for recovering a stalled device. Error `internal_error` with `--no-audio` or if
+the device does not reopen.
+
 ### `engine.sleep.set`
 
 Request: `{"cmd":"engine.sleep.set","enabled":true,"thresholdDb":-90,"holdMs":1000}` (every field optional; a field

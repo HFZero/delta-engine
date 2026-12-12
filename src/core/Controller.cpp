@@ -256,6 +256,17 @@ var Controller::renderThreadsSet(const var& params)
     return renderSummary();
 }
 
+var Controller::audioRestart()
+{
+    if (!deviceRestarter)
+        pr::fail(pr::err::internal, "no audio device to restart (running with --no-audio)");
+    bool ok = false;
+    runOnMain([&] { ok = deviceRestarter(); });
+    if (!ok)
+        pr::fail(pr::err::internal, "the audio device could not be restarted");
+    return renderSummary();
+}
+
 var Controller::sleepSet(const var& params)
 {
     auto c = engine.sleepConfig();

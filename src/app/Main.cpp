@@ -124,6 +124,7 @@ public:
         hub = std::make_unique<delta::EventHub>(*engine);
         controller = std::make_unique<delta::Controller>(*engine, *store, *loader, *scanService, runOnMessageThread, windows.get());
         controller->setEventHub(hub.get());
+        controller->setDeviceRestarter([this] { deviceManager.restartLastAudioDevice(); return deviceManager.getCurrentAudioDevice() != nullptr; });
         templates = std::make_unique<delta::TemplateService>(*controller, *store, hub.get());
         acoustics = std::make_unique<delta::AcousticsService>(*engine, *controller, *store);
         {
