@@ -190,3 +190,30 @@ long runs (minutes) for rare overruns. Next serial bottleneck: acoustics (about 
 
 Scripts and raw rows: `~/DELTA-Agent-Lab/multicore-test` on the Owner's Mac (`start.sh <buffer>`, `sweep2.sh`, `m.py`,
 `play.py`, `thr.py`, `rows.jsonl`, `sample-b64-*.txt`).
+
+### Kontakt multiprocessor A/B, same session (2026-12-12, Owner's yes)
+
+PR #33 build (29f1c67), test engine (83 instruments, acoustics on, master muted), 6 threads. Kontakt `numCPUs_VST` 12
+and 1 alternated in one session (plist backed up; process threads 423 with 12, 160 with 1). Two runs each, mean cpuLoad /
+overruns in 8 s:
+
+| scenario | MP 12 | MP 1 |
+|---|---|---|
+| b128 tutti11 | 0.18/0, 0.19/0 | 0.19/0, 0.19/0 |
+| b128 play24same | 0.44/0, 0.50/0 | 0.44/0, 0.52/0 |
+| b64 tutti11 | 0.22/0, 0.22/0 | 0.22/0, 0.22/0 |
+| b64 play24same | 0.57/4, 0.64/8 | 0.58/4, 0.67/4 |
+
+With 6 render threads Kontakt's own multiprocessing makes no measurable difference (within run-to-run noise). On the serial
+path it helps a lot (2026-12-09 run above). Left at 12 (`defaults read` = 12 after the run), since Cubase/VEP share it.
+
+### Device restart (sample-rate change), 2026-12-12
+
+Switching the EVO16 to 44.1 kHz and back (CoreAudio nominal rate, from another process) stopped the audio of every engine on
+the device (`running` false). JUCE did not restart the device itself. A new engine then hung in
+`AudioDeviceCreateIOProcID` (inside coreaudiod) while a macOS dialog was open. After the Owner dealt with it, audio came
+back: the live M1 (this build) was running again at 48 kHz / 128 with `workgroupWorkers` 5 at 6 threads, and a fresh engine
+opened the device normally. So the rejoin after a device restart is still **not verified**: there was no clean restart to
+observe. A sample-rate switch is not a usable test trigger. A test command that restarts the device inside the engine
+(`deviceManager.restartLastAudioDevice()`) would be. Also seen: `engine.shutdown` replies ok, but the process with
+plugins loaded did not exit within 8 s in any of the 4 runs (killed).
