@@ -101,8 +101,8 @@ public:
         }
 
         const double sampleRate = value("--sample-rate").isNotEmpty() ? value("--sample-rate").getDoubleValue() : 48000.0;
-        const int bufferSize = value("--buffer-size").isNotEmpty() ? value("--buffer-size").getIntValue() : 128;
         const bool noAudio = args.contains("--no-audio");
+        noAudioMode = noAudio;
 
         juce::String socketPath = value("--socket");
         if (socketPath.isEmpty())
@@ -111,7 +111,17 @@ public:
                                   ? juce::File::getCurrentWorkingDirectory().getChildFile(value("--state-dir"))
                                   : juce::File(socketPath).getParentDirectory().getChildFile("state");
 
+        // Settings: command-line flag > <state dir>/engine-settings.json > default (128 samples, 1 render thread).
+        const auto settingsFile = stateDir.getChildFile("engine-settings.json");
+        juce::String settingsError;
+        const auto saved = delta::EngineSettings::load(settingsFile, &settingsError);
+        if (settingsError.isNotEmpty())
+            std::cerr << "delta-engine: warning: " << settingsError << "\n";
+        const int bufferSize = value("--buffer-size").isNotEmpty() ? value("--buffer-size").getIntValue() : saved.bufferSize.value_or(128);
+
         engine = std::make_unique<delta::Engine>();
+        if (saved.renderThreads)
+            engine->setRenderThreads(*saved.renderThreads);
         engine->prepare(sampleRate, bufferSize);
         store = std::make_unique<delta::StateStore>(stateDir);
         loader = std::make_unique<delta::PluginLoader>();
@@ -124,6 +134,21 @@ public:
         hub = std::make_unique<delta::EventHub>(*engine);
         controller = std::make_unique<delta::Controller>(*engine, *store, *loader, *scanService, runOnMessageThread, windows.get());
         controller->setEventHub(hub.get());
+        controller->setSettingsHooks({ settingsFile,
+            [this](int size) -> juce::String {
+                if (noAudioMode)
+                    return "no audio device (--no-audio)";
+                auto setup = deviceManager.getAudioDeviceSetup();
+                setup.bufferSize = size;
+                return deviceManager.setAudioDeviceSetup(setup, true);
+            },
+            [this] {
+                std::vector<int> out;
+                if (auto* d = deviceManager.getCurrentAudioDevice())
+                    for (const int b : d->getAvailableBufferSizes())
+                        out.push_back(b);
+                return out;
+            } });
         controller->setDeviceRestarter([this] { deviceManager.restartLastAudioDevice(); return deviceManager.getCurrentAudioDevice() != nullptr; });
         templates = std::make_unique<delta::TemplateService>(*controller, *store, hub.get());
         acoustics = std::make_unique<delta::AcousticsService>(*engine, *controller, *store);
@@ -309,6 +334,7 @@ private:
 
     void audioDeviceStopped() override { engine->setRunning(false); }
 
+    bool noAudioMode = false;
     std::unique_ptr<delta::Engine> engine;
     std::unique_ptr<delta::StateStore> store;
     std::unique_ptr<delta::PluginLoader> loader;

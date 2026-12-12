@@ -130,6 +130,21 @@ workers rejoin the (new) device workgroup (`workgroupWorkers` returns to `thread
 duration of the restart. Meant for tests and for recovering a stalled device. Error `internal_error` with `--no-audio` or if
 the device does not reopen.
 
+### `engine.settings.get` / `engine.settings.set`
+
+Machine-level engine settings that survive a restart (audio buffer, render threads); they belong to the computer, not to a
+project. Stored in `<state dir>/engine-settings.json`; precedence at start: command-line flag (`--buffer-size`) > this file >
+default (128 samples, 1 thread). Meant for a Settings > Audio screen.
+
+`engine.settings.get` result: `{bufferSize, renderThreads, availableBufferSizes[], saved:{bufferSize?, renderThreads?}, file}`
+(`bufferSize` = the running engine block, `availableBufferSizes` = what the open device offers, empty if unknown).
+
+`engine.settings.set` request: `{"cmd":"engine.settings.set","bufferSize":256,"renderThreads":6}`, at least one field
+(`bufferSize` 16..4096 and offered by the device, `renderThreads` 1..16). Applies at once (a changed buffer reopens the device
+on the message thread: audio drops out briefly and the engine re-prepares), then writes the file; fields left out keep their
+saved value. Result: the `engine.settings.get` object. Errors: `missing_field`, `invalid_field` (value outside the range or not
+offered by the device), `internal_error` (the device refused the size; nothing is saved).
+
 ### `engine.sleep.set`
 
 Request: `{"cmd":"engine.sleep.set","enabled":true,"thresholdDb":-90,"holdMs":1000}` (every field optional; a field
