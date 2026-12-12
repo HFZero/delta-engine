@@ -366,3 +366,70 @@ reverse (10 n/s, slowing from 6 s, long notes from 18 s). `split10b` = the same 
   everywhere: **b64 is not usable with CC modulation**.
 - Not measured: what each CC does to the sound (step 4), the `performer.events.schedule` fan-out row and the
   sender-free `ps` share per family.
+
+## Buffers 256 / 512, Kontakt multiprocessing, and where the b128 overruns come from (2026-12-12)
+
+Same test engine and scenarios as the CC smoke test (83 instruments, 24 playing, acoustics on, notes up to 10 n/s, C0 = no CC
+modulation, R = the realistic CC profile). Mean cpuLoad / overruns per cell (one cell = about 24 s of playing; mean of 2 runs).
+Kontakt `numCPUs_VST` stayed 12 (the Owner's setting) for all of it; it was not changed in this session.
+
+| buffer, threads | play24same C0 / R | split10 C0 / R | ramp10 C0 / R | burst10 C0 / R |
+|---|---|---|---|---|
+| 128, 6 | 0.51 / 0.58 (0 / 18) | 0.53 / 0.65 (0 / 160) | 0.53 / 0.66 (18 / 250) | 0.57 / 0.67 (57 / 300) |
+| 256, 6 | 0.40 / 0.48 (0 / 0) | 0.46 / 0.53 (0 / 0) | 0.47 / 0.53 (0 / 0) | 0.47 / 0.54 (0 / 2.5) |
+| 512, 6 | 0.33 / 0.40 (0 / 0) | 0.39 / 0.45 (0 / 0) | 0.39 / 0.45 (0 / 0) | 0.40 / 0.46 (0 / 0) |
+| 128, 1 | 1.51 / 1.82 | 1.72 / 2.13 | 1.72 / 2.10 | – |
+| 256, 1 | 1.13 / 1.52 | 1.43 / 1.77 | 1.42 / 1.75 | 1.45 / 1.78 |
+| 512, 1 | 0.93 / 1.28 | 1.22 / 1.48 | 1.23 / 1.49 | 1.26 / 1.50 |
+
+(b128 overrun counts converted to the same 24 s cell; every 1-thread cell overruns continuously.)
+
+- **Buffer 256 with 6 threads carries the realistic case with no overruns** (2 of 4 cells had 1 and 4 in 24 s), 512 with
+  none at all and a mean of 0.45.
+- **"One engine thread, Kontakt spreads itself over all cores" (threads 1, `numCPUs_VST` 12) does not work at any buffer:**
+  1.2–1.5 even at 512. Kontakt's multiprocessing only parallelises voices inside each Kontakt instance; the UVI instances,
+  the other Kontakt instances and the reverb still run one after another on the audio thread. The 2026-12-09 and
+  morning A/B (above) showed Kontakt MP off is worse at 1 thread and equal at 6, so 12 stays.
+
+### Diagnostic trace at b128, 6 threads (local diagnostic build, not committed)
+
+A local build (worktree `delta-engine-diag`, branch `diag-trace-tmp`, never pushed) records every render job (instrument,
+worker, start, end) and every callback (render span, acoustics span, total). Analysis script: `multicore-test/diag/ana.py`,
+traces in `multicore-test/diag/`. About 9 500 busy callbacks per cell; budget 2 667 us.
+
+| cell | overruns | total p50 / p99 | render p99 | acoustics p50 / p99 | longest job p99 | sum of jobs / 6, p99 |
+|---|---|---|---|---|---|---|
+| split10 C0 | 0 | 1 489 / 1 945 | 1 638 | 271 / 304 | 987 | 1 510 |
+| split10 R | 192 | 1 659 / 2 857 | 2 503 | 274 / 315 | 1 338 | 2 223 |
+| ramp10 R | 227 | 1 696 / 2 889 | 2 532 | 274 / 335 | 1 361 | 2 284 |
+| burst10 R | 288 | 1 708 / 3 257 | 2 904 | 272 / 764 | 1 393 | 2 737 |
+| play24same R | 22 | 1 456 / 2 405 | 2 094 | 267 / 305 | 1 251 | 1 842 |
+| split10 C2 | 1 438 | 2 031 / 3 799 | 3 366 | 276 / 832 | 2 061 | 2 982 |
+
+- **The overruns are a throughput limit, not one slow instrument.** In the overrunning callbacks of split10 R the render
+  phase takes 2 568 us on average; the longest single job only 1 225 us, the sum of all jobs divided by 6 threads 2 223 us.
+  In none of the R overruns did one job take 80 % of the render phase (C2: 25 of 1 438). This corrects the earlier reading
+  above ("critical path, not the average"): `worstWaitUs` grows because every job is longer, not because one job dominates.
+- **Composition (split10 R, mean job time per callback 7.9 ms over 6 threads):** the 12 SM section instances 73 %
+  (about 430 us each per block), the 7 AS wind models 20 %, the 5 SM solo instances 7 %. The R profile adds 1.2 ms of job time per
+  callback over C0: AS winds 0.97 -> 1.60 ms (+65 %), SM sections 5.17 -> 5.74 ms (+11 %), SM solo unchanged.
+- **The AS wind models have heavy blocks:** without CCs the horn takes more than 3 × its median exactly every 16 callbacks
+  (2 048 samples, an internal block size of the model); with CCs about every 17–20 callbacks, the rate of the 20 Hz
+  vibrato CCs. In the R overruns the slowest job is mostly a wind (Hn, Fl, Bn, Cl, Ob). SM instances have almost no spikes;
+  they are just big.
+- **Acoustics** runs serially after the render, 270 us median (10 % of the budget), up to 760–880 us at p99 in bursts.
+- **Job order cannot fix it.** The engine already starts the longest jobs first (smoothed cost); a simulation with the same
+  job times gives the same overruns as recorded (185). An oracle that knows each block's exact times would leave 82, and a
+  perfect split of the work across 6 threads 60. Removing the acoustics from the audio thread's critical path would leave
+  62 of 192 (split10 R), 59 of 227 (ramp10 R), 157 of 288 (burst10 R).
+- **Threads 7 / 8** (normal #33 build, split10 R, 2 runs): 6 threads 182–195, 7 threads 123–144, 8 threads 333–346
+  overruns per cell. The Mac has 8 performance cores; with 8 render threads Kontakt's aux threads and the reverb
+  compete for them.
+
+**Conclusion.** At 128 samples the realistic load for 24 playing instruments (about 1.2 ms of plugin time per 2.67 ms per thread on
+average, 2.2 ms in the worst blocks) is too close to the limit: the overruns come from blocks where every instrument costs
+more at once (wind model heavy blocks and CC bursts on top of the SM sections), not from one instrument or from
+scheduling. 256 samples removes them at 6 threads. At 128 the options are, by measured effect: 7 threads (about −30 %),
+reverb overlapped with or moved off the audio thread's end-of-block path (up to −70 % in the trace estimate; needs design,
+for example one block of latency for the reverb), and lighter CC streams to the AS wind models (their CCs cost most per
+event).
