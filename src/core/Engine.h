@@ -15,7 +15,10 @@
 #include <array>
 #include <atomic>
 #include <memory>
+#include <map>
 #include <mutex>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace delta
@@ -63,7 +66,16 @@ struct ScheduledEvent
     float value = 0.0f;         // EventType::param: normalised value 0..1; gain: target linear gain
     std::uint32_t probeTicket = 0; // latency probe record of a live noteOn (0 = not probed)
     bool timbre = false;        // cc from the composer's timbre writer (the only source allowed through a cc drop list)
+    std::uint16_t tech = 0;     // technique tag (Engine::internTechnique); 0 = none. Only reported in the played stream.
+    std::uint8_t flags = 0;     // eventFlag::*; only reported in the played stream
 };
+
+/** Bits of ScheduledEvent::flags / PlayedRecord::flags. */
+namespace eventFlag
+{
+inline constexpr std::uint8_t keyswitch = 1; // a keyswitch note added by the performer, not a note of the music
+inline constexpr std::uint8_t fallback = 2;  // the technique was substituted (performer default)
+}
 
 /** What the audio thread actually delivered to an instrument. Compact POD, travels in a lock-free FIFO. */
 struct PlayedRecord
@@ -75,6 +87,8 @@ struct PlayedRecord
     std::uint8_t channel = 0;
     std::uint8_t data1 = 0;
     std::uint16_t data2 = 0;
+    std::uint16_t tech = 0;     // technique tag, see ScheduledEvent::tech
+    std::uint8_t flags = 0;
 };
 
 /** Audio-thread consumer of the instrument outputs (DELTA Acoustics). Called once per render chunk, after every
@@ -265,6 +279,10 @@ public:
 
     // ---- played stream (single consumer: the event hub thread) ----------------------
     /** While off the audio thread records nothing. */
+    /** Technique tags for the played stream. Message/socket threads only (takes a mutex, may allocate); never the audio thread.
+        Tags are stable for the engine run (the table only grows); 0 is "none". Returns 0 for an empty id or when full. */
+    std::uint16_t internTechnique(const juce::String& id, const juce::String& path);
+    bool techniqueInfo(std::uint16_t tag, std::string& id, std::string& path) const;
     void setPlayedCapture(bool on) { playedCapture.store(on, std::memory_order_relaxed); }
     /** Pops up to `max` records in render order; returns how many. */
     int popPlayed(PlayedRecord* out, int max) noexcept;
@@ -389,6 +407,9 @@ private:
     juce::AbstractFifo playedFifo { EngineConfig::playedFifoCapacity };
     std::unique_ptr<PlayedRecord[]> playedBuffer;
     std::atomic<bool> playedCapture { false };
+    mutable std::mutex techMutex;
+    std::vector<std::pair<std::string, std::string>> techTable; // index = tag - 1
+    std::map<std::pair<std::string, std::string>, std::uint16_t> techIndex;
     std::atomic<std::uint64_t> playedDropped { 0 };
 
     // audio-thread-only pending min-heap (preallocated)

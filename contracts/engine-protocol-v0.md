@@ -394,7 +394,7 @@ skipped because they were already loaded are left untouched. The per-instrument 
 
 - `at`: int64 engine sample position ≥ 0, or `"now"` (= the engine position when the command is processed;
   never reported late).
-- `type`: `noteOn` (`note` 0-127, `velocity` 0-127, default 100), `noteOff` (`note`, `velocity` default 0),
+- `type`: `noteOn` (`note` 0-127, `velocity` 0-127, default 100; optional stream tags `technique`, `path`, `fallback`, `ks`, see `engine.subscribe`), `noteOff` (`note`, `velocity` default 0),
   `cc` (`controller` 0-127, `value` 0-127), `pitchBend` (`value` 0-16383, 8192 = centre),
   `param` (`id` = parameter id as in `instrument.params.list`, `value` 0..1 normalised; no `channel`), see below.
 - `channel` 1-16 (required for every type except `param`).
@@ -567,6 +567,17 @@ After subscribing, the connection also receives **unsolicited event lines**: obj
   the start of the block it was played in). `type` is `noteOn`/`noteOff` (`note`, `velocity`), `cc` (`controller`,
   `value`) or `pitchBend` (`value` 0-16383); `channel` is 1-16. Events whose instrument was unloaded before they
   played are not reported.
+  **Technique tags (additive).** A `noteOn` line may carry `"technique":"<id>"` (the profile technique id, e.g. `stac`; note: not the token
+  path), `"path":"<token path>"` (e.g. `Stac`, omitted when unknown) and, only together with `technique`, `"fallback":true` when the performer
+  substituted its default technique. `"ks":true` marks a keyswitch note the performer added before a note, on **both** its `noteOn` and its own
+  `noteOff` (which arrives after the music note's `noteOn`, and may arrive after that note's `noteOff`); keyswitch lines carry no `technique`.
+  A consumer that drops `ks` lines drops both. `cc` and `pitchBend` lines never carry tags; a music `noteOff` carries none. To replay a recorded
+  note through `performer.events.schedule`, send `path` as its `technique`; raw replay of the recorded lines (keyswitches included) to the
+  token sounds the same. Set by `performer.events.schedule`; a note scheduled with `events.schedule` has none, unless the sender passes the
+  optional members `technique` (non-empty string, else `invalid_field`), `path`, `fallback`, `ks` (booleans, else `invalid_field`; `ks` also on
+  `noteOff`) on it: stream tags only, nothing is routed or validated. At most 65535 distinct (technique, path) pairs per engine run; beyond that
+  the tags are silently omitted. Late events share the block-start `at`, so line order is authoritative. A client that does not know the members
+  ignores them. The audio thread only copies a 16-bit tag and a flags byte into the record (no allocation); the hub thread turns the tag into text.
 - `{"event":"instruments","tokens":[{"token":"SM_Vc_Solo","name":"Delta Test Sine","format":"internal"}]}`
   Sent once right after the subscribe reply and whenever an instrument is loaded, unloaded or restored (the list is
   always the full current set).
