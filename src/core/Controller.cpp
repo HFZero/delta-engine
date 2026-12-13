@@ -1027,12 +1027,27 @@ var Controller::scheduleEvents(const String& token, const var& events)
                 se.data2 = static_cast<std::uint16_t>(pr::optInt(ev, "velocity", 0, 127).value_or(100));
                 if (se.data2 > 0 && se.at <= now) // live note: follow it through the engine
                     se.probeTicket = engine.probe().begin(receivedNs);
+                // Optional tags for the played stream only (the performer sets them; a client may too).
+                if (pr::has(ev, "technique"))
+                {
+                    const auto tid = pr::requireString(ev, "technique");
+                    if (tid.isEmpty())
+                        pr::fail(pr::err::invalidField, "'technique' must not be empty");
+                    const auto tpath = pr::optString(ev, "path");
+                    se.tech = engine.internTechnique(tid, tpath ? *tpath : String());
+                    if (se.tech != 0 && pr::optBool(ev, "fallback").value_or(false))
+                        se.flags |= eventFlag::fallback;
+                }
+                if (pr::optBool(ev, "ks").value_or(false))
+                    se.flags |= eventFlag::keyswitch;
             }
             else if (type == "noteOff")
             {
                 se.type = EventType::noteOff;
                 se.data1 = static_cast<std::uint8_t>(pr::requireInt(ev, "note", 0, 127));
                 se.data2 = static_cast<std::uint16_t>(pr::optInt(ev, "velocity", 0, 127).value_or(0));
+                if (pr::optBool(ev, "ks").value_or(false))
+                    se.flags |= eventFlag::keyswitch;
             }
             else if (type == "cc")
             {

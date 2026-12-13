@@ -73,6 +73,12 @@ var note(const char* type, juce::int64 at, int channel, int n, int velocity)
     return var(o);
 }
 
+var withKs(var ev)
+{
+    ev.getDynamicObject()->setProperty("ks", true);
+    return ev;
+}
+
 void setAt(var& ev, juce::int64 at) { ev.getDynamicObject()->setProperty("at", at); }
 } // namespace
 
@@ -589,16 +595,24 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                     if (tech.ksBefore >= 0 && tech.ksBefore != tech.ksNote && part.currentKs != tech.ksBefore)
                     {
                         // latching scripts (Samplemodeling strings): release the previous articulation with a reset keyswitch first
-                        o.add(note("noteOn", at, channel, tech.ksBefore, tech.ksVelocity));
-                        o.add(note("noteOff", at, channel, tech.ksBefore, 0));
+                        o.add(withKs(note("noteOn", at, channel, tech.ksBefore, tech.ksVelocity)));
+                        o.add(withKs(note("noteOff", at, channel, tech.ksBefore, 0)));
                         ++ksSent;
                     }
-                    o.add(note("noteOn", at, channel, tech.ksNote, tech.ksVelocity));
-                    o.add(note("noteOff", at + 1, channel, tech.ksNote, 0));
+                    o.add(withKs(note("noteOn", at, channel, tech.ksNote, tech.ksVelocity)));
+                    o.add(withKs(note("noteOff", at + 1, channel, tech.ksNote, 0)));
                     part.currentKs = tech.ksNote;
                     ++ksSent;
                 }
-                o.add(note("noteOn", at, channel, n, vel));
+                {
+                    auto e = note("noteOn", at, channel, n, vel);
+                    auto* eo = e.getDynamicObject();
+                    eo->setProperty("technique", tech.id);
+                    eo->setProperty("path", tech.tokens.joinIntoString("_"));
+                    if (c.fallback)
+                        eo->setProperty("fallback", true);
+                    o.add(e);
+                }
                 ++part.held;
                 const int key = (channel << 8) | n;
                 p.active[key].push_back(1u << c.part);
