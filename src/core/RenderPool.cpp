@@ -3,6 +3,12 @@
 #include <chrono>
 #include <juce_audio_basics/juce_audio_basics.h>
 
+#if JUCE_MAC
+ #include <mach/mach.h>
+ #include <mach/mach_time.h>
+ #include <mach/thread_policy.h>
+#endif
+
 #if defined(__x86_64__) || defined(_M_X64)
  #include <immintrin.h>
  #define DELTA_CPU_PAUSE() _mm_pause()
@@ -25,6 +31,25 @@ constexpr std::uint32_t nextOf(std::uint64_t t) { return static_cast<std::uint32
 constexpr std::uint32_t epochOf(std::uint64_t t) { return static_cast<std::uint32_t>(t >> 32); }
 
 constexpr std::int64_t spinBeforeParkNs = 300'000; // a worker stays hot this long after its last job
+
+#if JUCE_MAC
+// Real-time (time-constraint) policy for the calling thread: it must get a core within a fraction of the buffer.
+void makeThreadRealtime(double periodSeconds) noexcept
+{
+    if (periodSeconds <= 0.0)
+        return;
+    mach_timebase_info_data_t tb {};
+    mach_timebase_info(&tb);
+    const double toAbs = (static_cast<double>(tb.denom) / static_cast<double>(tb.numer)) * 1.0e9;
+    thread_time_constraint_policy_data_t pol {};
+    pol.period = static_cast<std::uint32_t>(periodSeconds * toAbs);
+    pol.computation = static_cast<std::uint32_t>(periodSeconds * 0.5 * toAbs);
+    pol.constraint = static_cast<std::uint32_t>(periodSeconds * 0.9 * toAbs);
+    pol.preemptible = 1;
+    thread_policy_set(pthread_mach_thread_np(pthread_self()), THREAD_TIME_CONSTRAINT_POLICY,
+                      reinterpret_cast<thread_policy_t>(&pol), THREAD_TIME_CONSTRAINT_POLICY_COUNT);
+}
+#endif
 } // namespace
 
 RenderPool::RenderPool() = default;
@@ -77,9 +102,49 @@ int RenderPool::drain() noexcept
     }
 }
 
+void RenderPool::setWorkgroup(const juce::AudioWorkgroup& wg)
+{
+    {
+        std::lock_guard<std::mutex> lk(wgMutex);
+        workgroup = wg;
+    }
+    wgGeneration.fetch_add(1, std::memory_order_release);
+}
+
+void RenderPool::setRealtimeBudget(double bufferPeriodSeconds) noexcept
+{
+    rtPeriod.store(bufferPeriodSeconds, std::memory_order_relaxed);
+}
+
+// Runs on the worker itself, only when it is idle. Joining allocates, which is fine here: it happens on a change.
+void RenderPool::syncWorkgroup(juce::WorkgroupToken& token, std::uint32_t& seen, bool& isJoined) noexcept
+{
+    const auto gen = wgGeneration.load(std::memory_order_acquire);
+    if (gen == seen)
+        return;
+    seen = gen;
+    juce::AudioWorkgroup wg;
+    {
+        std::lock_guard<std::mutex> lk(wgMutex);
+        wg = workgroup;
+    }
+#if JUCE_MAC
+    makeThreadRealtime(rtPeriod.load(std::memory_order_relaxed));
+#endif
+    wg.join(token);
+    const bool now = static_cast<bool>(token);
+    if (now != isJoined)
+        joined.fetch_add(now ? 1 : -1, std::memory_order_relaxed);
+    isJoined = now;
+}
+
 void RenderPool::workerMain(int index) noexcept
 {
     juce::ScopedNoDenormals noDenormals;
+    juce::WorkgroupToken token;
+    std::uint32_t seenGen = 0;
+    bool isJoined = false;
+    syncWorkgroup(token, seenGen, isJoined);
     if (startHook != nullptr)
         startHook(startHookCtx, index);
     auto& self = *workers[static_cast<size_t>(index)];
@@ -107,6 +172,7 @@ void RenderPool::workerMain(int index) noexcept
                 continue;
             }
         }
+        syncWorkgroup(token, seenGen, isJoined);
         // Park. The audio thread publishes the ticket, then looks at `parked`; we set `parked`, then look at the
         // ticket (both seq_cst), so one of the two sees the other. Whoever flips `parked` back owns the wake-up.
         self.parked.store(true, std::memory_order_seq_cst);
@@ -119,7 +185,10 @@ void RenderPool::workerMain(int index) noexcept
         else
             self.wake.acquire();
         lastBusy = std::chrono::steady_clock::now();
+        syncWorkgroup(token, seenGen, isJoined);
     }
+    if (isJoined)
+        joined.fetch_sub(1, std::memory_order_relaxed);
 }
 
 void RenderPool::run(JobFn fn, void* context, int numJobs) noexcept
