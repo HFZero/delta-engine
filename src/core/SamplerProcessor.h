@@ -138,8 +138,8 @@ private:
         std::uint64_t age = 0;
     };
 
-    void startVoice(int channel, int note, int velocity);
-    void stopNote(int channel, int note);
+    void startVoice(int channel, int note, int velocity, juce::int64 offsetFrames = 0);
+    void stopNote(int channel, int note, juce::int64 fadeUs = 0);
     void stopChannel(int channel);
     void killVoice(Voice& v) noexcept;
     void renderRange(float* l, float* r, int start, int end) noexcept;
@@ -150,6 +150,8 @@ private:
     std::array<Slot, numSlots> slots;
     std::array<Voice, numVoices> voices;
     std::uint64_t ageCounter = 0;
+    juce::int64 pendingFadeUs = 0;  // likewise for the stopping fade of the next stopping noteOff
+    juce::int64 pendingOffset = 0; // set by a start-offset marker, consumed by the next noteOn (audio thread only)
     double sr = 48000.0;
     std::atomic<int> voicesNow { 0 };
 

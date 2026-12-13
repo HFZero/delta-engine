@@ -87,6 +87,54 @@ void Instrument::renderBlock(int numSamples, std::atomic<std::uint64_t>& stalePa
         }
         trimNow = target;
     }
+    applyGain(numSamples);
+}
+
+void Instrument::applyGain(int numSamples) noexcept
+{
+    if (gainCount == 0 && gainLeft == 0 && gainNow == 1.0f)
+        return;
+    const int channels = scratch.getNumChannels();
+    int cursor = 0, next = 0;
+    while (cursor < numSamples)
+    {
+        while (next < gainCount && gainEvents[static_cast<size_t>(next)].offset <= cursor)
+        {
+            const auto& e = gainEvents[static_cast<size_t>(next++)];
+            gainTo = e.target;
+            if (e.ramp > 0)
+            {
+                gainLeft = e.ramp;
+                gainStep = (e.target - gainNow) / static_cast<float>(e.ramp);
+            }
+            else
+            {
+                gainNow = e.target;
+                gainLeft = 0;
+            }
+        }
+        const int stop = next < gainCount ? std::min(gainEvents[static_cast<size_t>(next)].offset, numSamples) : numSamples;
+        const int len = stop - cursor;
+        const int ramped = std::min(len, gainLeft);
+        const float held = ramped > 0 && gainLeft == ramped ? gainTo : gainNow + gainStep * static_cast<float>(ramped);
+        const float after = ramped > 0 ? held : gainNow;
+        if (ramped > 0 || after != 1.0f)
+            for (int c = 0; c < channels; ++c)
+            {
+                float* x = scratch.getWritePointer(c) + cursor;
+                float g = gainNow;
+                for (int i = 0; i < ramped; ++i) { g += gainStep; x[i] *= g; }
+                if (after != 1.0f)
+                    for (int i = ramped; i < len; ++i) x[i] *= after;
+            }
+        if (ramped > 0)
+        {
+            gainNow = held;
+            gainLeft -= ramped;
+        }
+        cursor = stop;
+    }
+    gainCount = 0;
 }
 
 void Instrument::renderBlockRaw(int numSamples, std::atomic<std::uint64_t>& staleParams) noexcept
@@ -501,6 +549,7 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
             p->midi.clear();
             p->midiCount = 0;
             p->paramCount = 0;
+            p->gainCount = 0;
             if (p->asleep && !sleepOn)
             {
                 p->wake(); // sleep switched off: replay what was deferred and render from this chunk on
@@ -537,6 +586,17 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
         }
 
         const int offsetInBlock = std::min(sampleOffset, n - 1);
+        if (ev.type == EventType::gain)
+        {
+            // Not MIDI, never wakes: an asleep instrument is silent, its gain just jumps to the target.
+            if (target->asleep)
+                target->jumpGain(ev.value);
+            else if (target->gainCount < Instrument::maxGainEvents)
+                target->gainEvents[static_cast<size_t>(target->gainCount++)] = { offsetInBlock, ev.value, static_cast<int>(ev.param) };
+            else
+                target->gainEvents[Instrument::maxGainEvents - 1] = { offsetInBlock, ev.value, static_cast<int>(ev.param) };
+            continue;
+        }
         if (target->asleep)
         {
             // In a mix group (a performer's part), controllers (not the channel-mode ones, 120..127) and pitch bend do
@@ -571,6 +631,15 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
             default:                 bytes[0] = static_cast<juce::uint8>(0xE0 | ev.channel);
                                      bytes[1] = static_cast<juce::uint8>(ev.data2 & 0x7f);
                                      bytes[2] = static_cast<juce::uint8>((ev.data2 >> 7) & 0x7f); break;
+        }
+        if ((ev.type == EventType::noteOn && ev.data2 > 0 && ev.param > 0) || (ev.type == EventType::noteOff && ev.data2 > 0 && ev.param > 0))
+        {
+            // Built-in sampler markers: a 9-byte sysex (F0 7D 44|45 <28 bits, 4 x 7 bits> 00 F7) ahead of the note: 44 = start offset in frames (noteOn), 45 = stopping fade in microseconds (noteOff)
+            // at the same sample (the sampler reads it from the raw bytes; the 4 bytes of the MidiBuffer record are inline-copied, no allocation).
+            const juce::uint8 marker[9] = { 0xF0, 0x7D, static_cast<juce::uint8>(ev.type == EventType::noteOn ? 0x44 : 0x45), static_cast<juce::uint8>(ev.param & 0x7f), static_cast<juce::uint8>((ev.param >> 7) & 0x7f),
+                                            static_cast<juce::uint8>((ev.param >> 14) & 0x7f), static_cast<juce::uint8>((ev.param >> 21) & 0x7f), 0x00, 0xF7 };
+            target->midi.addEvent(marker, 9, offsetInBlock);
+            ++target->midiCount;
         }
         target->midi.addEvent(bytes, 3, offsetInBlock);
         ++target->midiCount;
@@ -788,36 +857,72 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
     // Capture: loaded once per chunk (seq_cst, see unpublishCapture()). Master is taken after the master bus (exactly what
     // the device receives); instruments are their dry output.
     if (auto* cap = capture.load())
-    {
-        const int from = cap->begin(blockStart, n);
-        if (from < n)
-        {
-            const int count = n - from;
-            for (size_t k = 0; k < cap->numSources(); ++k)
-            {
-                const auto& src = cap->source(k);
-                if (src.master)
-                {
-                    const float* l = out[0] + offset + from;
-                    cap->push(k, l, numChannels >= 2 ? out[1] + offset + from : l, count);
-                    continue;
-                }
-                Instrument* p = inst[static_cast<size_t>(src.slot)];
-                if (p != nullptr && gens[static_cast<size_t>(src.slot)].load(std::memory_order_relaxed) == src.gen)
-                {
-                    const auto& buf = p->output();
-                    const float* l = buf.getReadPointer(0) + from;
-                    const float* r = buf.getReadPointer(p->mainOutputChannels() > 1 ? 1 : 0) + from;
-                    cap->push(k, l, r, count);
-                }
-                else
-                    cap->push(k, nullptr, nullptr, count); // unloaded: silence keeps the alignment
-            }
-            cap->end(blockEnd);
-        }
-    }
+        feedCapture(*cap, inst.data(), out, numChannels, offset, blockStart, blockEnd, n);
+    if (auto* cap = bgCapture.load())
+        feedCapture(*cap, inst.data(), out, numChannels, offset, blockStart, blockEnd, n);
 
     pos.store(blockEnd, std::memory_order_release);
+}
+
+void Engine::feedCapture(CaptureSession& cap, Instrument* const* inst, float* const* out, int numChannels, int offset,
+                         std::int64_t blockStart, std::int64_t blockEnd, int n) noexcept
+{
+    const int from = cap.begin(blockStart, n);
+    if (from >= n)
+        return;
+    const int count = n - from;
+    for (size_t k = 0; k < cap.numSources(); ++k)
+    {
+        const auto& src = cap.source(k);
+        if (src.master)
+        {
+            const float* l = out[0] + offset + from;
+            cap.push(k, l, numChannels >= 2 ? out[1] + offset + from : l, count);
+            continue;
+        }
+        if (src.sum)
+        {
+            // Sum of the dry outputs of several instruments (a performer's instrument parts), in pieces of the scratch size.
+            const int piece = std::max(1, cap.scratchFrames());
+            for (int p0 = 0; p0 < count; p0 += piece)
+            {
+                const int m = std::min(piece, count - p0);
+                if (cap.scratchFrames() < 1)
+                {
+                    cap.push(k, nullptr, nullptr, m);
+                    continue;
+                }
+                float* sl = cap.scratch(0);
+                float* sr2 = cap.scratch(1);
+                std::fill(sl, sl + m, 0.0f);
+                std::fill(sr2, sr2 + m, 0.0f);
+                for (size_t q = 0; q < src.sumSlots.size(); ++q)
+                {
+                    const int slot = src.sumSlots[q];
+                    Instrument* p = inst[static_cast<size_t>(slot)];
+                    if (p == nullptr || gens[static_cast<size_t>(slot)].load(std::memory_order_relaxed) != src.sumGens[q])
+                        continue; // unloaded part: silence
+                    const auto& buf = p->output();
+                    const float* l = buf.getReadPointer(0) + from + p0;
+                    const float* r = buf.getReadPointer(p->mainOutputChannels() > 1 ? 1 : 0) + from + p0;
+                    for (int i = 0; i < m; ++i) { sl[i] += l[i]; sr2[i] += r[i]; }
+                }
+                cap.push(k, sl, sr2, m);
+            }
+            continue;
+        }
+        Instrument* p = inst[static_cast<size_t>(src.slot)];
+        if (p != nullptr && gens[static_cast<size_t>(src.slot)].load(std::memory_order_relaxed) == src.gen)
+        {
+            const auto& buf = p->output();
+            const float* l = buf.getReadPointer(0) + from;
+            const float* r = buf.getReadPointer(p->mainOutputChannels() > 1 ? 1 : 0) + from;
+            cap.push(k, l, r, count);
+        }
+        else
+            cap.push(k, nullptr, nullptr, count); // unloaded: silence keeps the alignment
+    }
+    cap.end(blockEnd);
 }
 
 void Engine::setSleepConfig(const SleepConfig& c)
@@ -878,9 +983,9 @@ int Engine::acousticsRoute(int slot) const
 }
 
 
-bool Engine::unpublishCapture()
+bool Engine::unpublishCapture(bool background)
 {
-    capture.store(nullptr);
+    (background ? bgCapture : capture).store(nullptr);
     return waitForBlockBoundary();
 }
 
