@@ -183,6 +183,12 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
     if (cmd == "engine.sleep.set")
         return controller.sleepSet(p);
 
+    if (cmd == "engine.settings.get")
+        return controller.settingsGet();
+
+    if (cmd == "engine.settings.set")
+        return controller.settingsSet(p);
+
     if (cmd == "engine.audio.restart")
         return controller.audioRestart();
 

@@ -1,4 +1,5 @@
 #include "Controller.h"
+#include <algorithm>
 #include <exception>
 #include "SamplerProcessor.h"
 #include "TestSineProcessor.h"
@@ -265,6 +266,63 @@ var Controller::audioRestart()
     if (!ok)
         pr::fail(pr::err::internal, "the audio device could not be restarted");
     return renderSummary();
+}
+
+var Controller::settingsGet()
+{
+    const auto saved = settingsHooks.file != juce::File() ? EngineSettings::load(settingsHooks.file) : EngineSettings {};
+    auto* o = new juce::DynamicObject();
+    o->setProperty("bufferSize", engine.maxBlockSize());
+    o->setProperty("renderThreads", engine.renderThreads());
+    juce::Array<juce::var> avail;
+    if (settingsHooks.availableBuffers)
+        for (const int b : settingsHooks.availableBuffers())
+            avail.add(b);
+    o->setProperty("availableBufferSizes", avail);
+    auto* s = new juce::DynamicObject();
+    if (saved.bufferSize)
+        s->setProperty("bufferSize", *saved.bufferSize);
+    if (saved.renderThreads)
+        s->setProperty("renderThreads", *saved.renderThreads);
+    o->setProperty("saved", juce::var(s));
+    o->setProperty("file", settingsHooks.file.getFullPathName());
+    return juce::var(o);
+}
+
+var Controller::settingsSet(const juce::var& params)
+{
+    const auto buf = pr::optInt(params, "bufferSize", 16, 4096);
+    const auto thr = pr::optInt(params, "renderThreads", 1, RenderPool::maxThreads);
+    if (!buf && !thr)
+        pr::fail(pr::err::missingField, "give 'bufferSize' and/or 'renderThreads'");
+    if (settingsHooks.file == juce::File())
+        pr::fail(pr::err::internal, "engine settings are not available (no state directory)");
+    auto saved = EngineSettings::load(settingsHooks.file);
+    if (buf)
+    {
+        if (settingsHooks.availableBuffers)
+        {
+            const auto avail = settingsHooks.availableBuffers();
+            if (!avail.empty() && std::find(avail.begin(), avail.end(), static_cast<int>(*buf)) == avail.end())
+                pr::fail(pr::err::invalidField, "'bufferSize' is not offered by the audio device");
+        }
+        if (static_cast<int>(*buf) != engine.maxBlockSize() && settingsHooks.applyBuffer)
+        {
+            juce::String err;
+            runOnMain([&] { err = settingsHooks.applyBuffer(static_cast<int>(*buf)); });
+            if (err.isNotEmpty())
+                pr::fail(pr::err::internal, "cannot change the buffer size: " + err);
+        }
+        saved.bufferSize = static_cast<int>(*buf);
+    }
+    if (thr)
+    {
+        engine.setRenderThreads(static_cast<int>(*thr));
+        saved.renderThreads = static_cast<int>(*thr);
+    }
+    if (const auto err = saved.save(settingsHooks.file); err.isNotEmpty())
+        pr::fail(pr::err::internal, err);
+    return settingsGet();
 }
 
 var Controller::sleepSet(const var& params)

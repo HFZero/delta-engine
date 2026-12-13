@@ -83,6 +83,7 @@ add_library(delta_engine_core STATIC
   src/core/Protocol.cpp
   src/core/Engine.cpp
   src/core/RenderPool.cpp
+  src/core/EngineSettings.cpp
   src/core/Capture.cpp
   src/core/LatencyProbe.cpp
   src/core/Params.cpp
@@ -186,6 +187,7 @@ add_executable(delta-engine-tests
   tests/PerformerTests.cpp
   tests/SleepTests.cpp
   tests/RenderPoolTests.cpp
+  tests/SettingsTests.cpp
   tests/CapacityTests.cpp
   tests/SamplerTests.cpp)
 add_dependencies(delta-engine-tests delta-engine-scan)

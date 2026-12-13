@@ -97,6 +97,8 @@
         { "properties": { "cmd": { "const": "engine.latency" }, "reset": { "type": "boolean" } } },
         { "properties": { "cmd": { "const": "engine.sleep.set" }, "enabled": { "type": "boolean" }, "thresholdDb": { "type": "number", "minimum": -200, "maximum": 0 }, "holdMs": { "type": "integer", "minimum": 0, "maximum": 600000 } } },
         { "properties": { "cmd": { "const": "engine.audio.restart" } } },
+        { "properties": { "cmd": { "const": "engine.settings.get" } } },
+        { "properties": { "cmd": { "const": "engine.settings.set" }, "bufferSize": { "type": "integer", "minimum": 16, "maximum": 4096 }, "renderThreads": { "type": "integer", "minimum": 1, "maximum": 16 } } },
         { "properties": { "cmd": { "const": "engine.render.threads.set" }, "threads": { "type": "integer", "minimum": 1, "maximum": 16 } }, "required": ["threads"] },
         { "properties": { "cmd": { "const": "instrument.trim.set" }, "token": { "type": "string" }, "db": { "type": "number", "minimum": -24, "maximum": 12 } }, "required": ["token", "db"] },
         { "properties": { "cmd": { "const": "instrument.cc.drop.set" }, "token": { "type": "string" }, "controllers": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 127 } } }, "required": ["token", "controllers"] },
