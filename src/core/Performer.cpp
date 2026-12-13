@@ -596,11 +596,11 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                     {
                         // latching scripts (Samplemodeling strings): release the previous articulation with a reset keyswitch first
                         o.add(withKs(note("noteOn", at, channel, tech.ksBefore, tech.ksVelocity)));
-                        o.add(note("noteOff", at, channel, tech.ksBefore, 0));
+                        o.add(withKs(note("noteOff", at, channel, tech.ksBefore, 0)));
                         ++ksSent;
                     }
                     o.add(withKs(note("noteOn", at, channel, tech.ksNote, tech.ksVelocity)));
-                    o.add(note("noteOff", at + 1, channel, tech.ksNote, 0));
+                    o.add(withKs(note("noteOff", at + 1, channel, tech.ksNote, 0)));
                     part.currentKs = tech.ksNote;
                     ++ksSent;
                 }

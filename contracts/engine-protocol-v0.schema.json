@@ -165,10 +165,10 @@
             "velocity": { "type": "integer", "minimum": 0, "maximum": 127 },
             "controller": { "type": "integer", "minimum": 0, "maximum": 127 },
             "value": { "type": "integer", "minimum": 0, "maximum": 16383 },
-            "technique": { "type": "string", "minLength": 1, "description": "noteOn only: technique id the performer routed the note with" },
+            "technique": { "type": "string", "minLength": 1, "description": "noteOn only: technique id the performer routed the note with (the profile id, not the token path)" },
             "path": { "type": "string", "description": "noteOn only, with technique: the technique token path, e.g. Molto_SP_Trem" },
             "fallback": { "const": true, "description": "noteOn only, with technique: the performer substituted its default technique" },
-            "ks": { "const": true, "description": "noteOn only: a keyswitch note added by the performer, not a note of the music" }
+            "ks": { "const": true, "description": "noteOn and noteOff: a keyswitch note added by the performer, not a note of the music" }
           },
           "required": ["event", "token", "at", "type", "channel"]
         },

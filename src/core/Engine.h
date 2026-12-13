@@ -15,6 +15,7 @@
 #include <array>
 #include <atomic>
 #include <memory>
+#include <map>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -387,6 +388,7 @@ private:
     std::atomic<bool> playedCapture { false };
     mutable std::mutex techMutex;
     std::vector<std::pair<std::string, std::string>> techTable; // index = tag - 1
+    std::map<std::pair<std::string, std::string>, std::uint16_t> techIndex;
     std::atomic<std::uint64_t> playedDropped { 0 };
 
     // audio-thread-only pending min-heap (preallocated)

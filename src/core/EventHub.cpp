@@ -37,7 +37,9 @@ std::string noteExtras(const Engine& engine, const PlayedRecord& r)
     std::string id, path;
     if (r.tech != 0 && engine.techniqueInfo(r.tech, id, path))
     {
-        x += R"(,"technique":")" + jsonEscape(id) + R"(","path":")" + jsonEscape(path) + "\"";
+        x += R"(,"technique":")" + jsonEscape(id) + "\"";
+        if (!path.empty())
+            x += R"(,"path":")" + jsonEscape(path) + "\"";
         if (r.flags & eventFlag::fallback)
             x += R"(,"fallback":true)";
     }
@@ -60,8 +62,7 @@ std::string playedLine(const Engine& engine, const std::string& token, const Pla
             n = std::snprintf(buf, sizeof(buf), R"({"event":"played","token":"%s","at":%lld,"type":"%s","channel":%d,"note":%d,"velocity":%d)",
                               token.c_str(), at, r.type == EventType::noteOn ? "noteOn" : "noteOff", ch, r.data1, r.data2);
             std::string line(buf, static_cast<size_t>(std::max(0, std::min(n, static_cast<int>(sizeof(buf)) - 1))));
-            if (r.type == EventType::noteOn)
-                line += noteExtras(engine, r);
+            line += noteExtras(engine, r); // noteOff only ever carries `ks`
             return line + "}";
         }
         case EventType::cc:

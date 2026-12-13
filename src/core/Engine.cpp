@@ -407,14 +407,16 @@ std::uint16_t Engine::internTechnique(const juce::String& id, const juce::String
 {
     if (id.isEmpty())
         return 0;
+    auto key = std::make_pair(id.toStdString(), path.toStdString());
     std::lock_guard<std::mutex> lock(techMutex);
-    for (size_t i = 0; i < techTable.size(); ++i)
-        if (techTable[i].first == id.toStdString() && techTable[i].second == path.toStdString())
-            return static_cast<std::uint16_t>(i + 1);
+    if (const auto it = techIndex.find(key); it != techIndex.end())
+        return it->second;
     if (techTable.size() >= 65535)
         return 0;
-    techTable.emplace_back(id.toStdString(), path.toStdString());
-    return static_cast<std::uint16_t>(techTable.size());
+    techTable.push_back(key);
+    const auto tag = static_cast<std::uint16_t>(techTable.size());
+    techIndex.emplace(std::move(key), tag);
+    return tag;
 }
 
 bool Engine::techniqueInfo(std::uint16_t tag, std::string& id, std::string& path) const

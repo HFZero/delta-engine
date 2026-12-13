@@ -117,6 +117,9 @@ TEST_CASE("performer: the played stream names the technique and marks keyswitch 
     REQUIRE(ks != nullptr);
     REQUIRE(nt != nullptr);
     CHECK(ks->hasProperty("ks"));
+    for (auto& e : b)
+        if (e["type"].toString() == "noteOff" && static_cast<int>(e["note"]) == 38)
+            CHECK(e.hasProperty("ks")); // the keyswitch's own noteOff is marked too
     CHECK(!ks->hasProperty("technique"));
     CHECK((*nt)["technique"].toString() == "stac");
     CHECK((*nt)["path"].toString() == "Stac");
@@ -133,6 +136,17 @@ TEST_CASE("performer: the played stream names the technique and marks keyswitch 
     const auto a2 = sink->played("A", 4);
     REQUIRE(a2.size() >= 4);
     CHECK(!a2.back().hasProperty("technique"));
+    // client-supplied tags on a raw event; a bad value is rejected, nothing is queued
+    auto tagged = r.send(R"({"id":4,"cmd":"events.schedule","token":"A","events":[{"at":"now","type":"noteOn","channel":1,"note":71,"velocity":80,"technique":"trem","fallback":true}]})");
+    REQUIRE(isOk(tagged));
+    flush(r);
+    const auto a3 = sink->played("A", 5);
+    REQUIRE(a3.size() >= 5);
+    CHECK(a3.back()["technique"].toString() == "trem");
+    CHECK(!a3.back().hasProperty("path"));
+    CHECK(a3.back().hasProperty("fallback"));
+    CHECK(!isOk(r.send(R"({"id":5,"cmd":"events.schedule","token":"A","events":[{"at":"now","type":"noteOn","channel":1,"note":72,"ks":"yes"}]})")));
+    CHECK(!isOk(r.send(R"({"id":6,"cmd":"events.schedule","token":"A","events":[{"at":"now","type":"noteOn","channel":1,"note":72,"technique":""}]})")));
 }
 
 TEST_CASE("performer: keyswitch is sent only when the part's state changes", "[performer]")
