@@ -403,6 +403,30 @@ int Engine::popPlayed(PlayedRecord* out, int max) noexcept
     return n1 + n2;
 }
 
+std::uint16_t Engine::internTechnique(const juce::String& id, const juce::String& path)
+{
+    if (id.isEmpty())
+        return 0;
+    std::lock_guard<std::mutex> lock(techMutex);
+    for (size_t i = 0; i < techTable.size(); ++i)
+        if (techTable[i].first == id.toStdString() && techTable[i].second == path.toStdString())
+            return static_cast<std::uint16_t>(i + 1);
+    if (techTable.size() >= 65535)
+        return 0;
+    techTable.emplace_back(id.toStdString(), path.toStdString());
+    return static_cast<std::uint16_t>(techTable.size());
+}
+
+bool Engine::techniqueInfo(std::uint16_t tag, std::string& id, std::string& path) const
+{
+    std::lock_guard<std::mutex> lock(techMutex);
+    if (tag == 0 || tag > techTable.size())
+        return false;
+    id = techTable[tag - 1].first;
+    path = techTable[tag - 1].second;
+    return true;
+}
+
 void Engine::recordPlayed(const ScheduledEvent& ev, std::int64_t at) noexcept
 {
     if (!playedCapture.load(std::memory_order_relaxed))
@@ -413,7 +437,7 @@ void Engine::recordPlayed(const ScheduledEvent& ev, std::int64_t at) noexcept
         playedDropped.fetch_add(1, std::memory_order_relaxed);
     else
     {
-        playedBuffer[static_cast<size_t>(s1)] = { at, ev.gen, ev.slot, ev.type, ev.channel, ev.data1, ev.data2 };
+        playedBuffer[static_cast<size_t>(s1)] = { at, ev.gen, ev.slot, ev.type, ev.channel, ev.data1, ev.data2, ev.tech, ev.flags };
         playedFifo.finishedWrite(1);
     }
 }

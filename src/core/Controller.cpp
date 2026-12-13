@@ -1027,6 +1027,16 @@ var Controller::scheduleEvents(const String& token, const var& events)
                 se.data2 = static_cast<std::uint16_t>(pr::optInt(ev, "velocity", 0, 127).value_or(100));
                 if (se.data2 > 0 && se.at <= now) // live note: follow it through the engine
                     se.probeTicket = engine.probe().begin(receivedNs);
+                // Optional tags for the played stream only (the performer sets them; a client may too).
+                if (const auto tid = pr::optString(ev, "technique"))
+                {
+                    const auto tpath = pr::optString(ev, "path");
+                    se.tech = engine.internTechnique(*tid, tpath ? *tpath : String());
+                    if (se.tech != 0 && pr::has(ev, "fallback") && ev["fallback"].isBool() && static_cast<bool>(ev["fallback"]))
+                        se.flags |= eventFlag::fallback;
+                }
+                if (pr::has(ev, "ks") && ev["ks"].isBool() && static_cast<bool>(ev["ks"]))
+                    se.flags |= eventFlag::keyswitch;
             }
             else if (type == "noteOff")
             {

@@ -394,7 +394,7 @@ skipped because they were already loaded are left untouched. The per-instrument 
 
 - `at`: int64 engine sample position ≥ 0, or `"now"` (= the engine position when the command is processed;
   never reported late).
-- `type`: `noteOn` (`note` 0-127, `velocity` 0-127, default 100), `noteOff` (`note`, `velocity` default 0),
+- `type`: `noteOn` (`note` 0-127, `velocity` 0-127, default 100; optional stream tags `technique`, `path`, `fallback`, `ks`, see `engine.subscribe`), `noteOff` (`note`, `velocity` default 0),
   `cc` (`controller` 0-127, `value` 0-127), `pitchBend` (`value` 0-16383, 8192 = centre),
   `param` (`id` = parameter id as in `instrument.params.list`, `value` 0..1 normalised; no `channel`), see below.
 - `channel` 1-16 (required for every type except `param`).
@@ -543,6 +543,13 @@ After subscribing, the connection also receives **unsolicited event lines**: obj
   the start of the block it was played in). `type` is `noteOn`/`noteOff` (`note`, `velocity`), `cc` (`controller`,
   `value`) or `pitchBend` (`value` 0-16383); `channel` is 1-16. Events whose instrument was unloaded before they
   played are not reported.
+  **Technique tags (additive).** A `noteOn` line may carry `"technique":"<id>"` and `"path":"<token path>"` (and `"fallback":true` when the
+  performer substituted its default technique), and `"ks":true` when the note is a keyswitch the performer added before a note. They are
+  set by `performer.events.schedule` (the technique the note was routed with; keyswitch notes carry `ks` and no `technique`). `noteOff`,
+  `cc` and `pitchBend` lines never carry them. A note scheduled directly with `events.schedule` has none, unless the sender passes the
+  optional `technique` / `path` / `fallback` / `ks` members on a `noteOn` (tags for this stream only; nothing is routed or validated against a
+  profile). A client that does not know the members ignores them. The audio thread only copies a 16-bit tag and one flags byte into the
+  record (no allocation); the hub thread turns the tag into text.
 - `{"event":"instruments","tokens":[{"token":"SM_Vc_Solo","name":"Delta Test Sine","format":"internal"}]}`
   Sent once right after the subscribe reply and whenever an instrument is loaded, unloaded or restored (the list is
   always the full current set).

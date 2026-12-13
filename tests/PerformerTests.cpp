@@ -91,6 +91,50 @@ TEST_CASE("performer: notes go to the part that holds the technique", "[performe
     CHECK(b[3]["type"].toString() == "noteOff"); // the noteOff followed its noteOn to part B
 }
 
+TEST_CASE("performer: the played stream names the technique and marks keyswitch notes", "[performer][played]")
+{
+    Rig r;
+    auto sink = std::make_shared<Sink>();
+    r.hub.subscribe(sink, delta::topic::played);
+    two(r);
+    REQUIRE(isOk(sched(r, R"([{"at":"now","type":"noteOn","note":60,"velocity":90},
+        {"at":"now","type":"noteOn","note":62,"velocity":90,"technique":"Stac"},
+        {"at":"now","type":"noteOff","note":60},{"at":"now","type":"noteOff","note":62}])")));
+    flush(r);
+    const auto a = sink->played("A", 3);
+    const auto b = sink->played("B", 4);
+    REQUIRE(a.size() == 3);
+    REQUIRE(b.size() == 4);
+    // the keyswitch (38) is marked and carries no technique; the note (62) carries its technique and no ks flag
+    const auto isOn = [](const juce::var& e, int note) { return e["type"].toString() == "noteOn" && static_cast<int>(e["note"]) == note; };
+    const juce::var* ks = nullptr;
+    const juce::var* nt = nullptr;
+    for (auto& e : b)
+    {
+        if (isOn(e, 38)) ks = &e;
+        if (isOn(e, 62)) nt = &e;
+    }
+    REQUIRE(ks != nullptr);
+    REQUIRE(nt != nullptr);
+    CHECK(ks->hasProperty("ks"));
+    CHECK(!ks->hasProperty("technique"));
+    CHECK((*nt)["technique"].toString() == "stac");
+    CHECK((*nt)["path"].toString() == "Stac");
+    CHECK(!nt->hasProperty("ks"));
+    CHECK(!nt->hasProperty("fallback"));
+    CHECK(a[1]["technique"].toString() == "ord");             // default technique of A, exact route
+    for (auto& e : b)
+        if (e["type"].toString() == "noteOff")
+            CHECK(!e.hasProperty("technique")); // noteOff carries none
+    // a raw event (no technique) looks as before
+    auto raw = r.send(R"({"id":3,"cmd":"events.schedule","token":"A","events":[{"at":"now","type":"noteOn","channel":1,"note":70,"velocity":80}]})");
+    REQUIRE(isOk(raw));
+    flush(r);
+    const auto a2 = sink->played("A", 4);
+    REQUIRE(a2.size() >= 4);
+    CHECK(!a2.back().hasProperty("technique"));
+}
+
 TEST_CASE("performer: keyswitch is sent only when the part's state changes", "[performer]")
 {
     Rig r;
