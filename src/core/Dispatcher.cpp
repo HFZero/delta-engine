@@ -192,6 +192,9 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
     if (cmd == "engine.audio.restart")
         return controller.audioRestart();
 
+    if (cmd == "engine.cost")
+        return controller.cost();
+
     if (cmd == "engine.render.threads.set")
         return controller.renderThreadsSet(p);
 

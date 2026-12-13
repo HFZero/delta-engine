@@ -110,6 +110,14 @@ Result: `{"appMode":"regular"|"accessory","native":bool}`. `native` is true wher
 activation policy (macOS, via `Process::setDockIconVisible`); elsewhere the switch is a no-op, `native` is false and only
 the reported `appMode` changes. Errors: `missing_field`, `invalid_field` (any other `mode`, case-sensitive).
 
+### `engine.cost`
+
+Request: `{"cmd":"engine.cost"}`. Result: `{position, sampleRate, blockSize, threads, instruments:[{token, costNs}]}`.
+`costNs` is the smoothed time one render chunk of the instrument takes (plugin render + sleep bookkeeping, ns; 0 while it
+sleeps), kept for every thread count. `position` is the engine sample position when the reply was made, so a client that
+polls during playback gets a load curve in the engine's own time (prerender automat, delta-workstation
+`docs/specs/DELTA_WORKSTATION_PRERENDER_SPEC_20261213.md` 3.2). Load of the buffer ~ sum(costNs) / threads / (blockSize / sampleRate * 1e9).
+
 ### `engine.render.threads.set`
 
 Request: `{"cmd":"engine.render.threads.set","threads":4}` (`threads` 1..16, required). Result: the `engine.status.render`
