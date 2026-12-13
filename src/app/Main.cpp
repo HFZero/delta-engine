@@ -326,9 +326,14 @@ private:
         engine->renderThreadPool().setRealtimeBudget(
             static_cast<double>(device->getCurrentBufferSizeSamples()) / device->getCurrentSampleRate());
         engine->renderThreadPool().setWorkgroup(device->getWorkgroup());
+        const bool changed = oldRate != engine->sampleRate() || oldBlock != engine->maxBlockSize();
+        // Loaded plugins must be prepared for the new block size BEFORE the first callback of the new device setup
+        // (a live buffer change used to let Kontakt render a larger block than it was prepared for and crash). The
+        // device is not running yet and the engine is not marked running, so re-preparing here is safe.
+        if (changed && juce::MessageManager::getInstance()->isThisTheMessageThread())
+            controller->reprepareAll();
         engine->setRunning(true);
-
-        if (oldRate != engine->sampleRate() || oldBlock != engine->maxBlockSize())
+        if (changed && !juce::MessageManager::getInstance()->isThisTheMessageThread())
             juce::MessageManager::callAsync([this] { if (controller) controller->reprepareAll(); });
     }
 

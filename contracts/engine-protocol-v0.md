@@ -136,12 +136,15 @@ Machine-level engine settings that survive a restart (audio buffer, render threa
 project. Stored in `<state dir>/engine-settings.json`; precedence at start: command-line flag (`--buffer-size`) > this file >
 default (128 samples, 1 thread). Meant for a Settings > Audio screen.
 
-`engine.settings.get` result: `{bufferSize, renderThreads, availableBufferSizes[], saved:{bufferSize?, renderThreads?}, file}`
+`engine.settings.get` result: `{bufferSize, renderThreads, availableBufferSizes[], saved:{bufferSize?, renderThreads?}, file, restartRequired}`
 (`bufferSize` = the running engine block, `availableBufferSizes` = what the open device offers, empty if unknown).
 
 `engine.settings.set` request: `{"cmd":"engine.settings.set","bufferSize":256,"renderThreads":6}`, at least one field
-(`bufferSize` 16..4096 and offered by the device, `renderThreads` 1..16). Applies at once (a changed buffer reopens the device
-on the message thread: audio drops out briefly and the engine re-prepares), then writes the file; fields left out keep their
+(`bufferSize` 16..4096 and offered by the device, `renderThreads` 1..16). A changed `renderThreads` applies at once; a changed
+`bufferSize` is only **saved** and takes effect at the next engine start (`restartRequired:true` in the result while it
+differs from the running one), because reopening the device with real plugins loaded crashed Kontakt on the Mac (known bug,
+under investigation). `"live":true` applies the buffer at once anyway (reopens the device on the message thread; experimental,
+do not use on a running engine with plugins). The file is written in both cases; fields left out keep their
 saved value. Result: the `engine.settings.get` object. Errors: `missing_field`, `invalid_field` (value outside the range or not
 offered by the device), `internal_error` (the device refused the size; nothing is saved).
 
