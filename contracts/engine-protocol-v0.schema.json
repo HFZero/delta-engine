@@ -81,8 +81,8 @@
       },
       "oneOf": [
         { "properties": { "type": { "const": "param" }, "id": { "type": "string" }, "value": { "type": "number", "minimum": 0, "maximum": 1 } }, "required": ["id", "value"] },
-        { "required": ["channel"], "properties": { "type": { "const": "noteOn" }, "note": { "type": "integer", "minimum": 0, "maximum": 127 }, "velocity": { "type": "integer", "minimum": 0, "maximum": 127 }, "offset": { "description": "built-in sampler only: start this many output frames into the sound", "type": "integer", "minimum": 0, "maximum": 268435455 } }, "required": ["note"] },
-        { "required": ["channel"], "properties": { "type": { "const": "noteOff" }, "note": { "type": "integer", "minimum": 0, "maximum": 127 }, "velocity": { "type": "integer", "minimum": 0, "maximum": 127 }, "fade_us": { "description": "built-in sampler only, velocity >= 1: length of the stopping fade, microseconds", "type": "integer", "minimum": 500, "maximum": 1000000 } }, "required": ["note"] },
+        { "required": ["channel"], "properties": { "type": { "const": "noteOn" }, "note": { "type": "integer", "minimum": 0, "maximum": 127 }, "velocity": { "type": "integer", "minimum": 0, "maximum": 127 }, "technique": { "type": "string", "minLength": 1 }, "path": { "type": "string" }, "fallback": { "type": "boolean" }, "ks": { "type": "boolean" }, "offset": { "description": "built-in sampler only: start this many output frames into the sound", "type": "integer", "minimum": 0, "maximum": 268435455 } }, "required": ["note"] },
+        { "required": ["channel"], "properties": { "type": { "const": "noteOff" }, "note": { "type": "integer", "minimum": 0, "maximum": 127 }, "velocity": { "type": "integer", "minimum": 0, "maximum": 127 }, "ks": { "type": "boolean" }, "fade_us": { "description": "built-in sampler only, velocity >= 1: length of the stopping fade, microseconds", "type": "integer", "minimum": 500, "maximum": 1000000 } }, "required": ["note"] },
         { "required": ["channel"], "properties": { "type": { "const": "cc" }, "controller": { "type": "integer", "minimum": 0, "maximum": 127 }, "value": { "type": "integer", "minimum": 0, "maximum": 127 } }, "required": ["controller", "value"] },
         { "required": ["channel"], "properties": { "type": { "const": "pitchBend" }, "value": { "type": "integer", "minimum": 0, "maximum": 16383 } }, "required": ["value"] },
         { "properties": { "type": { "const": "gain" }, "gain_db": { "description": "target output gain of the instrument, -120..12 dB; null or \"-inf\" = silence", "oneOf": [ { "type": "number", "minimum": -120, "maximum": 12 }, { "type": "null" }, { "const": "-inf" } ] }, "ramp": { "description": "ramp length in samples from `at` (0 = step)", "type": "integer", "minimum": 0, "maximum": 48000 } } }
@@ -166,7 +166,11 @@
             "note": { "type": "integer", "minimum": 0, "maximum": 127 },
             "velocity": { "type": "integer", "minimum": 0, "maximum": 127 },
             "controller": { "type": "integer", "minimum": 0, "maximum": 127 },
-            "value": { "type": "integer", "minimum": 0, "maximum": 16383 }
+            "value": { "type": "integer", "minimum": 0, "maximum": 16383 },
+            "technique": { "type": "string", "minLength": 1, "description": "noteOn only: technique id the performer routed the note with (the profile id, not the token path)" },
+            "path": { "type": "string", "description": "noteOn only, with technique: the technique token path, e.g. Molto_SP_Trem" },
+            "fallback": { "const": true, "description": "noteOn only, with technique: the performer substituted its default technique" },
+            "ks": { "const": true, "description": "noteOn and noteOff: a keyswitch note added by the performer, not a note of the music" }
           },
           "required": ["event", "token", "at", "type", "channel"]
         },
