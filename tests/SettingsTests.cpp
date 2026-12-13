@@ -46,6 +46,9 @@ TEST_CASE("engine.settings.get / set: applies, validates and persists", "[settin
 
     auto r = rig.send(R"({"id":1,"cmd":"engine.settings.set","bufferSize":256,"renderThreads":6})");
     REQUIRE(isOk(r));
+    CHECK(applied == 0); // not applied live by default: saved, effective at the next start
+    CHECK(static_cast<bool>(r["restartRequired"]));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"engine.settings.set","bufferSize":256,"live":true})")));
     CHECK(applied == 256);
     CHECK(static_cast<int>(r["renderThreads"]) == 6);
     CHECK(static_cast<int>(r["saved"]["bufferSize"]) == 256);
@@ -66,6 +69,6 @@ TEST_CASE("engine.settings.set reports a device that refuses the buffer and save
     TempDir tmp;
     const auto f = tmp.dir.getChildFile("engine-settings.json");
     rig.controller.setSettingsHooks({ f, [](int) { return juce::String("device busy"); }, nullptr });
-    CHECK(errCode(rig.send(R"({"id":1,"cmd":"engine.settings.set","bufferSize":512})")) == "internal_error");
+    CHECK(errCode(rig.send(R"({"id":1,"cmd":"engine.settings.set","bufferSize":512,"live":true})")) == "internal_error");
     CHECK(!f.existsAsFile());
 }

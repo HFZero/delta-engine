@@ -286,6 +286,8 @@ var Controller::settingsGet()
         s->setProperty("renderThreads", *saved.renderThreads);
     o->setProperty("saved", juce::var(s));
     o->setProperty("file", settingsHooks.file.getFullPathName());
+    // true when the saved buffer differs from the running one: it applies at the next engine start
+    o->setProperty("restartRequired", saved.bufferSize.has_value() && *saved.bufferSize != engine.maxBlockSize());
     return juce::var(o);
 }
 
@@ -306,7 +308,11 @@ var Controller::settingsSet(const juce::var& params)
             if (!avail.empty() && std::find(avail.begin(), avail.end(), static_cast<int>(*buf)) == avail.end())
                 pr::fail(pr::err::invalidField, "'bufferSize' is not offered by the audio device");
         }
-        if (static_cast<int>(*buf) != engine.maxBlockSize() && settingsHooks.applyBuffer)
+        // A live device restart with real plugins loaded crashed Kontakt on the Mac (docs/MULTICORE_RENDER.md), so the
+        // size is only applied at once when the caller asks for it explicitly ("live":true); by default it is saved and
+        // takes effect at the next engine start.
+        const bool live = pr::optBool(params, "live").value_or(false);
+        if (live && static_cast<int>(*buf) != engine.maxBlockSize() && settingsHooks.applyBuffer)
         {
             juce::String err;
             runOnMain([&] { err = settingsHooks.applyBuffer(static_cast<int>(*buf)); });
