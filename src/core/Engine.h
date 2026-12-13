@@ -45,7 +45,7 @@ struct EngineConfig
     static constexpr int maxSubBlocks = 32;
 };
 
-enum class EventType : std::uint8_t { noteOn, noteOff, cc, pitchBend, param };
+enum class EventType : std::uint8_t { noteOn, noteOff, cc, pitchBend, param, gain };
 
 /** One scheduled MIDI-ish event. `at` is an absolute engine sample position. */
 struct ScheduledEvent
@@ -57,9 +57,10 @@ struct ScheduledEvent
     std::uint8_t channel = 0;   // 0..15
     std::uint8_t data1 = 0;     // note or controller
     std::uint16_t data2 = 0;    // velocity / cc value (0..127) or pitch bend (0..16383)
-    std::uint32_t param = 0;    // EventType::param: index into the parameter-table snapshot it was resolved against
+    std::uint32_t param = 0;    // EventType::param: index into the parameter-table snapshot it was resolved against;
+                                // noteOn: sampler start offset in output frames; gain: ramp length in samples
     std::uint32_t paramGen = 0; // EventType::param: generation of that snapshot (dropped if no longer current)
-    float value = 0.0f;         // EventType::param: normalised value 0..1
+    float value = 0.0f;         // EventType::param: normalised value 0..1; gain: target linear gain
     std::uint32_t probeTicket = 0; // latency probe record of a live noteOn (0 = not probed)
     bool timbre = false;        // cc from the composer's timbre writer (the only source allowed through a cc drop list)
 };
@@ -127,6 +128,20 @@ public:
     std::unique_ptr<ParamEvent[]> paramEvents; // preallocated, maxEventsPerBlockPerInstrument entries
     int paramCount = 0;
 
+    /** An output gain change due inside the current chunk (EventType::gain): ramps linearly from the gain at `offset`
+        to `target` over `ramp` samples (0 = a step). Applied after the trim, so the instrument's dry capture sees it. */
+    struct GainEvent
+    {
+        int offset = 0;
+        float target = 1.0f;
+        int ramp = 0;
+    };
+    static constexpr int maxGainEvents = 8;
+    std::array<GainEvent, maxGainEvents> gainEvents {};
+    int gainCount = 0;
+    /** Audio thread, instrument asleep: its output is silent, so the gain jumps to the target at once. */
+    void jumpGain(float target) noexcept { gainNow = gainTo = target; gainLeft = 0; gainCount = 0; }
+
     // ---- sleep (audio thread only; see docs/PLUGIN_SLEEP.md) --------------------------------------------------
     /** True while processBlock() is skipped: no held notes, no MIDI and output below the threshold for the hold time. */
     bool isAsleep() const noexcept { return asleep; }
@@ -169,6 +184,9 @@ private:
     std::atomic<float> trimDbValue { 0.0f };
     std::atomic<float> trimTarget { 1.0f };
     float trimNow = 1.0f; // audio thread only
+    float gainNow = 1.0f, gainTo = 1.0f, gainStep = 0.0f; // gain events: current, target, per-sample step (audio thread only)
+    int gainLeft = 0;                                    // samples of the running ramp still to go
+    void applyGain(int numSamples) noexcept;
 };
 
 class Engine
@@ -255,10 +273,10 @@ public:
 
     // ---- message thread -----------------------------------------------------
     /** Publishes a capture session to the audio thread (the caller keeps ownership). */
-    void publishCapture(CaptureSession* session) { capture.store(session); }
+    void publishCapture(CaptureSession* session, bool background = false) { (background ? bgCapture : capture).store(session); }
     /** Unpublishes and waits until the audio thread cannot be using it. False on timeout (audio thread stuck:
         the caller must then leak the session rather than free it). */
-    bool unpublishCapture();
+    bool unpublishCapture(bool background = false);
 
     struct Attached
     {
@@ -338,6 +356,9 @@ private:
     std::array<std::unique_ptr<Instrument>, EngineConfig::maxInstruments> owners; // message thread
 
     std::atomic<CaptureSession*> capture { nullptr };
+    std::atomic<CaptureSession*> bgCapture { nullptr }; // background capture, independent of the user's (docs: capture.start "background")
+    void feedCapture(CaptureSession& cap, Instrument* const* inst, float* const* out, int numChannels, int offset,
+                     std::int64_t blockStart, std::int64_t blockEnd, int n) noexcept;
 
     // socket -> audio FIFO
     juce::AbstractFifo fifo { EngineConfig::fifoCapacity };

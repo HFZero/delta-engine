@@ -22,8 +22,11 @@ public:
     {
         juce::String name;       // "master" or the token
         bool master = false;
-        int slot = -1;           // instrument slot + generation when !master
+        int slot = -1;           // instrument slot + generation when !master and !sum
         std::uint32_t gen = 0;
+        bool sum = false;        // the sum of the dry outputs of several instruments (`sumSlots` + `sumGens`), one file
+        std::vector<int> sumSlots;
+        std::vector<std::uint32_t> sumGens;
         juce::File file;
     };
 
@@ -35,7 +38,8 @@ public:
     };
 
     /** `requestedAt` < 0: start at the first chunk rendered. `ringFrames` 0: 4 s of audio (min 1 s). */
-    CaptureSession(std::vector<Source> sources, double sampleRate, std::int64_t requestedAt, int ringFrames = 0);
+    CaptureSession(std::vector<Source> sources, double sampleRate, std::int64_t requestedAt, int ringFrames = 0,
+                   int maxBlock = 0);
     ~CaptureSession();
 
     // ---- caller thread ----------------------------------------------------------------
@@ -68,6 +72,9 @@ public:
     void push(size_t source, const float* l, const float* r, int count) noexcept;
     void end(std::int64_t blockEnd) noexcept { last.store(blockEnd, std::memory_order_release); }
     size_t numSources() const { return sources.size(); }
+    /** Scratch for summing instruments (`maxBlock` frames per channel, allocated at construction when a source is a sum). */
+    float* scratch(int channel) noexcept { return sumScratch[channel].get(); }
+    int scratchFrames() const noexcept { return sumFrames; }
     const Source& source(size_t i) const { return sources[i]->spec; }
 
 private:
@@ -90,6 +97,8 @@ private:
     void setError(const juce::String& e);
 
     std::vector<std::unique_ptr<Ring>> sources;
+    std::unique_ptr<float[]> sumScratch[2];
+    int sumFrames = 0;
     double sr;
     std::int64_t requested;
     std::atomic<std::int64_t> first { -1 }, last { -1 };

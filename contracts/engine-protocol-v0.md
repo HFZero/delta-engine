@@ -485,7 +485,7 @@ plugin's own rendering of the converted value.
 Records what the engine renders to WAV files, sample-aligned with the engine position, so `played` events can be
 overlaid on the audio exactly. Format: **32-bit float, stereo, at the engine sample rate**. **File frame `k` is engine
 position `startPosition + k`** in every file, so a `played` event with `at` sits at frame `at - startPosition`.
-Only one capture runs at a time. Files are **never overwritten** (and never deleted, except the empty files of a start
+Only one capture runs at a time per slot (the user's slot and the background slot, see `background`). Files are **never overwritten** (and never deleted, except the empty files of a start
 that failed because the engine was not rendering). Writers are flushed about once per second, so a crash leaves
 playable files. The audio thread only copies frames into preallocated rings; a writer thread does the I/O.
 
@@ -503,6 +503,15 @@ playable files. The audio thread only copies frames into preallocated rings; a w
   continues as silence. Nothing to capture (`master:false`, no tokens) is `invalid_field`.
 - `at` (optional, int64 >= 0): engine position where the capture starts (mid-block is exact). Default: the start of the
   next block. An `at` already in the past starts at the next block.
+- `sums` (optional): `[{"name":"flute_1","tokens":["A","B"]}]`: each entry is one more file, `<name>.wav`, holding the **sum of the dry
+  outputs of those instruments** (stereo, before acoustics; the sampler layer of a performer is simply left out of `tokens`). Every token
+  must be loaded (`not_loaded`); `name` must not equal another source. Counts as a source for the "nothing to capture" rule and the
+  one-file/directory rule. An unloaded instrument contributes silence.
+- `background` (optional bool, default false): a **second, independent capture slot** used by DELTA's playback layer (prerender
+  recording, delta-workstation `docs/specs/DELTA_WORKSTATION_PRERENDER_SPEC_20261213.md`). It runs at the same time as the user's
+  capture and neither blocks nor stops the other: `capture_active` refers to the slot of the same kind. `capture.stop` and
+  `capture.status` take `background:true` for it. `engine.status` carries `backgroundCapturing`. Everything else (format, alignment,
+  never overwriting, ring, `droppedFrames`) is identical. Both slots stop on shutdown.
 - Errors: `file_exists` (any target exists; nothing is created), `capture_active`, `capture_error` (path not writable;
   or, when the engine is not rendering and the start was not at a future `at`, after 2 s: `"engine is not rendering"`).
 - Reply: `{"capturing":true,"startPosition":S,"sampleRate":48000,"channels":2,"format":"wav-float32","files":[{"source":"master"|"<token>","path":"..."}]}`.
@@ -522,6 +531,21 @@ Reply: `{"capturing":false,"startPosition":S,"endPosition":E,"frames":E-S,"secon
 
 Idle: `{"capturing":false}`. Running: the `capture.stop` fields with `capturing:true`, `endPosition` = the end of what
 has been captured so far, and per-file `frames` omitted. The engine also stops a running capture on shutdown.
+
+### Events: `gain`, sampler `offset` and `fade_us`
+
+Three additions to the `events.schedule` event objects (all sample-accurate, all inside the normal event stream):
+
+- `{"type":"gain","at":N,"gain_db":-120..12 | null | "-inf","ramp":frames}` (no `channel`): the instrument's **output gain**. Linear ramp
+  from the gain at sample `at` to the target over `ramp` samples (0 = step; sample `at + j` is scaled by `g0 + (target - g0) * (j + 1) / ramp`, so the last ramp sample is exactly the target), applied after the output trim; the instrument's dry
+  capture sees it. It never wakes a sleeping instrument (an asleep instrument jumps to the target at once). Not MIDI: no `played`
+  event. At most 8 gain events per instrument and block (later ones overwrite the last).
+- `noteOn` `"offset":frames` (0..2^28-1): **built-in sampler only**: the sound starts that many output frames into itself (region start
+  plus the offset at the playback speed; reverse: from the end backwards). A start inside the sound always fades in over at least 7 ms.
+- `noteOff` `"fade_us":500..1000000` with velocity >= 1: **built-in sampler only**: length of the stopping fade (default max(5 ms,
+  the sound's release)).
+
+Both sampler fields travel as a 9-byte sysex marker (`F0 7D 44|45 <28 bit> 00 F7`) ahead of the note at the same sample.
 
 ### `engine.subscribe`, `engine.unsubscribe`
 
@@ -723,7 +747,7 @@ presets missing).
 Several loaded instruments that play as one musician, with profile-driven technique routing and controller translation;
 full description in `docs/PERFORMER.md`. Commands: `performer.define {name, leader?, channel?, default?, parts:[{token, profile|profilePath}], init?}`,
 `performer.load {name, path?}`, `performer.remove {name}`, `performer.list`, `performer.describe {name}`, `performer.init {name}`,
-`performer.events.schedule {name, events}` (events: `noteOn` with `technique`, `noteOff`, `cc`, `pitchBend`, `technique`, `sound` (audio layer, see Sampler); reply
+`performer.events.schedule {name, events}` (events: `noteOn` with `technique`, `noteOff`, `cc`, `pitchBend`, `technique`, `partGain` (output gain ramp of the instrument parts, see docs/PERFORMER.md), `sound` (audio layer, see Sampler; `offset`, `fade_ms`); reply
 `{accepted, routed:[{index, part, technique, path, support, exact, fallback, dropped}], keyswitches, warnings?, errors?}`).
 Errors: `invalid_field` (unknown performer, bad definition), `missing_field`, `state_error` (`performer.load`).
 

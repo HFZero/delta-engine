@@ -688,6 +688,29 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                 setAt(e, at);
                 toAll(e);
             }
+            else if (type == "partGain")
+            {
+                // Output gain ramp of a part, sample-accurate: `{"type":"partGain","at":N,"gain_db":<=12 | null | "-inf","ramp_ms"?:0..1000,"part"?:token}`.
+                // Without `part`: every instrument part (not the sampler layer). The ramp starts at `at` and runs `ramp_ms` (default 0 = a step).
+                const auto only = pr::optString(ev, "part");
+                const double rampMs = pr::optNumber(ev, "ramp_ms").value_or(0.0);
+                if (rampMs < 0.0 || rampMs > 1000.0)
+                    pr::fail(pr::err::invalidField, "'ramp_ms' must be 0..1000");
+                const auto ramp = static_cast<int>(std::lround(rampMs * 0.001 * engine.sampleRate()));
+                bool any = false;
+                for (size_t i = 0; i < nParts; ++i)
+                {
+                    const auto& part = p.parts[i];
+                    if (only ? *only != part.token : part.sampler)
+                        continue;
+                    auto e = pr::makeObject({ { "type", "gain" }, { "at", at }, { "ramp", ramp } });
+                    e.getDynamicObject()->setProperty("gain_db", ev["gain_db"]);
+                    out[i].add(e);
+                    any = true;
+                }
+                if (!any)
+                    pr::fail(pr::err::invalidField, "performer '" + p.name + "' has no part" + (only ? " '" + *only + "'" : String()) + " for partGain");
+            }
             else if (type == "sound" || type == "soundStop")
             {
                 // Audio layer: `{"type":"sound","at":N,"id":"<sound id>","part"?:"<sampler token>","gain_db"?:<=0,"until"?:N}`.
@@ -724,17 +747,33 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                     vel = juce::jlimit(1, 127, static_cast<int>(std::lround(127.0 * std::pow(10.0, *db / 20.0))));
                 }
                 auto& o = out[static_cast<size_t>(pi)];
+                // `fade_ms` (0.5..1000): the length of the stopping fade of this event (default: the sound's release, at least 5 ms).
+                const auto fadeMs = pr::optNumber(ev, "fade_ms");
+                if (fadeMs && (*fadeMs < 0.5 || *fadeMs > 1000.0))
+                    pr::fail(pr::err::invalidField, "'fade_ms' must be 0.5..1000");
+                auto stopNote = [&](juce::int64 when) {
+                    auto e = note("noteOff", when, info.channel, info.note, 1); // velocity 1 = stop with a release fade
+                    if (fadeMs)
+                        e.getDynamicObject()->setProperty("fade_us", static_cast<int>(std::lround(*fadeMs * 1000.0)));
+                    return e;
+                };
                 if (type == "soundStop")
-                    o.add(note("noteOff", at, info.channel, info.note, 1)); // `soundStop`: stop with a release fade, no noteOn
+                    o.add(stopNote(at)); // `soundStop`: stop with a release fade, no noteOn
                 else
-                    o.add(note("noteOn", at, info.channel, info.note, vel));
+                {
+                    auto e = note("noteOn", at, info.channel, info.note, vel);
+                    if (const auto off = pr::optInt(ev, "offset", 0, (1 << 28) - 1))
+                        if (*off > 0)
+                            e.getDynamicObject()->setProperty("offset", static_cast<int>(*off)); // start this many frames into the sound
+                    o.add(e);
+                }
                 if (type == "soundStop")
                 {
                 }
                 else if (pr::has(ev, "until"))
                 {
                     const auto until = pr::requireInt(ev, "until", at + 1, std::numeric_limits<juce::int64>::max() / 2);
-                    o.add(note("noteOff", until, info.channel, info.note, 1)); // velocity 1 = stop with a release fade
+                    o.add(stopNote(until));
                 }
                 else
                     o.add(note("noteOff", at + 1, info.channel, info.note, 0)); // bookkeeping only: the one-shot plays on
@@ -742,7 +781,7 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                                             { "note", info.note }, { "velocity", vel } }));
             }
             else
-                pr::fail(pr::err::invalidField, "'type' must be noteOn, noteOff, cc, pitchBend, sound, soundStop or technique");
+                pr::fail(pr::err::invalidField, "'type' must be noteOn, noteOff, cc, pitchBend, partGain, sound, soundStop or technique");
         }
         catch (pr::ProtocolError& e)
         {

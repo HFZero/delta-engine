@@ -147,9 +147,10 @@ public:
     // ---- capture (capture.*): engine output to WAV --------------------------------------------
     /** `master` default: true when `tokens` is absent, false when present. Failures throw protocol::ProtocolError. */
     juce::var captureStart(const juce::String& path, std::optional<bool> master,
-                           const std::optional<juce::StringArray>& tokens, std::optional<juce::int64> at);
-    juce::var captureStop();
-    juce::var captureStatus();
+                           const std::optional<juce::StringArray>& tokens, std::optional<juce::int64> at,
+                           bool background = false, const juce::var& sums = {});
+    juce::var captureStop(bool background = false);
+    juce::var captureStatus(bool background = false);
     /** Tests: ring capacity (frames) for the next capture; 0 = default. */
     void setCaptureRingFrames(int frames) { captureRingFrames = frames; }
     /** Tests: pause / resume the writer thread of the running capture. */
@@ -193,11 +194,13 @@ private:
 
     juce::var captureBody(CaptureSession& s, bool stopped);
     /** Unpublish, finalise, drop the session. Returns the final body; null var when nothing was running. */
-    juce::var stopCaptureLocked(bool& wasRunning, bool removeIfNothingCaptured = false);
+    juce::var stopCaptureLocked(bool& wasRunning, bool removeIfNothingCaptured = false, bool background = false);
 
     std::mutex captureMutex;                    // serialises capture.start/stop/status
-    std::unique_ptr<CaptureSession> captureSession;
+    std::unique_ptr<CaptureSession> captureSession;   // the user's capture
+    std::unique_ptr<CaptureSession> bgCaptureSession; // the background capture (prerender recording), independent of it
     std::atomic<bool> capturing { false };
+    std::atomic<bool> bgCapturing { false };
     int captureRingFrames = 0;
 
     Engine& engine;

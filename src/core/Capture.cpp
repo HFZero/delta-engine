@@ -12,9 +12,18 @@ CaptureSession::Ring::Ring(Source s, int capacity)
     data[1].reset(new float[static_cast<size_t>(capacity)]());
 }
 
-CaptureSession::CaptureSession(std::vector<Source> srcs, double sampleRate, std::int64_t requestedAt, int ringFrames)
+CaptureSession::CaptureSession(std::vector<Source> srcs, double sampleRate, std::int64_t requestedAt, int ringFrames,
+                               int maxBlock)
     : sr(sampleRate), requested(requestedAt)
 {
+    for (auto& s : srcs)
+        if (s.sum && maxBlock > 0)
+        {
+            sumFrames = maxBlock;
+            sumScratch[0].reset(new float[static_cast<size_t>(maxBlock)]());
+            sumScratch[1].reset(new float[static_cast<size_t>(maxBlock)]());
+            break;
+        }
     const int capacity = ringFrames > 0 ? ringFrames : std::max(1, static_cast<int>(4.0 * sampleRate));
     for (auto& s : srcs)
         sources.push_back(std::make_unique<Ring>(std::move(s), capacity));

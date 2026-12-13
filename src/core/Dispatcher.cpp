@@ -453,14 +453,15 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
             tokens = t;
         }
         return controller.captureStart(path, pr::optBool(p, "master"), tokens,
-                                       pr::optInt(p, "at", 0, std::numeric_limits<juce::int64>::max()));
+                                       pr::optInt(p, "at", 0, std::numeric_limits<juce::int64>::max()),
+                                       pr::optBool(p, "background").value_or(false), pr::has(p, "sums") ? p["sums"] : var());
     }
 
     if (cmd == "capture.stop")
-        return controller.captureStop();
+        return controller.captureStop(pr::optBool(p, "background").value_or(false));
 
     if (cmd == "capture.status")
-        return controller.captureStatus();
+        return controller.captureStatus(pr::optBool(p, "background").value_or(false));
 
     if (cmd == "events.schedule")
     {

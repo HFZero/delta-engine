@@ -169,6 +169,7 @@ var Controller::status()
         { "outputLatencySamples", dev.outputLatencySamples },
         { "running", engine.isRunning() },
         { "capturing", capturing.load() },
+        { "backgroundCapturing", bgCapturing.load() },
         { "cpuLoad", static_cast<double>(engine.cpuLoad()) },
         { "anchor", pr::makeObject({ { "host_ns", static_cast<juce::int64>(a.hostNs) }, { "position", static_cast<juce::int64>(a.position) },
                                      { "sample_rate", a.sampleRate }, { "speed", a.speed } }) },
@@ -627,37 +628,43 @@ var Controller::captureBody(CaptureSession& s, bool stopped)
     return body;
 }
 
-var Controller::stopCaptureLocked(bool& wasRunning, bool removeIfNothingCaptured)
+var Controller::stopCaptureLocked(bool& wasRunning, bool removeIfNothingCaptured, bool background)
 {
-    wasRunning = captureSession != nullptr;
+    auto& session = background ? bgCaptureSession : captureSession;
+    auto& flag = background ? bgCapturing : capturing;
+    wasRunning = session != nullptr;
     if (!wasRunning)
         return {};
-    if (!engine.unpublishCapture())
+    if (!engine.unpublishCapture(background))
     {
         // Audio thread appears stuck: leak rather than risk a use-after-free.
-        (void) captureSession.release();
-        capturing.store(false);
+        (void) session.release();
+        flag.store(false);
         pr::fail(pr::err::captureError, "audio thread did not leave its block; capture abandoned");
     }
-    captureSession->stop();
-    if (removeIfNothingCaptured && captureSession->firstFrame() < 0)
-        captureSession->removeIfEmpty(); // our own, empty files: the one allowed delete
-    auto body = captureBody(*captureSession, true);
-    captureSession.reset();
-    capturing.store(false);
+    session->stop();
+    if (removeIfNothingCaptured && session->firstFrame() < 0)
+        session->removeIfEmpty(); // our own, empty files: the one allowed delete
+    auto body = captureBody(*session, true);
+    session.reset();
+    flag.store(false);
     return body;
 }
 
 var Controller::captureStart(const String& path, std::optional<bool> master,
-                             const std::optional<juce::StringArray>& tokens, std::optional<juce::int64> at)
+                             const std::optional<juce::StringArray>& tokens, std::optional<juce::int64> at,
+                             bool background, const var& sums)
 {
     std::lock_guard<std::mutex> lock(captureMutex);
-    if (captureSession != nullptr)
-        pr::fail(pr::err::captureActive, "a capture is already running (capture.stop first)");
+    auto& active = background ? bgCaptureSession : captureSession;
+    if (active != nullptr)
+        pr::fail(pr::err::captureActive, background ? "a background capture is already running (capture.stop with background:true first)"
+                                                    : "a capture is already running (capture.stop first)");
     if (!juce::File::isAbsolutePath(path))
         pr::fail(pr::err::invalidField, "'path' must be an absolute path");
 
-    const bool withMaster = master.value_or(!tokens.has_value());
+    const bool hasSums = sums.isArray() && sums.getArray()->size() > 0;
+    const bool withMaster = master.value_or(!tokens.has_value() && !hasSums);
     std::vector<CaptureSession::Source> sources;
     if (withMaster)
     {
@@ -679,6 +686,34 @@ var Controller::captureStart(const String& path, std::optional<bool> master,
             s.name = t;
             s.slot = e.slot;
             s.gen = e.gen;
+            sources.push_back(s);
+        }
+    if (hasSums)
+        for (auto& item : *sums.getArray())
+        {
+            // `{"name":"flute_1","tokens":["A","B"]}`: one file holding the sum of the dry outputs of those instruments.
+            if (!item.isObject())
+                pr::fail(pr::err::invalidField, "'sums' entries must be objects {name, tokens}");
+            const auto name = pr::requireString(item, "name");
+            if (!pr::isValidToken(name))
+                pr::fail(pr::err::invalidField, "'sums' name must match ^[A-Za-z0-9_]{1,64}$");
+            for (auto& s : sources)
+                if (s.name == name)
+                    pr::fail(pr::err::invalidField, "'sums' name '" + name + "' collides with another capture source");
+            const var tv = item["tokens"];
+            if (!tv.isArray() || tv.getArray()->isEmpty())
+                pr::fail(pr::err::invalidField, "'sums' entry needs a non-empty 'tokens' array");
+            CaptureSession::Source s;
+            s.name = name;
+            s.sum = true;
+            for (auto& t : *tv.getArray())
+            {
+                if (!t.isString() || !pr::isValidToken(t.toString()))
+                    pr::fail(pr::err::invalidToken, "'sums' tokens must match ^[A-Za-z0-9_]{1,64}$");
+                const auto e = requireEntry(t.toString());
+                s.sumSlots.push_back(e.slot);
+                s.sumGens.push_back(e.gen);
+            }
             sources.push_back(s);
         }
     if (sources.empty())
@@ -709,14 +744,15 @@ var Controller::captureStart(const String& path, std::optional<bool> master,
     }
 
     auto session = std::make_unique<CaptureSession>(std::move(sources), engine.sampleRate(),
-                                                    at ? static_cast<std::int64_t>(*at) : std::int64_t(-1), captureRingFrames);
+                                                    at ? static_cast<std::int64_t>(*at) : std::int64_t(-1), captureRingFrames,
+                                                    engine.maxBlockSize());
     if (const auto failure = session->open(); failure.isNotEmpty())
         pr::fail(pr::err::captureError, failure);
 
     session->startWriter();
-    captureSession = std::move(session);
-    capturing.store(true);
-    engine.publishCapture(captureSession.get());
+    active = std::move(session);
+    (background ? bgCapturing : capturing).store(true);
+    engine.publishCapture(active.get(), background);
 
     // While rendering, a chunk in flight (at most maxBlockSize long, starting at position()) may not have seen the
     // session yet: only an `at` beyond it is certain to be the start; otherwise wait for the audio thread to fix it.
@@ -725,37 +761,38 @@ var Controller::captureStart(const String& path, std::optional<bool> master,
     {
         // Wait for the audio thread to render the first chunk (it fixes the start position).
         const auto deadline = juce::Time::getMillisecondCounterHiRes() + 2000.0;
-        while (captureSession->firstFrame() < 0)
+        while (active->firstFrame() < 0)
         {
             if (juce::Time::getMillisecondCounterHiRes() > deadline)
             {
                 bool was = false;
-                stopCaptureLocked(was, true);
+                stopCaptureLocked(was, true, background);
                 pr::fail(pr::err::captureError, "engine is not rendering");
             }
             juce::Thread::sleep(1);
         }
     }
 
-    return captureBody(*captureSession, false);
+    return captureBody(*active, false);
 }
 
-var Controller::captureStop()
+var Controller::captureStop(bool background)
 {
     std::lock_guard<std::mutex> lock(captureMutex);
     bool was = false;
-    auto body = stopCaptureLocked(was);
+    auto body = stopCaptureLocked(was, false, background);
     if (!was)
-        pr::fail(pr::err::captureError, "no capture is running");
+        pr::fail(pr::err::captureError, background ? "no background capture is running" : "no capture is running");
     return body;
 }
 
-var Controller::captureStatus()
+var Controller::captureStatus(bool background)
 {
     std::lock_guard<std::mutex> lock(captureMutex);
-    if (captureSession == nullptr)
+    auto& active = background ? bgCaptureSession : captureSession;
+    if (active == nullptr)
         return pr::makeObject({ { "capturing", false } });
-    return captureBody(*captureSession, false);
+    return captureBody(*active, false);
 }
 
 void Controller::setCaptureWriterPaused(bool paused)
@@ -771,6 +808,7 @@ void Controller::unloadAll()
         std::lock_guard<std::mutex> lock(captureMutex);
         bool was = false;
         stopCaptureLocked(was);
+        stopCaptureLocked(was, false, true);
     }
     juce::StringArray tokens;
     {
@@ -1018,13 +1056,15 @@ var Controller::scheduleEvents(const String& token, const var& events)
                 se.at = pr::requireInt(ev, "at", 0, std::numeric_limits<juce::int64>::max() / 2);
 
             const auto type = pr::requireString(ev, "type");
-            if (type != "param")
+            if (type != "param" && type != "gain")
                 se.channel = static_cast<std::uint8_t>(pr::requireInt(ev, "channel", 1, 16) - 1);
             if (type == "noteOn")
             {
                 se.type = EventType::noteOn;
                 se.data1 = static_cast<std::uint8_t>(pr::requireInt(ev, "note", 0, 127));
                 se.data2 = static_cast<std::uint16_t>(pr::optInt(ev, "velocity", 0, 127).value_or(100));
+                if (pr::has(ev, "offset")) // sampler only: start this many output frames into the sound
+                    se.param = static_cast<std::uint32_t>(pr::requireInt(ev, "offset", 0, (1 << 28) - 1));
                 if (se.data2 > 0 && se.at <= now) // live note: follow it through the engine
                     se.probeTicket = engine.probe().begin(receivedNs);
             }
@@ -1033,6 +1073,8 @@ var Controller::scheduleEvents(const String& token, const var& events)
                 se.type = EventType::noteOff;
                 se.data1 = static_cast<std::uint8_t>(pr::requireInt(ev, "note", 0, 127));
                 se.data2 = static_cast<std::uint16_t>(pr::optInt(ev, "velocity", 0, 127).value_or(0));
+                if (pr::has(ev, "fade_us")) // sampler only: length of the stopping fade (velocity >= 1), microseconds
+                    se.param = static_cast<std::uint32_t>(pr::requireInt(ev, "fade_us", 500, 1000000));
             }
             else if (type == "cc")
             {
@@ -1052,6 +1094,19 @@ var Controller::scheduleEvents(const String& token, const var& events)
                 se.type = EventType::pitchBend;
                 se.data2 = static_cast<std::uint16_t>(pr::requireInt(ev, "value", 0, 16383));
             }
+            else if (type == "gain")
+            {
+                // Output gain ramp of the instrument: {"type":"gain","at":N,"gain_db":<=12 | null | "-inf","ramp":frames}.
+                se.type = EventType::gain;
+                const var g = ev["gain_db"];
+                double lin = 0.0;
+                if (g.isDouble() || g.isInt() || g.isInt64())
+                    lin = std::pow(10.0, std::clamp(static_cast<double>(g), -120.0, 12.0) / 20.0);
+                else if (!g.isVoid() && !(g.isString() && g.toString() == "-inf"))
+                    pr::fail(pr::err::invalidField, "'gain_db' must be a number, null or \"-inf\"");
+                se.value = static_cast<float>(lin);
+                se.param = static_cast<std::uint32_t>(pr::optInt(ev, "ramp", 0, 48000).value_or(0));
+            }
             else if (type == "param")
             {
                 se.type = EventType::param;
@@ -1069,7 +1124,7 @@ var Controller::scheduleEvents(const String& token, const var& events)
                 se.value = requireUnitValue(ev);
             }
             else
-                pr::fail(pr::err::invalidField, "'type' must be noteOn, noteOff, cc, pitchBend or param");
+                pr::fail(pr::err::invalidField, "'type' must be noteOn, noteOff, cc, pitchBend, gain or param");
 
             parsed.push_back(se);
             late.push_back(se.at < now ? now - se.at : 0);
