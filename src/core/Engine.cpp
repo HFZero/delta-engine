@@ -657,7 +657,10 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
         if (p == nullptr)
             continue;
         if (p->asleep)
+        {
             ++sleeping; // processBlock skipped; the scratch buffer holds silence
+            p->renderCostNs.store(0.0f, std::memory_order_relaxed);
+        }
         else
         {
             renderState[static_cast<size_t>(slotIndex)] = 1;
@@ -668,12 +671,12 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
     // Pass 1b: render them (plugin + NaN guard + trim + sleep bookkeeping). A job touches only its own instrument and
     // atomic counters, so jobs may run on the render pool's threads; nothing downstream depends on which thread ran
     // what, so the output is bit-identical to the serial render.
-    const bool timed = renderPool.threads() > 1;
-    if (timed && jobCount > 1)
+    const bool timed = true; // the cost per instrument is also what `engine.cost` reports (prerender load curve)
+    if (renderPool.threads() > 1 && jobCount > 1)
     {
         // Longest first (smoothed cost of earlier chunks): the stragglers at the end are the cheap ones.
         std::sort(renderJobs.begin(), renderJobs.begin() + jobCount, [&](int x, int y) {
-            return inst[static_cast<size_t>(x)]->renderCostNs > inst[static_cast<size_t>(y)]->renderCostNs;
+            return inst[static_cast<size_t>(x)]->renderCost() > inst[static_cast<size_t>(y)]->renderCost();
         });
     }
     struct RenderContext
@@ -705,7 +708,7 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
             {
                 const auto ns = static_cast<float>(std::chrono::duration_cast<std::chrono::nanoseconds>(
                                                        std::chrono::steady_clock::now() - t0).count());
-                p->renderCostNs = 0.8f * p->renderCostNs + 0.2f * ns;
+                p->renderCostNs.store(0.8f * p->renderCost() + 0.2f * ns, std::memory_order_relaxed);
             }
         },
         &rc, jobCount);

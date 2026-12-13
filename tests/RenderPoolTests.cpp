@@ -141,6 +141,18 @@ TEST_CASE("engine.render.threads.set and engine.status.render", "[engine][render
     REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"engine.render.threads.set","threads":1})")));
 }
 
+TEST_CASE("engine.cost: position, block size and one cost per loaded instrument", "[engine][render]")
+{
+    Rig rig;
+    auto c = rig.send(R"({"id":1,"cmd":"engine.cost"})");
+    REQUIRE(isOk(c));
+    CHECK(static_cast<int>(c["threads"]) == 1);
+    CHECK(static_cast<int>(c["blockSize"]) > 0);
+    CHECK(static_cast<double>(c["sampleRate"]) > 0.0);
+    CHECK(c["instruments"].isArray());
+    CHECK(static_cast<juce::int64>(c["position"]) >= 0);
+}
+
 TEST_CASE("engine.audio.restart: unavailable without a device, runs the restarter when there is one", "[engine][render]")
 {
     Rig rig;

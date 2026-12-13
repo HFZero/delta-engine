@@ -148,6 +148,9 @@ public:
     /** Notes currently held (note on seen, note off not yet), over all channels. */
     int heldNoteCount() const noexcept { return heldCount; }
 
+public:
+    float renderCost() const noexcept { return renderCostNs.load(std::memory_order_relaxed); }
+
 private:
     friend class Engine;
     /** Tracks held notes for a MIDI event that is delivered to the plugin. */
@@ -160,7 +163,8 @@ private:
     /** After a rendered chunk: counts quiet samples and falls asleep after `holdSamples` of them. True if it fell asleep. */
     bool updateSleep(int numSamples, float threshold, std::int64_t holdSamples) noexcept;
 
-    float renderCostNs = 0.0f; // smoothed time of renderBlock + updateSleep (only kept while the render pool is parallel)
+    /** Smoothed time of renderBlock + updateSleep per chunk, ns (always kept; written by the render thread, read by `engine.cost`). */
+    std::atomic<float> renderCostNs { 0.0f };
     bool asleep = false;
     std::int64_t quietSamples = 0;
     std::array<std::uint64_t, 32> held {};      // 16 channels * 128 notes

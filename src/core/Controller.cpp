@@ -239,6 +239,25 @@ var Controller::ccDropSet(const String& token, const var& controllers)
     return pr::makeObject({ { "token", token }, { "controllers", var(list) }, { "dropped", static_cast<juce::int64>(engine.ccDroppedCount()) } });
 }
 
+var Controller::cost()
+{
+    juce::Array<var> list;
+    DeviceInfo dev;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        dev = device;
+        for (auto& [token, e] : entries)
+            if (e.instrument != nullptr)
+                list.add(pr::makeObject({ { "token", token }, { "costNs", static_cast<double>(e.instrument->renderCost()) } }));
+    }
+    const int block = dev.blockSize > 0 ? dev.blockSize : engine.maxBlockSize();
+    return pr::makeObject({ { "position", static_cast<juce::int64>(engine.position()) },
+                            { "sampleRate", engine.sampleRate() },
+                            { "blockSize", block },
+                            { "threads", engine.renderThreads() },
+                            { "instruments", var(list) } });
+}
+
 var Controller::renderSummary()
 {
     auto& pool = engine.renderThreadPool();

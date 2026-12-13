@@ -123,6 +123,8 @@ public:
     /** engine.sleep.set: changes the given fields (enabled, thresholdDb, holdMs), keeps the rest. */
     juce::var sleepSet(const juce::var& params);
     juce::var renderSummary();
+    /** `engine.cost`: position + smoothed render cost of every loaded instrument (prerender load curve). */
+    juce::var cost();
     juce::var renderThreadsSet(const juce::var& params);
     juce::var audioRestart();
     juce::var settingsGet();
