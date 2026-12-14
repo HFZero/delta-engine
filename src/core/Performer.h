@@ -36,6 +36,7 @@ struct PerformerTechnique
     int ctlNumber = -1;         // controller: CC number
     int ctlValue = -1;          // controller: value sent when the technique is selected (-1 = not set in the profile)
     int ctlReset = 0;           // controller: value sent when another technique of this part is selected
+    int noteLow = 0, noteHigh = 127; // optional profile `range` {low, high}: the MIDI notes the technique sounds on (outside it the sample set is silent)
     juce::String overlap;       // per_note | global_state | separate_part
     juce::String note;
 };
@@ -113,9 +114,11 @@ private:
         bool fallback = false;
         juce::StringArray dropped;
         juce::String unloaded; // the part that holds the technique better but is not loaded (empty = none)
+        juce::String outOfRange; // the technique asked for, which does not sound on the note (empty = none); the choice is then the best technique that does
     };
     /** `loadedOnly`: parts whose token has no instrument loaded are skipped (scheduleEvents first asks for loaded parts only). */
-    Choice choose(const Performer& p, const juce::StringArray& wanted, bool loadedOnly) const;
+    /** `note` >= 0: techniques whose `range` excludes the note are not candidates (-1 = ranges ignored). */
+    Choice choose(const Performer& p, const juce::StringArray& wanted, bool loadedOnly, int note = -1) const;
     bool partLoaded(const PerformerPart& part) const;
 
     Engine& engine;

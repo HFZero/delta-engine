@@ -307,6 +307,27 @@ TEST_CASE("performer: a technique whose part is not loaded plays on a loaded par
     CHECK_FALSE(ok["routed"][0].hasProperty("unloaded"));
 }
 
+TEST_CASE("performer: a technique with a note range does not play outside it", "[performer]")
+{
+    Rig r;
+    REQUIRE(isOk(r.load("A")));
+    REQUIRE(isOk(r.load("B")));
+    // KeyC sounds only on notes 40..50 (like a slap that exists only in the low register); outside the range the default plays.
+    juce::String d = define;
+    d = d.replace(R"("id":"keyc","path":"KeyC")", R"("id":"keyc","range":{"low":40,"high":50},"path":"KeyC")");
+    REQUIRE(isOk(r.send(d)));
+    auto in = sched(r, R"([{"at":"now","type":"noteOn","note":45,"technique":"KeyC"},{"at":"now","type":"noteOff","note":45}])");
+    CHECK(in["routed"][0]["part"].toString() == "B");
+    CHECK_FALSE(in["routed"][0].hasProperty("out_of_range"));
+    auto out = sched(r, R"([{"at":"now","type":"noteOn","note":60,"technique":"KeyC"},{"at":"now","type":"noteOff","note":60}])");
+    CHECK(out["routed"][0]["part"].toString() == "A");
+    CHECK(static_cast<bool>(out["routed"][0]["fallback"]));
+    CHECK(out["routed"][0]["out_of_range"].toString() == "keyc");
+    CHECK(out["warnings"].isArray());
+    auto bad = r.send(d.replace(R"("low":40,"high":50)", R"("low":60,"high":50)"));
+    CHECK(errCode(bad) == "invalid_field");
+}
+
 TEST_CASE("timbre: CC90-93 of a part are dropped unless they come from the timbre writer", "[performer][timbre]")
 {
     Rig r;
