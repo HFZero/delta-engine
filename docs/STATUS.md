@@ -1,5 +1,7 @@
 # Status (delta-engine, default branch claude/project-thread-21t01u), updated 2026-12-05
 
+Prerender support (2026-12-13, branch `claude/project-thread-ug4hjz`, stage 1 of delta-workstation `docs/specs/DELTA_WORKSTATION_PRERENDER_SPEC_20261213.md`): a background capture slot beside the user's (`capture.start background:true`, `capture.stop|status background:true`, `engine.status.backgroundCapturing`), summed capture sources (`sums:[{name,tokens}]`), sampler `noteOn offset` (start inside the sound, 7 ms fade-in) and `noteOff fade_us`, instrument `gain` event (sample-accurate output gain ramp) and performer `partGain`, `sound` `offset` / `fade_ms`. Contract: `contracts/engine-protocol-v0.md` ("Events: gain, ...", Capture), schema updated. Tests `tests/PrerenderTests.cpp`; full suite green on Linux (171 cases, no warnings). Not run on the Mac.
+
 Multi-core render, stage 1 (2026-12-08, branch `claude/project-thread-vg94hs`): `RenderPool` (worker threads, plain, no workgroup yet) renders awake instruments in parallel; the rest of the chunk stays serial, so output is bit-identical to the serial render. `engine.render.threads.set`, `engine.status.render`; default 1 thread. Tests `tests/RenderPoolTests.cpp` (Linux, incl. ThreadSanitizer). Not run on the Mac. Next: stage 2 (audio workgroup join, Mac measurements). See `docs/MULTICORE_RENDER.md`.
 
 Sampler (2026-12-08, branch `claude/project-thread-tjccf6`, not built yet when written; Mac build pending): built-in instrument `delta.sampler`
@@ -28,3 +30,5 @@ Woodwind performers merged into the default branch (it acts as main), Owner's de
 - Cello (branch `claude/cello-performer-wt`; merged on the Owner's word without a listening, 2026-12-05): `performers/cello_1.performer.json` = Samplemodeling Cello Solo (Kontakt, body Vc S 1) + 21 IRCAM presets, `docs/CELLO_HANDOFF.md`. Timbral Shaping not done yet.
 - Double bass (branch `claude/contrabass-performer-wt`; merged on the Owner's word without a listening, 2026-12-05): `performers/contrabass_1.performer.json` = Samplemodeling Double Bass Solo (Kontakt, body Db S 6, script transpose +12 st so keys = sounding pitch) + 22 IRCAM presets (menu / transition keyswitches moved -12), `docs/CONTRABASS_HANDOFF.md`. Timbral Shaping not done yet.
 - Open: engine EQ module, per-pitch gain, separate IRCAM instances per part, fixed durations.
+
+- Prerender stage 2 (branch `claude/project-thread-gtxb7x`): `engine.cost` (position, buffer, threads, smoothed render cost per instrument; the cost is now kept for every thread count and is 0 while an instrument sleeps; `renderCostNs` is atomic). Test in `tests/RenderPoolTests.cpp`. Not built or run yet in the cloud container (no JUCE build there); to be built and run on the Mac.

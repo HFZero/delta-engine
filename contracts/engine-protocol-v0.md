@@ -93,7 +93,7 @@ Result:
 | `appMode` | string | `"accessory"` (background agent: no Dock icon, no menu bar; the default) or `"regular"` (ordinary app: Dock icon, windows can be focused); see `engine.app.mode.set` |
 | `master` | object | `{gainDb, muted, limiter:{enabled, ceilingDb, latencySamples, grMaxDb}, meter}`, see "Master output" |
 | `sleep` | object | `{enabled, thresholdDb, holdMs, sleeping, instruments, sleeps, wakes}`: plugin sleep settings, `sleeping` = instruments not rendered in the most recent audio block, `instruments` = instruments loaded, `sleeps` / `wakes` cumulative; see `engine.sleep.set` |
-| `render` | object | `{threads, parallelRuns, jobsOnWorkers, worstWaitUs}`: multi-core render, see `engine.render.threads.set` |
+| `render` | object | `{threads, parallelRuns, jobsOnWorkers, worstWaitUs, workgroupWorkers}`: multi-core render, see `engine.render.threads.set` |
 | `counters` | object | `fifoOverflow`, `pendingOverflow`, `staleEvents`, `paramEventsStale`, `lateEvents`, `callbackOverruns` (cumulative; the last = audio callbacks that took longer than the buffer duration) |
 
 ### `engine.app.mode.set`
@@ -110,17 +110,51 @@ Result: `{"appMode":"regular"|"accessory","native":bool}`. `native` is true wher
 activation policy (macOS, via `Process::setDockIconVisible`); elsewhere the switch is a no-op, `native` is false and only
 the reported `appMode` changes. Errors: `missing_field`, `invalid_field` (any other `mode`, case-sensitive).
 
+### `engine.cost`
+
+Request: `{"cmd":"engine.cost"}`. Result: `{position, sampleRate, blockSize, threads, instruments:[{token, costNs}]}`.
+`costNs` is the smoothed time one render chunk of the instrument takes (plugin render + sleep bookkeeping, ns; 0 while it
+sleeps), kept for every thread count. `position` is the engine sample position when the reply was made, so a client that
+polls during playback gets a load curve in the engine's own time (prerender automat, delta-workstation
+`docs/specs/DELTA_WORKSTATION_PRERENDER_SPEC_20261213.md` 3.2). Load of the buffer ~ sum(costNs) / threads / (blockSize / sampleRate * 1e9).
+
 ### `engine.render.threads.set`
 
 Request: `{"cmd":"engine.render.threads.set","threads":4}` (`threads` 1..16, required). Result: the `engine.status.render`
-object `{threads, parallelRuns, jobsOnWorkers, worstWaitUs}`.
+object `{threads, parallelRuns, jobsOnWorkers, worstWaitUs, workgroupWorkers}`.
 
 Multi-core render (docs/MULTICORE_RENDER.md). `threads` is the total number of threads that render instruments, the audio
 thread included; `1` (the default) is the serial path. With more, the plugin render of each awake instrument is a job
 shared by the audio thread and `threads - 1` worker threads; event routing, latency probe, mix groups, acoustics and
 master stay serial in the same order, so the output is bit-identical for every thread count. `parallelRuns` = chunks
 rendered in parallel, `jobsOnWorkers` = instrument renders done by workers (cumulative); `worstWaitUs` = longest wait of
-the audio thread for a worker since the previous `engine.status` / `engine.render.threads.set`.
+the audio thread for a worker since the previous `engine.status` / `engine.render.threads.set`; `workgroupWorkers` = workers currently joined to the device's audio workgroup (macOS; 0 elsewhere).
+
+### `engine.audio.restart`
+
+Request: `{"cmd":"engine.audio.restart"}`. Result: the `engine.status.render` object. Closes and reopens the audio device on the
+message thread (blocks until done), so the engine goes through `audioDeviceAboutToStart` again: it re-prepares, and the render
+workers rejoin the (new) device workgroup (`workgroupWorkers` returns to `threads - 1` shortly after). Audio drops out for the
+duration of the restart. Meant for tests and for recovering a stalled device. Error `internal_error` with `--no-audio` or if
+the device does not reopen.
+
+### `engine.settings.get` / `engine.settings.set`
+
+Machine-level engine settings that survive a restart (audio buffer, render threads); they belong to the computer, not to a
+project. Stored in `<state dir>/engine-settings.json`; precedence at start: command-line flag (`--buffer-size`) > this file >
+default (128 samples, 1 thread). Meant for a Settings > Audio screen.
+
+`engine.settings.get` result: `{bufferSize, renderThreads, availableBufferSizes[], saved:{bufferSize?, renderThreads?}, file, restartRequired}`
+(`bufferSize` = the running engine block, `availableBufferSizes` = what the open device offers, empty if unknown).
+
+`engine.settings.set` request: `{"cmd":"engine.settings.set","bufferSize":256,"renderThreads":6}`, at least one field
+(`bufferSize` 16..4096 and offered by the device, `renderThreads` 1..16). A changed `renderThreads` applies at once; a changed
+`bufferSize` is only **saved** and takes effect at the next engine start (`restartRequired:true` in the result while it
+differs from the running one), because reopening the device with real plugins loaded crashed Kontakt on the Mac (known bug,
+under investigation). `"live":true` applies the buffer at once anyway (reopens the device on the message thread; experimental,
+do not use on a running engine with plugins). The file is written in both cases; fields left out keep their
+saved value. Result: the `engine.settings.get` object. Errors: `missing_field`, `invalid_field` (value outside the range or not
+offered by the device), `internal_error` (the device refused the size; nothing is saved).
 
 ### `engine.sleep.set`
 
@@ -368,7 +402,7 @@ skipped because they were already loaded are left untouched. The per-instrument 
 
 - `at`: int64 engine sample position ≥ 0, or `"now"` (= the engine position when the command is processed;
   never reported late).
-- `type`: `noteOn` (`note` 0-127, `velocity` 0-127, default 100), `noteOff` (`note`, `velocity` default 0),
+- `type`: `noteOn` (`note` 0-127, `velocity` 0-127, default 100; optional stream tags `technique`, `path`, `fallback`, `ks`, see `engine.subscribe`), `noteOff` (`note`, `velocity` default 0),
   `cc` (`controller` 0-127, `value` 0-127), `pitchBend` (`value` 0-16383, 8192 = centre),
   `param` (`id` = parameter id as in `instrument.params.list`, `value` 0..1 normalised; no `channel`), see below.
 - `channel` 1-16 (required for every type except `param`).
@@ -459,7 +493,7 @@ plugin's own rendering of the converted value.
 Records what the engine renders to WAV files, sample-aligned with the engine position, so `played` events can be
 overlaid on the audio exactly. Format: **32-bit float, stereo, at the engine sample rate**. **File frame `k` is engine
 position `startPosition + k`** in every file, so a `played` event with `at` sits at frame `at - startPosition`.
-Only one capture runs at a time. Files are **never overwritten** (and never deleted, except the empty files of a start
+Only one capture runs at a time per slot (the user's slot and the background slot, see `background`). Files are **never overwritten** (and never deleted, except the empty files of a start
 that failed because the engine was not rendering). Writers are flushed about once per second, so a crash leaves
 playable files. The audio thread only copies frames into preallocated rings; a writer thread does the I/O.
 
@@ -477,6 +511,15 @@ playable files. The audio thread only copies frames into preallocated rings; a w
   continues as silence. Nothing to capture (`master:false`, no tokens) is `invalid_field`.
 - `at` (optional, int64 >= 0): engine position where the capture starts (mid-block is exact). Default: the start of the
   next block. An `at` already in the past starts at the next block.
+- `sums` (optional): `[{"name":"flute_1","tokens":["A","B"]}]`: each entry is one more file, `<name>.wav`, holding the **sum of the dry
+  outputs of those instruments** (stereo, before acoustics; the sampler layer of a performer is simply left out of `tokens`). Every token
+  must be loaded (`not_loaded`); `name` must not equal another source. Counts as a source for the "nothing to capture" rule and the
+  one-file/directory rule. An unloaded instrument contributes silence.
+- `background` (optional bool, default false): a **second, independent capture slot** used by DELTA's playback layer (prerender
+  recording, delta-workstation `docs/specs/DELTA_WORKSTATION_PRERENDER_SPEC_20261213.md`). It runs at the same time as the user's
+  capture and neither blocks nor stops the other: `capture_active` refers to the slot of the same kind. `capture.stop` and
+  `capture.status` take `background:true` for it. `engine.status` carries `backgroundCapturing`. Everything else (format, alignment,
+  never overwriting, ring, `droppedFrames`) is identical. Both slots stop on shutdown.
 - Errors: `file_exists` (any target exists; nothing is created), `capture_active`, `capture_error` (path not writable;
   or, when the engine is not rendering and the start was not at a future `at`, after 2 s: `"engine is not rendering"`).
 - Reply: `{"capturing":true,"startPosition":S,"sampleRate":48000,"channels":2,"format":"wav-float32","files":[{"source":"master"|"<token>","path":"..."}]}`.
@@ -496,6 +539,21 @@ Reply: `{"capturing":false,"startPosition":S,"endPosition":E,"frames":E-S,"secon
 
 Idle: `{"capturing":false}`. Running: the `capture.stop` fields with `capturing:true`, `endPosition` = the end of what
 has been captured so far, and per-file `frames` omitted. The engine also stops a running capture on shutdown.
+
+### Events: `gain`, sampler `offset` and `fade_us`
+
+Three additions to the `events.schedule` event objects (all sample-accurate, all inside the normal event stream):
+
+- `{"type":"gain","at":N,"gain_db":-120..12 | null | "-inf","ramp":frames}` (no `channel`): the instrument's **output gain**. Linear ramp
+  from the gain at sample `at` to the target over `ramp` samples (0 = step; sample `at + j` is scaled by `g0 + (target - g0) * (j + 1) / ramp`, so the last ramp sample is exactly the target), applied after the output trim; the instrument's dry
+  capture sees it. It never wakes a sleeping instrument (an asleep instrument jumps to the target at once). Not MIDI: no `played`
+  event. At most 8 gain events per instrument and block (later ones overwrite the last).
+- `noteOn` `"offset":frames` (0..2^28-1): **built-in sampler only**: the sound starts that many output frames into itself (region start
+  plus the offset at the playback speed; reverse: from the end backwards). A start inside the sound always fades in over at least 7 ms.
+- `noteOff` `"fade_us":500..1000000` with velocity >= 1: **built-in sampler only**: length of the stopping fade (default max(5 ms,
+  the sound's release)).
+
+Both sampler fields travel as a 9-byte sysex marker (`F0 7D 44|45 <28 bit> 00 F7`) ahead of the note at the same sample.
 
 ### `engine.subscribe`, `engine.unsubscribe`
 
@@ -517,6 +575,17 @@ After subscribing, the connection also receives **unsolicited event lines**: obj
   the start of the block it was played in). `type` is `noteOn`/`noteOff` (`note`, `velocity`), `cc` (`controller`,
   `value`) or `pitchBend` (`value` 0-16383); `channel` is 1-16. Events whose instrument was unloaded before they
   played are not reported.
+  **Technique tags (additive).** A `noteOn` line may carry `"technique":"<id>"` (the profile technique id, e.g. `stac`; note: not the token
+  path), `"path":"<token path>"` (e.g. `Stac`, omitted when unknown) and, only together with `technique`, `"fallback":true` when the performer
+  substituted its default technique. `"ks":true` marks a keyswitch note the performer added before a note, on **both** its `noteOn` and its own
+  `noteOff` (which arrives after the music note's `noteOn`, and may arrive after that note's `noteOff`); keyswitch lines carry no `technique`.
+  A consumer that drops `ks` lines drops both. `cc` and `pitchBend` lines never carry tags; a music `noteOff` carries none. To replay a recorded
+  note through `performer.events.schedule`, send `path` as its `technique`; raw replay of the recorded lines (keyswitches included) to the
+  token sounds the same. Set by `performer.events.schedule`; a note scheduled with `events.schedule` has none, unless the sender passes the
+  optional members `technique` (non-empty string, else `invalid_field`), `path`, `fallback`, `ks` (booleans, else `invalid_field`; `ks` also on
+  `noteOff`) on it: stream tags only, nothing is routed or validated. At most 65535 distinct (technique, path) pairs per engine run; beyond that
+  the tags are silently omitted. Late events share the block-start `at`, so line order is authoritative. A client that does not know the members
+  ignores them. The audio thread only copies a 16-bit tag and a flags byte into the record (no allocation); the hub thread turns the tag into text.
 - `{"event":"instruments","tokens":[{"token":"SM_Vc_Solo","name":"Delta Test Sine","format":"internal"}]}`
   Sent once right after the subscribe reply and whenever an instrument is loaded, unloaded or restored (the list is
   always the full current set).
@@ -697,7 +766,7 @@ presets missing).
 Several loaded instruments that play as one musician, with profile-driven technique routing and controller translation;
 full description in `docs/PERFORMER.md`. Commands: `performer.define {name, leader?, channel?, default?, parts:[{token, profile|profilePath}], init?}`,
 `performer.load {name, path?}`, `performer.remove {name}`, `performer.list`, `performer.describe {name}`, `performer.init {name}`,
-`performer.events.schedule {name, events}` (events: `noteOn` with `technique`, `noteOff`, `cc`, `pitchBend`, `technique`, `sound` (audio layer, see Sampler); reply
+`performer.events.schedule {name, events}` (events: `noteOn` with `technique`, `noteOff`, `cc`, `pitchBend`, `technique`, `partGain` (output gain ramp of the instrument parts, see docs/PERFORMER.md), `sound` (audio layer, see Sampler; `offset`, `fade_ms`); reply
 `{accepted, routed:[{index, part, technique, path, support, exact, fallback, dropped}], keyswitches, warnings?, errors?}`).
 Errors: `invalid_field` (unknown performer, bad definition), `missing_field`, `state_error` (`performer.load`).
 

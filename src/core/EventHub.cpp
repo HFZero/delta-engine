@@ -14,7 +14,41 @@ constexpr int batch = 256;
 
 std::uint64_t nameKey(int slot, std::uint32_t gen) { return (static_cast<std::uint64_t>(gen) << 16) | static_cast<std::uint16_t>(slot); }
 
-std::string playedLine(const std::string& token, const PlayedRecord& r)
+std::string jsonEscape(const std::string& in)
+{
+    std::string out;
+    for (const char c : in)
+    {
+        if (c == '"' || c == '\\')
+        {
+            out += '\\';
+            out += c;
+        }
+        else if (static_cast<unsigned char>(c) >= 0x20)
+            out += c;
+    }
+    return out;
+}
+
+/** Optional extra members of a noteOn line: `,"technique":..,"path":..,"fallback":true` and `,"ks":true`. */
+std::string noteExtras(const Engine& engine, const PlayedRecord& r)
+{
+    std::string x;
+    std::string id, path;
+    if (r.tech != 0 && engine.techniqueInfo(r.tech, id, path))
+    {
+        x += R"(,"technique":")" + jsonEscape(id) + "\"";
+        if (!path.empty())
+            x += R"(,"path":")" + jsonEscape(path) + "\"";
+        if (r.flags & eventFlag::fallback)
+            x += R"(,"fallback":true)";
+    }
+    if (r.flags & eventFlag::keyswitch)
+        x += R"(,"ks":true)";
+    return x;
+}
+
+std::string playedLine(const Engine& engine, const std::string& token, const PlayedRecord& r)
 {
     char buf[256];
     const long long at = static_cast<long long>(r.at);
@@ -24,9 +58,13 @@ std::string playedLine(const std::string& token, const PlayedRecord& r)
     {
         case EventType::noteOn:
         case EventType::noteOff:
-            n = std::snprintf(buf, sizeof(buf), R"({"event":"played","token":"%s","at":%lld,"type":"%s","channel":%d,"note":%d,"velocity":%d})",
+        {
+            n = std::snprintf(buf, sizeof(buf), R"({"event":"played","token":"%s","at":%lld,"type":"%s","channel":%d,"note":%d,"velocity":%d)",
                               token.c_str(), at, r.type == EventType::noteOn ? "noteOn" : "noteOff", ch, r.data1, r.data2);
-            break;
+            std::string line(buf, static_cast<size_t>(std::max(0, std::min(n, static_cast<int>(sizeof(buf)) - 1))));
+            line += noteExtras(engine, r); // noteOff only ever carries `ks`
+            return line + "}";
+        }
         case EventType::cc:
             n = std::snprintf(buf, sizeof(buf), R"({"event":"played","token":"%s","at":%lld,"type":"cc","channel":%d,"controller":%d,"value":%d})",
                               token.c_str(), at, ch, r.data1, r.data2);
@@ -264,7 +302,7 @@ void EventHub::run()
                         resolved = true;
                         const auto token = tokenFor(r.slot, r.gen);
                         if (!token.empty())
-                            line = playedLine(token, r);
+                            line = playedLine(engine, token, r);
                     }
                     if (!line.empty())
                         deliverLocked(s, line);

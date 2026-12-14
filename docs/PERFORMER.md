@@ -94,3 +94,12 @@ the engine first sends the trim as CC11 to that part (`round(127 * 10^(dB/20))`,
 (linear in amplitude, 127 = 0 dB; dynamics are CC1), so it works as a trim without a gain stage. Parts whose dynamics CC is CC11 (the modelled flute) ignore it.
 `performers/flute_1.performer.json`: IR_Fl_Ext `aeolian` -15, `key_click` -4.5 (was -2; Owner found it still too loud, 2026-12-04), `tongue_ram` -2, `play_and_sing` -4 (estimates from the reference recordings, see TIMBRE_MATCH.md stage 7; to be judged by ear).
 Measured with `performer_probe.py` (dry, one note per technique): aeolian -15.0 dB, tongue ram -2.0, play & sing -4.0, key click -4.0 (key click varies by note), harmonic fingering unchanged.
+
+
+## `partGain` (output gain ramp of the instrument parts)
+
+`{"type":"partGain","at":N,"gain_db":-120..12 | null | "-inf","ramp_ms":0..1000,"part":"<token>"?}`: sample-accurate output gain ramp of
+the performer's instrument parts (every part except the sampler layer; with `part` only that part, which may be the sampler).
+It is the engine's `gain` event (`contracts/engine-protocol-v0.md`, "Events") routed per part. DELTA's prerender layer uses it for the
+splice: the plugin is faded out over a few milliseconds where the recorded sound takes over, and faded in again where the performance
+returns to the plugin. An asleep part jumps to the target at once and is not woken.

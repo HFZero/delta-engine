@@ -46,6 +46,9 @@ Resolved to `noteOn` on the slot of `id` (first sampler part unless `part`); `un
 sample, otherwise the sound plays to its end. The routed reply entry is `{index, part, sound, channel, note, velocity}`.
 `{"type":"soundStop","at":N,"id":"<sound id>","part"?}` sends only the stopping `noteOff` (velocity 1) for that sound (used by
 the sequencer when a lane stops). Same errors.
+Optional fields: `"offset":frames` on `sound` starts the sound that many output frames into itself (prerender: playback that begins
+inside a segment; fades in over at least 7 ms); `"fade_ms":0.5..1000` on `sound` (with `until`) and `soundStop` sets the length of the
+stopping fade of that event (default max(5 ms, release)), e.g. 3 ms for a splice.
 Errors: `invalid_field` (no sampler part, unknown sound), `not_loaded`.
 
 Not in stage 1: gate / loop modes, per-event pitch, effect slots, CDP / spectral processing (later stages, run offline by DELTA).
