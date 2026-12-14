@@ -158,6 +158,13 @@ PerformerPart PerformerService::parsePart(const var& part, const juce::File& bas
         pt.support = t["support"].toString().isEmpty() ? String("native") : t["support"].toString();
         pt.overlap = t["overlap"].toString();
         pt.note = t["note"].toString();
+        if (const var range = t["range"]; range.isObject())
+        {
+            pt.noteLow = intOr(range["low"], 0);
+            pt.noteHigh = intOr(range["high"], 127);
+            if (pt.noteLow < 0 || pt.noteHigh > 127 || pt.noteLow > pt.noteHigh)
+                pr::fail(pr::err::invalidField, "technique '" + pt.id + "' of '" + out.token + "' needs range.low <= range.high within 0..127");
+        }
         if (pt.tokens.isEmpty())
             pr::fail(pr::err::invalidField, "technique '" + pt.id + "' of '" + out.token + "' has no path");
         const var sel = t["select"];
@@ -417,12 +424,12 @@ var PerformerService::init(const String& name)
 
 bool PerformerService::partLoaded(const PerformerPart& part) const { return controller.slotOf(part.token).has_value(); }
 
-PerformerService::Choice PerformerService::choose(const Performer& p, const StringArray& wantedIn, bool loadedOnly) const
+PerformerService::Choice PerformerService::choose(const Performer& p, const StringArray& wantedIn, bool loadedOnly, int note) const
 {
     StringArray wanted = wantedIn.isEmpty() ? p.currentTechnique : wantedIn;
     auto usable = [&](size_t pi) { return !loadedOnly || partLoaded(p.parts[pi]); };
     auto scoreOf = [&](const PerformerTechnique& t) -> int {
-        if (t.support == "unsupported")
+        if (t.support == "unsupported" || (note >= 0 && (note < t.noteLow || note > t.noteHigh)))
             return -1;
         bool subset = true;
         for (auto& tok : t.tokens)
@@ -463,7 +470,7 @@ PerformerService::Choice PerformerService::choose(const Performer& p, const Stri
         for (size_t ti = 0; ti < p.parts[pi].techniques.size() && usable(pi); ++ti)
         {
             const auto& t = p.parts[pi].techniques[ti];
-            bool all = t.support != "unsupported";
+            bool all = t.support != "unsupported" && (note < 0 || (note >= t.noteLow && note <= t.noteHigh));
             for (auto& tok : t.tokens)
                 all = all && p.defaultTechnique.contains(tok);
             if (all && t.tokens.size() == p.defaultTechnique.size())
@@ -537,11 +544,19 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                 const auto wanted = pr::has(ev, "technique") ? tokenList(ev["technique"]) : StringArray();
                 // Loaded parts first: a technique whose part is not loaded (engine instrument limit) plays the best loaded
                 // alternative and says which part was missing. With no loaded candidate at all the plain choice stands.
-                auto c = choose(p, wanted, true);
+                // A technique whose `range` excludes the note (its samples are silent there) is not a candidate: the best technique that
+                // sounds on the note plays, and the reply names the technique that was asked for (`out_of_range`).
+                auto c = choose(p, wanted, true, n);
                 if (c.part < 0)
-                    c = choose(p, wanted, false);
-                else if (const auto any = choose(p, wanted, false); any.part >= 0 && any.part != c.part && !partLoaded(p.parts[static_cast<size_t>(any.part)]))
+                    c = choose(p, wanted, false, n);
+                else if (const auto any = choose(p, wanted, false, n); any.part >= 0 && any.part != c.part && !partLoaded(p.parts[static_cast<size_t>(any.part)]))
                     c.unloaded = p.parts[static_cast<size_t>(any.part)].token;
+                if (const auto free = choose(p, wanted, false); free.part >= 0 && free.technique >= 0)
+                {
+                    const auto& ft = p.parts[static_cast<size_t>(free.part)].techniques[static_cast<size_t>(free.technique)];
+                    if (n < ft.noteLow || n > ft.noteHigh)
+                        c.outOfRange = ft.id;
+                }
                 if (c.part < 0)
                     pr::fail(pr::err::invalidField, "no part holds technique '" + (wanted.isEmpty() ? p.currentTechnique : wanted).joinIntoString("_")
                                                       + "' and the default technique is not available");
@@ -612,6 +627,11 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                 {
                     routed.getReference(routed.size() - 1).getDynamicObject()->setProperty("unloaded", c.unloaded);
                     warnings.add("event " + String(index) + ": part '" + c.unloaded + "' (holds the technique) is not loaded; played '" + tech.id + "' on '" + part.token + "'");
+                }
+                if (c.outOfRange.isNotEmpty())
+                {
+                    routed.getReference(routed.size() - 1).getDynamicObject()->setProperty("out_of_range", c.outOfRange);
+                    warnings.add("event " + String(index) + ": technique '" + c.outOfRange + "' does not sound on note " + String(n) + "; played '" + tech.id + "' on '" + part.token + "'");
                 }
                 if (!c.dropped.isEmpty())
                     warnings.add("event " + String(index) + ": tokens not played: " + c.dropped.joinIntoString(", "));

@@ -13,6 +13,9 @@ techniques and CC numbers come from the profiles; the engine routes and translat
   Only loaded parts are candidates: when the part that holds the technique has no instrument loaded (the engine's
   instrument limit), the note plays the best loaded alternative by the same rules and the reply adds `unloaded:"<token>"`
   plus a warning. Only when no part of the performer is loaded does the note go to the unloaded part (error `not_loaded`).
+  A profile technique may carry `range: {low, high}` (MIDI notes it sounds on; the library is silent outside it, e.g. IRCAM trombone
+  slap and pedal tone only exist in the low register). A note outside the range is routed as if the technique were not in the
+  profile (the default technique, `fallback:true`) and the reply adds `out_of_range:"<technique id>"` plus a warning, instead of a silent note.
   A `{"type":"technique"}` event sets the standing technique for later notes without their own.
 - **All parts resident, switching is instant.** Every part stays loaded. A switch only changes the target part, plus a
   keyswitch note when the part's keyswitch differs (`select.method: keyswitch`), or a CC when it does (`controller`, with

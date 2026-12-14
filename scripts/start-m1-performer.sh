@@ -7,11 +7,12 @@
 #                                checkout this script lives in)
 #   ENGINE_BIN=/path/to/binary   engine binary (default: the delta-engine-fallback build, engine PR 18)
 #
-# Limits of the engine build:
-#   - at most 64 instruments: winds/brass load every part; strings load the Samplemodeling leader (SM_*)
-#     plus the 7 core IRCAM parts below (CORE); other IRCAM string parts are not loaded and their
-#     techniques fall back to the best loaded part (engine PR 18).
-#   - at most 16 parts per performer definition (the fallback build accepts the full string definitions).
+# Loading: every part of every performer is loaded (winds, brass, strings: the Samplemodeling leader plus all IRCAM
+# parts), so no technique falls back to ordinario. This needs an engine build with the 1024-instrument limit and
+# 32 parts per performer (the default branch); set ENGINE_BIN to such a build.
+# Set CORE_ONLY=1 to get the old reduced load for a build limited to 64 instruments: strings then load the
+# Samplemodeling leader plus the 7 core IRCAM parts (CORE); other IRCAM string parts are not loaded and their
+# techniques fall back to the best loaded part (engine PR 18; the note reply carries `unloaded`).
 # ARTU_Pno_1 is retired; STE_Pno_1 is restored as a standalone instrument.
 setopt NO_BG_NICE
 B=${1:-128}  # 128 by default: 11 performers playing at 64 overrun (docs/CPU_LOAD.md)
@@ -27,8 +28,9 @@ typeset -A SEAT; SEAT=(flute_1 flute oboe_1 oboe clarinet_1 clarinet bassoon_1 b
 
 call(){ python3 /tmp/dfl/ec.py $SOCK "$1" 300 | cut -c1-120; }
 toks(){ python3 -c "import json,sys;print(' '.join(p['token'] for p in json.load(open(sys.argv[1]))['parts']))" $1; }
-# Parts that are actually loaded: leaders (SM_/V_), every wind/brass IRCAM part, core IRCAM string parts.
-live(){ toks $1 | tr ' ' '\n' | grep -E "^(SM_|V_)|^IR_(Fl|Ob|Cl|Bn|Hn|Tbn|ASax)_|$CORE" | tr '\n' ' '; }
+# Parts that are actually loaded: all of them, or with CORE_ONLY=1 leaders (SM_/V_), every wind/brass IRCAM part, core IRCAM string parts.
+live(){ if [[ -n $CORE_ONLY ]]; then toks $1 | tr ' ' '\n' | grep -E "^(SM_|V_)|^IR_(Fl|Ob|Cl|Bn|Hn|Tbn|ASax)_|$CORE" | tr '\n' ' '; else toks $1; fi; }
+LIMIT=1024; [[ -n $CORE_ONLY ]] && LIMIT=64
 
 [[ -x $BIN ]] || { echo "engine binary not found: $BIN"; exit 1; }
 FILES=($PDIR/*.performer.json(N))
@@ -53,5 +55,5 @@ for f in $FILES; do p=${${f:t}%.performer.json}
   L=$(live $f | cut -d' ' -f1)
   [[ -n ${SEAT[$p]} ]] && call "{\"id\":5,\"cmd\":\"acoustics.source.set\",\"token\":\"$L\",\"position\":\"${SEAT[$p]}\"}"
 done
-(( N > 64 )) && echo "warning: $N instruments requested, engine limit is 64"
+(( N > LIMIT )) && echo "warning: $N instruments requested, engine limit is $LIMIT"
 call '{"id":6,"cmd":"engine.status"}'
