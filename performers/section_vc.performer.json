@@ -38,5 +38,10 @@
       "controller": 34,
       "value": 0
     }
+  ],
+  "extensions": [
+    "tex_fs",
+    "tex_is",
+    "tex_lik_lo"
   ]
 }
