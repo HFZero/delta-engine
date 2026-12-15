@@ -359,6 +359,12 @@ struct AcousticsService::Live final : AcousticsSink
     {
         dacoust_live_process(l, inL, inR, numIn, outL, outR, frames);
     }
+    int parallelBegin(const float* const* inL, const float* const* inR, int numIn, int frames, int maxThreads) noexcept override
+    {
+        return dacoust_live_begin(l, inL, inR, numIn, frames, maxThreads);
+    }
+    void parallelRender(int k, int total) noexcept override { dacoust_live_render_sources(l, k, total); }
+    void parallelFinish(float* outL, float* outR) noexcept override { dacoust_live_finish(l, outL, outR); }
 #else
     void process(const float* const*, const float* const*, int, float*, float*, int) noexcept override {}
 #endif
