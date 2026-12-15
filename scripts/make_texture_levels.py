@@ -77,6 +77,17 @@ for g in ("hi", "lo"):
             sib = [w["level_offset_db"] for t, w in toks.items() if lib(t) == lib(tok) and w["kind"] == v["kind"] and "note" not in w]
             if sib:
                 v["level_offset_db"] = round(statistics.median(sib), 1)
+# Pass 3 (Owner 2026-12-15 after the variant C page: "cellos, IS pizz too quiet"): docs/measurements/is_lo_pizz_{a,b}_2026-12-15.json,
+# SM vs Intimate low pizzicato in the test engine, single notes v64 / 90 / 110 and an arpeggio, two takes. Cellos at v90: Intimate
+# -1.4 (page take) to +2.1 dB against SM, the arpeggio takes vary by 3.5 dB (round robins); SM grows faster with velocity (v110:
+# Intimate 2.5 dB under). +2 dB puts the quietest cello take at about +0.5 dB; basses are then about 9 dB over SM (one patch
+# serves both sections).
+ADJUST = {"lo": {"IS_Lo_Pizz": 2.0}}
+for g, adj in ADJUST.items():
+    for tok, db in adj.items():
+        v = out["groups"][g]["tokens"][tok]
+        v["level_offset_db"] = round(v["level_offset_db"] + db, 1)
+        v["adjust_db"] = db
 with open(os.path.join(HERE, "texture_levels.json"), "w") as f:
     json.dump(out, f, indent=1)
     f.write("\n")

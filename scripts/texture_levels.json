@@ -415,8 +415,9 @@
      "kind": "pluck",
      "measured_db": -6.1,
      "gain_then": -4.0,
-     "level_offset_db": 2.9,
-     "seated1_db": -0.8
+     "level_offset_db": 4.9,
+     "seated1_db": -0.8,
+     "adjust_db": 2.0
     },
     "IS_Lo_Sht": {
      "kind": "short",
