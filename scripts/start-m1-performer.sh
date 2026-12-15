@@ -24,7 +24,11 @@ STANDALONE=(STE_Pno_1)
 CORE='_(Cls|CLB|SP|ST|Trem|AH|Bartok)$'
 # Hall seat per performer (acoustics.source.set); performers not listed keep the default seat.
 typeset -A SEAT; SEAT=(flute_1 flute oboe_1 oboe clarinet_1 clarinet bassoon_1 bassoon horn_1 horn_1 trombone_1 trombones
-  violin_1 concertmaster viola_1 violas cello_1 cellos contrabass_1 basses asax_1 woodwinds)
+  violin_1 concertmaster viola_1 violas cello_1 cellos contrabass_1 basses asax_1 woodwinds
+  section_vln1 violins_I section_vln2 violins_II section_vla violas section_vc cellos section_db basses)
+# String sections sit on their seat as an extended source (a section of players, acoustics A21):
+# "width depth emitters" in metres; stereoIn true. Start values, to be tuned by ear.
+typeset -A EXTENT; EXTENT=(section_vln1 "3.5 2.5 3" section_vln2 "3 2.5 3" section_vla "2.5 2 2" section_vc "2.5 2 2" section_db "2 1.5 2")
 
 call(){ python3 /tmp/dfl/ec.py $SOCK "$1" 300 | cut -c1-120; }
 toks(){ python3 -c "import json,sys;print(' '.join(p['token'] for p in json.load(open(sys.argv[1]))['parts']))" $1; }
@@ -53,7 +57,9 @@ for f in $FILES; do p=${${f:t}%.performer.json}
   call "{\"id\":3,\"cmd\":\"performer.load\",\"name\":\"$p\",\"path\":\"${f:A}\"}"
   call "{\"id\":4,\"cmd\":\"performer.init\",\"name\":\"$p\"}"
   L=$(live $f | cut -d' ' -f1)
-  [[ -n ${SEAT[$p]} ]] && call "{\"id\":5,\"cmd\":\"acoustics.source.set\",\"token\":\"$L\",\"position\":\"${SEAT[$p]}\"}"
+  if [[ -n ${EXTENT[$p]} ]]; then X=(${=EXTENT[$p]})
+    call "{\"id\":5,\"cmd\":\"acoustics.source.set\",\"token\":\"$L\",\"position\":\"${SEAT[$p]}\",\"width\":$X[1],\"depth\":$X[2],\"emitters\":$X[3],\"stereoIn\":true}"
+  elif [[ -n ${SEAT[$p]} ]]; then call "{\"id\":5,\"cmd\":\"acoustics.source.set\",\"token\":\"$L\",\"position\":\"${SEAT[$p]}\"}"; fi
 done
 (( N > LIMIT )) && echo "warning: $N instruments requested, engine limit is $LIMIT"
 call '{"id":6,"cmd":"engine.status"}'
