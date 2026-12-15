@@ -101,6 +101,11 @@ for g, tok in (("hi", "IS_Pizz"), ("lo", "IS_Lo_Pizz"), ("bs", "IS_Bs_Pizz")):
     v["level_offset_db"] = round(v["level_offset_db"] + FIT[g]["gain_shift_db"], 1)
     v["velocity_curve"] = FIT[g]["velocity_curve"]
     v["predicted_is_minus_sm_db"] = FIT[g]["predicted_is_minus_sm"]
+# Pass 5: measured again with the curves (docs/measurements/is_pizz_velocity_curve_2026-12-15.json, 3 takes): at v90 Intimate sat
+# 1.0-2.5 dB under SM in all three groups; +2 dB puts v90 at about level (Owner: cello pizzicato must not be quieter).
+for g, tok in (("hi", "IS_Pizz"), ("lo", "IS_Lo_Pizz"), ("bs", "IS_Bs_Pizz")):
+    v = out["groups"][g]["tokens"][tok]
+    v["level_offset_db"] = round(v["level_offset_db"] + 2.0, 1)
 with open(os.path.join(HERE, "texture_levels.json"), "w") as f:
     json.dump(out, f, indent=1)
     f.write("\n")
