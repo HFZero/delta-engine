@@ -91,6 +91,64 @@ TEST_CASE("performer: notes go to the part that holds the technique", "[performe
     CHECK(b[3]["type"].toString() == "noteOff"); // the noteOff followed its noteOn to part B
 }
 
+TEST_CASE("performer: the played stream names the technique and marks keyswitch notes", "[performer][played]")
+{
+    Rig r;
+    auto sink = std::make_shared<Sink>();
+    r.hub.subscribe(sink, delta::topic::played);
+    two(r);
+    REQUIRE(isOk(sched(r, R"([{"at":"now","type":"noteOn","note":60,"velocity":90},
+        {"at":"now","type":"noteOn","note":62,"velocity":90,"technique":"Stac"},
+        {"at":"now","type":"noteOff","note":60},{"at":"now","type":"noteOff","note":62}])")));
+    flush(r);
+    const auto a = sink->played("A", 3);
+    const auto b = sink->played("B", 4);
+    REQUIRE(a.size() == 3);
+    REQUIRE(b.size() == 4);
+    // the keyswitch (38) is marked and carries no technique; the note (62) carries its technique and no ks flag
+    const auto isOn = [](const juce::var& e, int note) { return e["type"].toString() == "noteOn" && static_cast<int>(e["note"]) == note; };
+    const juce::var* ks = nullptr;
+    const juce::var* nt = nullptr;
+    for (auto& e : b)
+    {
+        if (isOn(e, 38)) ks = &e;
+        if (isOn(e, 62)) nt = &e;
+    }
+    REQUIRE(ks != nullptr);
+    REQUIRE(nt != nullptr);
+    CHECK(ks->hasProperty("ks"));
+    for (auto& e : b)
+        if (e["type"].toString() == "noteOff" && static_cast<int>(e["note"]) == 38)
+            CHECK(e.hasProperty("ks")); // the keyswitch's own noteOff is marked too
+    CHECK(!ks->hasProperty("technique"));
+    CHECK((*nt)["technique"].toString() == "stac");
+    CHECK((*nt)["path"].toString() == "Stac");
+    CHECK(!nt->hasProperty("ks"));
+    CHECK(!nt->hasProperty("fallback"));
+    CHECK(a[1]["technique"].toString() == "ord");             // default technique of A, exact route
+    for (auto& e : b)
+        if (e["type"].toString() == "noteOff")
+            CHECK(!e.hasProperty("technique")); // noteOff carries none
+    // a raw event (no technique) looks as before
+    auto raw = r.send(R"({"id":3,"cmd":"events.schedule","token":"A","events":[{"at":"now","type":"noteOn","channel":1,"note":70,"velocity":80}]})");
+    REQUIRE(isOk(raw));
+    flush(r);
+    const auto a2 = sink->played("A", 4);
+    REQUIRE(a2.size() >= 4);
+    CHECK(!a2.back().hasProperty("technique"));
+    // client-supplied tags on a raw event; a bad value is rejected, nothing is queued
+    auto tagged = r.send(R"({"id":4,"cmd":"events.schedule","token":"A","events":[{"at":"now","type":"noteOn","channel":1,"note":71,"velocity":80,"technique":"trem","fallback":true}]})");
+    REQUIRE(isOk(tagged));
+    flush(r);
+    const auto a3 = sink->played("A", 5);
+    REQUIRE(a3.size() >= 5);
+    CHECK(a3.back()["technique"].toString() == "trem");
+    CHECK(!a3.back().hasProperty("path"));
+    CHECK(a3.back().hasProperty("fallback"));
+    CHECK(!isOk(r.send(R"({"id":5,"cmd":"events.schedule","token":"A","events":[{"at":"now","type":"noteOn","channel":1,"note":72,"ks":"yes"}]})")));
+    CHECK(!isOk(r.send(R"({"id":6,"cmd":"events.schedule","token":"A","events":[{"at":"now","type":"noteOn","channel":1,"note":72,"technique":""}]})")));
+}
+
 TEST_CASE("performer: keyswitch is sent only when the part's state changes", "[performer]")
 {
     Rig r;
@@ -247,6 +305,27 @@ TEST_CASE("performer: a technique whose part is not loaded plays on a loaded par
     auto ok = sched(r, R"([{"at":"now","type":"noteOn","note":61,"technique":"Flz"},{"at":"now","type":"noteOff","note":61}])");
     CHECK(ok["routed"][0]["part"].toString() == "A");
     CHECK_FALSE(ok["routed"][0].hasProperty("unloaded"));
+}
+
+TEST_CASE("performer: a technique with a note range does not play outside it", "[performer]")
+{
+    Rig r;
+    REQUIRE(isOk(r.load("A")));
+    REQUIRE(isOk(r.load("B")));
+    // KeyC sounds only on notes 40..50 (like a slap that exists only in the low register); outside the range the default plays.
+    juce::String d = define;
+    d = d.replace(R"("id":"keyc","path":"KeyC")", R"("id":"keyc","range":{"low":40,"high":50},"path":"KeyC")");
+    REQUIRE(isOk(r.send(d)));
+    auto in = sched(r, R"([{"at":"now","type":"noteOn","note":45,"technique":"KeyC"},{"at":"now","type":"noteOff","note":45}])");
+    CHECK(in["routed"][0]["part"].toString() == "B");
+    CHECK_FALSE(in["routed"][0].hasProperty("out_of_range"));
+    auto out = sched(r, R"([{"at":"now","type":"noteOn","note":60,"technique":"KeyC"},{"at":"now","type":"noteOff","note":60}])");
+    CHECK(out["routed"][0]["part"].toString() == "A");
+    CHECK(static_cast<bool>(out["routed"][0]["fallback"]));
+    CHECK(out["routed"][0]["out_of_range"].toString() == "keyc");
+    CHECK(out["warnings"].isArray());
+    auto bad = r.send(d.replace(R"("low":40,"high":50)", R"("low":60,"high":50)"));
+    CHECK(errCode(bad) == "invalid_field");
 }
 
 TEST_CASE("timbre: CC90-93 of a part are dropped unless they come from the timbre writer", "[performer][timbre]")

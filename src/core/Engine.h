@@ -15,7 +15,10 @@
 #include <array>
 #include <atomic>
 #include <memory>
+#include <map>
 #include <mutex>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace delta
@@ -45,7 +48,7 @@ struct EngineConfig
     static constexpr int maxSubBlocks = 32;
 };
 
-enum class EventType : std::uint8_t { noteOn, noteOff, cc, pitchBend, param };
+enum class EventType : std::uint8_t { noteOn, noteOff, cc, pitchBend, param, gain };
 
 /** One scheduled MIDI-ish event. `at` is an absolute engine sample position. */
 struct ScheduledEvent
@@ -57,12 +60,22 @@ struct ScheduledEvent
     std::uint8_t channel = 0;   // 0..15
     std::uint8_t data1 = 0;     // note or controller
     std::uint16_t data2 = 0;    // velocity / cc value (0..127) or pitch bend (0..16383)
-    std::uint32_t param = 0;    // EventType::param: index into the parameter-table snapshot it was resolved against
+    std::uint32_t param = 0;    // EventType::param: index into the parameter-table snapshot it was resolved against;
+                                // noteOn: sampler start offset in output frames; gain: ramp length in samples
     std::uint32_t paramGen = 0; // EventType::param: generation of that snapshot (dropped if no longer current)
-    float value = 0.0f;         // EventType::param: normalised value 0..1
+    float value = 0.0f;         // EventType::param: normalised value 0..1; gain: target linear gain
     std::uint32_t probeTicket = 0; // latency probe record of a live noteOn (0 = not probed)
     bool timbre = false;        // cc from the composer's timbre writer (the only source allowed through a cc drop list)
+    std::uint16_t tech = 0;     // technique tag (Engine::internTechnique); 0 = none. Only reported in the played stream.
+    std::uint8_t flags = 0;     // eventFlag::*; only reported in the played stream
 };
+
+/** Bits of ScheduledEvent::flags / PlayedRecord::flags. */
+namespace eventFlag
+{
+inline constexpr std::uint8_t keyswitch = 1; // a keyswitch note added by the performer, not a note of the music
+inline constexpr std::uint8_t fallback = 2;  // the technique was substituted (performer default)
+}
 
 /** What the audio thread actually delivered to an instrument. Compact POD, travels in a lock-free FIFO. */
 struct PlayedRecord
@@ -74,6 +87,8 @@ struct PlayedRecord
     std::uint8_t channel = 0;
     std::uint8_t data1 = 0;
     std::uint16_t data2 = 0;
+    std::uint16_t tech = 0;     // technique tag, see ScheduledEvent::tech
+    std::uint8_t flags = 0;
 };
 
 /** Audio-thread consumer of the instrument outputs (DELTA Acoustics). Called once per render chunk, after every
@@ -86,6 +101,13 @@ public:
     virtual ~AcousticsSink() = default;
     virtual void process(const float* const* inL, const float* const* inR, int numIn, float* outL, float* outR,
                          int frames) noexcept = 0;
+    /** Optional parallel pass (stage B of docs/MULTICORE_RENDER.md), same inputs as process(). begin returns the number of
+        jobs T (>= 1) the engine must run as parallelRender(k, T), k = 0..T-1, each once, on any threads, and wait for;
+        then finish() writes the output like process(). A negative return = not possible (use process(); no finish).
+        begin and finish run on the audio thread, parallelRender on the audio thread or a render pool worker; none may allocate, lock or wait. */
+    virtual int parallelBegin(const float* const*, const float* const*, int, int, int) noexcept { return -1; }
+    virtual void parallelRender(int, int) noexcept {}
+    virtual void parallelFinish(float*, float*) noexcept {}
     static constexpr int maxSources = 1024; // = DACOUST_LIVE_MAX_SOURCES
 };
 
@@ -127,11 +149,28 @@ public:
     std::unique_ptr<ParamEvent[]> paramEvents; // preallocated, maxEventsPerBlockPerInstrument entries
     int paramCount = 0;
 
+    /** An output gain change due inside the current chunk (EventType::gain): ramps linearly from the gain at `offset`
+        to `target` over `ramp` samples (0 = a step). Applied after the trim, so the instrument's dry capture sees it. */
+    struct GainEvent
+    {
+        int offset = 0;
+        float target = 1.0f;
+        int ramp = 0;
+    };
+    static constexpr int maxGainEvents = 8;
+    std::array<GainEvent, maxGainEvents> gainEvents {};
+    int gainCount = 0;
+    /** Audio thread, instrument asleep: its output is silent, so the gain jumps to the target at once. */
+    void jumpGain(float target) noexcept { gainNow = gainTo = target; gainLeft = 0; gainCount = 0; }
+
     // ---- sleep (audio thread only; see docs/PLUGIN_SLEEP.md) --------------------------------------------------
     /** True while processBlock() is skipped: no held notes, no MIDI and output below the threshold for the hold time. */
     bool isAsleep() const noexcept { return asleep; }
     /** Notes currently held (note on seen, note off not yet), over all channels. */
     int heldNoteCount() const noexcept { return heldCount; }
+
+public:
+    float renderCost() const noexcept { return renderCostNs.load(std::memory_order_relaxed); }
 
 private:
     friend class Engine;
@@ -145,7 +184,8 @@ private:
     /** After a rendered chunk: counts quiet samples and falls asleep after `holdSamples` of them. True if it fell asleep. */
     bool updateSleep(int numSamples, float threshold, std::int64_t holdSamples) noexcept;
 
-    float renderCostNs = 0.0f; // smoothed time of renderBlock + updateSleep (only kept while the render pool is parallel)
+    /** Smoothed time of renderBlock + updateSleep per chunk, ns (always kept; written by the render thread, read by `engine.cost`). */
+    std::atomic<float> renderCostNs { 0.0f };
     bool asleep = false;
     std::int64_t quietSamples = 0;
     std::array<std::uint64_t, 32> held {};      // 16 channels * 128 notes
@@ -169,6 +209,9 @@ private:
     std::atomic<float> trimDbValue { 0.0f };
     std::atomic<float> trimTarget { 1.0f };
     float trimNow = 1.0f; // audio thread only
+    float gainNow = 1.0f, gainTo = 1.0f, gainStep = 0.0f; // gain events: current, target, per-sample step (audio thread only)
+    int gainLeft = 0;                                    // samples of the running ramp still to go
+    void applyGain(int numSamples) noexcept;
 };
 
 class Engine
@@ -221,6 +264,8 @@ public:
     /** Instrument blocks silenced because the plugin output was NaN / inf / absurd (all instruments, cumulative). */
     std::uint64_t nonFiniteInstrumentBlockCount() const { return nonFiniteInstrBlocks.load(std::memory_order_relaxed); }
     /** Acoustics blocks silenced because the sink output was NaN / inf / absurd (cumulative). */
+    /** Chunks whose reverb pass ran on the render pool (stage B; cumulative). */
+    std::uint64_t parallelAcousticsBlockCount() const { return parallelAcousticsBlocks.load(std::memory_order_relaxed); }
     std::uint64_t nonFiniteAcousticsBlockCount() const { return nonFiniteAcousticsBlocks.load(std::memory_order_relaxed); }
     /** Audio callbacks whose processing took longer than the buffer duration (cumulative). */
     std::uint64_t callbackOverrunCount() const { return callbackOverruns.load(std::memory_order_relaxed); }
@@ -247,6 +292,10 @@ public:
 
     // ---- played stream (single consumer: the event hub thread) ----------------------
     /** While off the audio thread records nothing. */
+    /** Technique tags for the played stream. Message/socket threads only (takes a mutex, may allocate); never the audio thread.
+        Tags are stable for the engine run (the table only grows); 0 is "none". Returns 0 for an empty id or when full. */
+    std::uint16_t internTechnique(const juce::String& id, const juce::String& path);
+    bool techniqueInfo(std::uint16_t tag, std::string& id, std::string& path) const;
     void setPlayedCapture(bool on) { playedCapture.store(on, std::memory_order_relaxed); }
     /** Pops up to `max` records in render order; returns how many. */
     int popPlayed(PlayedRecord* out, int max) noexcept;
@@ -255,10 +304,10 @@ public:
 
     // ---- message thread -----------------------------------------------------
     /** Publishes a capture session to the audio thread (the caller keeps ownership). */
-    void publishCapture(CaptureSession* session) { capture.store(session); }
+    void publishCapture(CaptureSession* session, bool background = false) { (background ? bgCapture : capture).store(session); }
     /** Unpublishes and waits until the audio thread cannot be using it. False on timeout (audio thread stuck:
         the caller must then leak the session rather than free it). */
-    bool unpublishCapture();
+    bool unpublishCapture(bool background = false);
 
     struct Attached
     {
@@ -338,6 +387,9 @@ private:
     std::array<std::unique_ptr<Instrument>, EngineConfig::maxInstruments> owners; // message thread
 
     std::atomic<CaptureSession*> capture { nullptr };
+    std::atomic<CaptureSession*> bgCapture { nullptr }; // background capture, independent of the user's (docs: capture.start "background")
+    void feedCapture(CaptureSession& cap, Instrument* const* inst, float* const* out, int numChannels, int offset,
+                     std::int64_t blockStart, std::int64_t blockEnd, int n) noexcept;
 
     // socket -> audio FIFO
     juce::AbstractFifo fifo { EngineConfig::fifoCapacity };
@@ -368,6 +420,9 @@ private:
     juce::AbstractFifo playedFifo { EngineConfig::playedFifoCapacity };
     std::unique_ptr<PlayedRecord[]> playedBuffer;
     std::atomic<bool> playedCapture { false };
+    mutable std::mutex techMutex;
+    std::vector<std::pair<std::string, std::string>> techTable; // index = tag - 1
+    std::map<std::pair<std::string, std::string>, std::uint16_t> techIndex;
     std::atomic<std::uint64_t> playedDropped { 0 };
 
     // audio-thread-only pending min-heap (preallocated)
@@ -381,7 +436,7 @@ private:
     std::atomic<int> sleepingNow { 0 };
     std::atomic<std::uint64_t> sleeps { 0 }, wakes { 0 };
 
-    std::atomic<std::uint64_t> fifoOverflow { 0 }, pendingOverflow { 0 }, staleEvents { 0 }, staleParamEvents { 0 }, lateEvents { 0 }, callbackOverruns { 0 }, nonFiniteInstrBlocks { 0 }, nonFiniteAcousticsBlocks { 0 };
+    std::atomic<std::uint64_t> fifoOverflow { 0 }, pendingOverflow { 0 }, staleEvents { 0 }, staleParamEvents { 0 }, lateEvents { 0 }, callbackOverruns { 0 }, nonFiniteInstrBlocks { 0 }, nonFiniteAcousticsBlocks { 0 }, parallelAcousticsBlocks { 0 };
 };
 
 } // namespace delta

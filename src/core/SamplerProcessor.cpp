@@ -73,7 +73,7 @@ void SamplerProcessor::killVoice(Voice& v) noexcept
     v.active = false;
 }
 
-void SamplerProcessor::startVoice(int channel, int note, int velocity)
+void SamplerProcessor::startVoice(int channel, int note, int velocity, juce::int64 offsetFrames)
 {
     if (velocity <= 0)
         return;
@@ -116,11 +116,14 @@ void SamplerProcessor::startVoice(int channel, int note, int velocity)
     v->regionStart = s;
     v->regionEnd = e;
     v->step = rev ? -ratio : ratio;
-    v->pos = rev ? static_cast<double>(e - 1) : static_cast<double>(s);
+    const double skip = static_cast<double>(std::max<juce::int64>(0, offsetFrames)) * ratio; // start offset: output frames -> source frames
+    v->pos = rev ? static_cast<double>(e - 1) - skip : static_cast<double>(s) + skip;
     v->velGain = static_cast<float>(std::min(velocity, 127)) / 127.0f;
     v->lastGain = slot.gain.load(std::memory_order_relaxed);
-    v->attackEnv = attackMs > 0.0f ? 0.0f : 1.0f;
-    v->attackInc = attackMs > 0.0f ? static_cast<float>(1.0 / (static_cast<double>(attackMs) * 0.001 * sr)) : 0.0f;
+    // Starting inside the sound (offset > 0) always fades in over at least 7 ms (no click from the cut).
+    const float attackEff = offsetFrames > 0 ? std::max(attackMs, 7.0f) : attackMs;
+    v->attackEnv = attackEff > 0.0f ? 0.0f : 1.0f;
+    v->attackInc = attackEff > 0.0f ? static_cast<float>(1.0 / (static_cast<double>(attackEff) * 0.001 * sr)) : 0.0f;
     v->releaseFrames = static_cast<double>(releaseMs) * 0.001 * sr;
     v->stopping = false;
     v->stopGain = 1.0f;
@@ -128,12 +131,13 @@ void SamplerProcessor::startVoice(int channel, int note, int velocity)
     v->age = ++ageCounter;
 }
 
-void SamplerProcessor::stopNote(int channel, int note)
+void SamplerProcessor::stopNote(int channel, int note, juce::int64 fadeUs)
 {
     for (auto& v : voices)
         if (v.active && v.channel == channel && v.note == note && !v.stopping)
         {
-            const double fadeMs = std::max(5.0, static_cast<double>(slots[static_cast<size_t>(v.slot)].releaseMs.load(std::memory_order_relaxed)));
+            const double fadeMs = fadeUs > 0 ? static_cast<double>(fadeUs) * 0.001
+                                              : std::max(5.0, static_cast<double>(slots[static_cast<size_t>(v.slot)].releaseMs.load(std::memory_order_relaxed)));
             v.stopping = true;
             v.stopDec = static_cast<float>(1.0 / (fadeMs * 0.001 * sr));
         }
@@ -225,16 +229,29 @@ void SamplerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Midi
         const int at = std::clamp(meta.samplePosition, 0, total);
         renderRange(l, r, cursor, at);
         cursor = std::max(cursor, at);
+        // Start-offset marker (see sysexOffsetMarker): read from the raw bytes, a MidiMessage copy of a sysex allocates.
+        if (meta.numBytes == 9 && meta.data[0] == 0xF0 && meta.data[1] == 0x7D && (meta.data[2] == 0x44 || meta.data[2] == 0x45) && meta.data[7] == 0x00)
+        {
+            (meta.data[2] == 0x44 ? pendingOffset : pendingFadeUs) = static_cast<juce::int64>(meta.data[3]) | (static_cast<juce::int64>(meta.data[4]) << 7)
+                            | (static_cast<juce::int64>(meta.data[5]) << 14) | (static_cast<juce::int64>(meta.data[6]) << 21);
+            continue;
+        }
         const auto m = meta.getMessage();
         const int ch = m.getChannel() - 1;
         if (ch < 0 || ch > 15)
             continue;
         if (m.isNoteOn())
-            startVoice(ch, m.getNoteNumber(), m.getVelocity());
+        {
+            startVoice(ch, m.getNoteNumber(), m.getVelocity(), pendingOffset);
+            pendingOffset = 0;
+        }
         else if (m.isNoteOff())
         {
             if (m.getVelocity() >= 1) // velocity 0 = bookkeeping noteOff of a one-shot
-                stopNote(ch, m.getNoteNumber());
+            {
+                stopNote(ch, m.getNoteNumber(), pendingFadeUs);
+                pendingFadeUs = 0;
+            }
         }
         else if (m.isController() && (m.getControllerNumber() == 120 || m.getControllerNumber() == 123))
             stopChannel(ch);

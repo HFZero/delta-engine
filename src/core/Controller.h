@@ -2,6 +2,7 @@
 #pragma once
 #include "Capture.h"
 #include "Engine.h"
+#include "EngineSettings.h"
 #include "EventHub.h"
 #include "PluginLoader.h"
 #include "PluginScanService.h"
@@ -60,6 +61,18 @@ public:
 
     double sampleRate() const { return engine.sampleRate(); }
     void setDeviceInfo(const DeviceInfo& info);
+    /** Optional: closes and reopens the audio device (message thread; null = unavailable, e.g. --no-audio). */
+    void setDeviceRestarter(std::function<bool()> r) { deviceRestarter = std::move(r); }
+
+    /** Where engine-settings.json lives and how the device is told about a new buffer size (message thread; returns an
+        error or empty). `available` lists the buffer sizes the open device offers (empty = unknown). */
+    struct SettingsHooks
+    {
+        juce::File file;
+        std::function<juce::String(int bufferSize)> applyBuffer;
+        std::function<std::vector<int>()> availableBuffers;
+    };
+    void setSettingsHooks(SettingsHooks h) { settingsHooks = std::move(h); }
     /** Optional: load/unload notifications and the played-stream token table. Call before serving requests. */
     void setEventHub(EventHub* h);
 
@@ -110,7 +123,12 @@ public:
     /** engine.sleep.set: changes the given fields (enabled, thresholdDb, holdMs), keeps the rest. */
     juce::var sleepSet(const juce::var& params);
     juce::var renderSummary();
+    /** `engine.cost`: position + smoothed render cost of every loaded instrument (prerender load curve). */
+    juce::var cost();
     juce::var renderThreadsSet(const juce::var& params);
+    juce::var audioRestart();
+    juce::var settingsGet();
+    juce::var settingsSet(const juce::var& params);
     /** instrument.cc.drop.set: controllers of this instrument that only `source:"timbre"` events may write (others are dropped). */
     /** instrument.trim.set {token, db}: output trim of the instrument in dB (-24..12), smoothed on the audio thread. */
     juce::var trimSet(const juce::String& token, const juce::var& params);
@@ -131,9 +149,10 @@ public:
     // ---- capture (capture.*): engine output to WAV --------------------------------------------
     /** `master` default: true when `tokens` is absent, false when present. Failures throw protocol::ProtocolError. */
     juce::var captureStart(const juce::String& path, std::optional<bool> master,
-                           const std::optional<juce::StringArray>& tokens, std::optional<juce::int64> at);
-    juce::var captureStop();
-    juce::var captureStatus();
+                           const std::optional<juce::StringArray>& tokens, std::optional<juce::int64> at,
+                           bool background = false, const juce::var& sums = {});
+    juce::var captureStop(bool background = false);
+    juce::var captureStatus(bool background = false);
     /** Tests: ring capacity (frames) for the next capture; 0 = default. */
     void setCaptureRingFrames(int frames) { captureRingFrames = frames; }
     /** Tests: pause / resume the writer thread of the running capture. */
@@ -161,6 +180,8 @@ private:
 
     juce::var instrumentTokens() const; // [{token,name,format}] for the "instruments" event
     void runOnMain(const std::function<void()>& fn);
+    std::function<bool()> deviceRestarter;
+    SettingsHooks settingsHooks;
     template <class F> auto onMain(F&& f);
 
     /** Calling thread. nullopt for "internal"; throws load_failed (with the reason) otherwise on failure. */
@@ -175,11 +196,13 @@ private:
 
     juce::var captureBody(CaptureSession& s, bool stopped);
     /** Unpublish, finalise, drop the session. Returns the final body; null var when nothing was running. */
-    juce::var stopCaptureLocked(bool& wasRunning, bool removeIfNothingCaptured = false);
+    juce::var stopCaptureLocked(bool& wasRunning, bool removeIfNothingCaptured = false, bool background = false);
 
     std::mutex captureMutex;                    // serialises capture.start/stop/status
-    std::unique_ptr<CaptureSession> captureSession;
+    std::unique_ptr<CaptureSession> captureSession;   // the user's capture
+    std::unique_ptr<CaptureSession> bgCaptureSession; // the background capture (prerender recording), independent of it
     std::atomic<bool> capturing { false };
+    std::atomic<bool> bgCapturing { false };
     int captureRingFrames = 0;
 
     Engine& engine;

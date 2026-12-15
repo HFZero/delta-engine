@@ -81,10 +81,11 @@
       },
       "oneOf": [
         { "properties": { "type": { "const": "param" }, "id": { "type": "string" }, "value": { "type": "number", "minimum": 0, "maximum": 1 } }, "required": ["id", "value"] },
-        { "required": ["channel"], "properties": { "type": { "const": "noteOn" }, "note": { "type": "integer", "minimum": 0, "maximum": 127 }, "velocity": { "type": "integer", "minimum": 0, "maximum": 127 } }, "required": ["note"] },
-        { "required": ["channel"], "properties": { "type": { "const": "noteOff" }, "note": { "type": "integer", "minimum": 0, "maximum": 127 }, "velocity": { "type": "integer", "minimum": 0, "maximum": 127 } }, "required": ["note"] },
+        { "required": ["channel"], "properties": { "type": { "const": "noteOn" }, "note": { "type": "integer", "minimum": 0, "maximum": 127 }, "velocity": { "type": "integer", "minimum": 0, "maximum": 127 }, "technique": { "type": "string", "minLength": 1 }, "path": { "type": "string" }, "fallback": { "type": "boolean" }, "ks": { "type": "boolean" }, "offset": { "description": "built-in sampler only: start this many output frames into the sound", "type": "integer", "minimum": 0, "maximum": 268435455 } }, "required": ["note"] },
+        { "required": ["channel"], "properties": { "type": { "const": "noteOff" }, "note": { "type": "integer", "minimum": 0, "maximum": 127 }, "velocity": { "type": "integer", "minimum": 0, "maximum": 127 }, "ks": { "type": "boolean" }, "fade_us": { "description": "built-in sampler only, velocity >= 1: length of the stopping fade, microseconds", "type": "integer", "minimum": 500, "maximum": 1000000 } }, "required": ["note"] },
         { "required": ["channel"], "properties": { "type": { "const": "cc" }, "controller": { "type": "integer", "minimum": 0, "maximum": 127 }, "value": { "type": "integer", "minimum": 0, "maximum": 127 } }, "required": ["controller", "value"] },
-        { "required": ["channel"], "properties": { "type": { "const": "pitchBend" }, "value": { "type": "integer", "minimum": 0, "maximum": 16383 } }, "required": ["value"] }
+        { "required": ["channel"], "properties": { "type": { "const": "pitchBend" }, "value": { "type": "integer", "minimum": 0, "maximum": 16383 } }, "required": ["value"] },
+        { "properties": { "type": { "const": "gain" }, "gain_db": { "description": "target output gain of the instrument, -120..12 dB; null or \"-inf\" = silence", "oneOf": [ { "type": "number", "minimum": -120, "maximum": 12 }, { "type": "null" }, { "const": "-inf" } ] }, "ramp": { "description": "ramp length in samples from `at` (0 = step)", "type": "integer", "minimum": 0, "maximum": 48000 } } }
       ]
     },
     "request": {
@@ -96,6 +97,10 @@
         { "properties": { "cmd": { "const": "engine.app.mode.set" }, "mode": { "enum": ["regular", "accessory"] } }, "required": ["mode"] },
         { "properties": { "cmd": { "const": "engine.latency" }, "reset": { "type": "boolean" } } },
         { "properties": { "cmd": { "const": "engine.sleep.set" }, "enabled": { "type": "boolean" }, "thresholdDb": { "type": "number", "minimum": -200, "maximum": 0 }, "holdMs": { "type": "integer", "minimum": 0, "maximum": 600000 } } },
+        { "properties": { "cmd": { "const": "engine.audio.restart" } } },
+        { "properties": { "cmd": { "const": "engine.settings.get" } } },
+        { "properties": { "cmd": { "const": "engine.settings.set" }, "bufferSize": { "type": "integer", "minimum": 16, "maximum": 4096 }, "renderThreads": { "type": "integer", "minimum": 1, "maximum": 16 }, "live": { "type": "boolean" } } },
+        { "properties": { "cmd": { "const": "engine.cost" } } },
         { "properties": { "cmd": { "const": "engine.render.threads.set" }, "threads": { "type": "integer", "minimum": 1, "maximum": 16 } }, "required": ["threads"] },
         { "properties": { "cmd": { "const": "instrument.trim.set" }, "token": { "type": "string" }, "db": { "type": "number", "minimum": -24, "maximum": 12 } }, "required": ["token", "db"] },
         { "properties": { "cmd": { "const": "instrument.cc.drop.set" }, "token": { "type": "string" }, "controllers": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 127 } } }, "required": ["token", "controllers"] },
@@ -137,8 +142,8 @@
         { "properties": { "cmd": { "const": "instrument.params.get" }, "token": { "$ref": "#/$defs/token" }, "ids": { "type": "array", "maxItems": 4096, "items": { "type": "string" } } }, "required": ["token", "ids"] },
         { "properties": { "cmd": { "const": "instrument.params.set" }, "token": { "$ref": "#/$defs/token" }, "values": { "type": "array", "maxItems": 4096, "items": { "type": "object", "required": ["id"], "properties": { "id": { "type": "string" }, "value": { "type": "number", "minimum": 0, "maximum": 1 }, "text": { "type": "string" } }, "anyOf": [ { "required": ["value"] }, { "required": ["text"] } ] } } }, "required": ["token", "values"] },
         { "properties": { "cmd": { "const": "instrument.params.fromText" }, "token": { "$ref": "#/$defs/token" }, "items": { "type": "array", "maxItems": 4096, "items": { "type": "object", "required": ["id", "text"], "properties": { "id": { "type": "string" }, "text": { "type": "string" } } } } }, "required": ["token", "items"] },
-        { "properties": { "cmd": { "const": "capture.start" }, "path": { "type": "string", "minLength": 1 }, "master": { "type": "boolean" }, "tokens": { "type": "array", "items": { "$ref": "#/$defs/token" } }, "at": { "type": "integer", "minimum": 0 } }, "required": ["path"] },
-        { "properties": { "cmd": { "enum": ["capture.stop", "capture.status"] } } },
+        { "properties": { "cmd": { "const": "capture.start" }, "path": { "type": "string", "minLength": 1 }, "master": { "type": "boolean" }, "tokens": { "type": "array", "items": { "$ref": "#/$defs/token" } }, "at": { "type": "integer", "minimum": 0 }, "background": { "type": "boolean" }, "sums": { "type": "array", "items": { "type": "object", "required": ["name", "tokens"], "properties": { "name": { "$ref": "#/$defs/token" }, "tokens": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/token" } } }, "additionalProperties": false } } }, "required": ["path"] },
+        { "properties": { "cmd": { "enum": ["capture.stop", "capture.status"] }, "background": { "type": "boolean" } } },
         { "properties": { "cmd": { "const": "instrument.init.set" }, "token": { "$ref": "#/$defs/token" }, "events": { "$ref": "#/$defs/initEvents" }, "delayMs": { "type": "integer", "minimum": 0, "maximum": 60000 } }, "required": ["token", "events"] },
         { "properties": { "cmd": { "enum": ["instrument.init.get", "instrument.init.clear"] }, "token": { "$ref": "#/$defs/token" } }, "required": ["token"] },
         { "properties": { "cmd": { "const": "instrument.init.apply" }, "token": { "$ref": "#/$defs/token" }, "delayMs": { "type": "integer", "minimum": 0, "maximum": 60000 } }, "required": ["token"] },
@@ -161,7 +166,11 @@
             "note": { "type": "integer", "minimum": 0, "maximum": 127 },
             "velocity": { "type": "integer", "minimum": 0, "maximum": 127 },
             "controller": { "type": "integer", "minimum": 0, "maximum": 127 },
-            "value": { "type": "integer", "minimum": 0, "maximum": 16383 }
+            "value": { "type": "integer", "minimum": 0, "maximum": 16383 },
+            "technique": { "type": "string", "minLength": 1, "description": "noteOn only: technique id the performer routed the note with (the profile id, not the token path)" },
+            "path": { "type": "string", "description": "noteOn only, with technique: the technique token path, e.g. Molto_SP_Trem" },
+            "fallback": { "const": true, "description": "noteOn only, with technique: the performer substituted its default technique" },
+            "ks": { "const": true, "description": "noteOn and noteOff: a keyswitch note added by the performer, not a note of the music" }
           },
           "required": ["event", "token", "at", "type", "channel"]
         },
@@ -285,10 +294,10 @@
         "render": {
           "type": "object",
           "description": "engine.status.render and the engine.render.threads.set reply",
-          "required": ["threads", "parallelRuns", "jobsOnWorkers", "worstWaitUs"],
+          "required": ["threads", "parallelRuns", "jobsOnWorkers", "worstWaitUs", "workgroupWorkers"],
           "properties": {
             "threads": { "type": "integer", "minimum": 1, "maximum": 16 }, "parallelRuns": { "type": "integer", "minimum": 0 },
-            "jobsOnWorkers": { "type": "integer", "minimum": 0 }, "worstWaitUs": { "type": "number", "minimum": 0 }
+            "jobsOnWorkers": { "type": "integer", "minimum": 0 }, "worstWaitUs": { "type": "number", "minimum": 0 }, "workgroupWorkers": { "type": "integer", "minimum": 0 }
           }
         },
         "counters": {

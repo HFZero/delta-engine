@@ -73,6 +73,12 @@ var note(const char* type, juce::int64 at, int channel, int n, int velocity)
     return var(o);
 }
 
+var withKs(var ev)
+{
+    ev.getDynamicObject()->setProperty("ks", true);
+    return ev;
+}
+
 void setAt(var& ev, juce::int64 at) { ev.getDynamicObject()->setProperty("at", at); }
 } // namespace
 
@@ -158,6 +164,13 @@ PerformerPart PerformerService::parsePart(const var& part, const juce::File& bas
         pt.support = t["support"].toString().isEmpty() ? String("native") : t["support"].toString();
         pt.overlap = t["overlap"].toString();
         pt.note = t["note"].toString();
+        if (const var range = t["range"]; range.isObject())
+        {
+            pt.noteLow = intOr(range["low"], 0);
+            pt.noteHigh = intOr(range["high"], 127);
+            if (pt.noteLow < 0 || pt.noteHigh > 127 || pt.noteLow > pt.noteHigh)
+                pr::fail(pr::err::invalidField, "technique '" + pt.id + "' of '" + out.token + "' needs range.low <= range.high within 0..127");
+        }
         if (pt.tokens.isEmpty())
             pr::fail(pr::err::invalidField, "technique '" + pt.id + "' of '" + out.token + "' has no path");
         const var sel = t["select"];
@@ -417,12 +430,12 @@ var PerformerService::init(const String& name)
 
 bool PerformerService::partLoaded(const PerformerPart& part) const { return controller.slotOf(part.token).has_value(); }
 
-PerformerService::Choice PerformerService::choose(const Performer& p, const StringArray& wantedIn, bool loadedOnly) const
+PerformerService::Choice PerformerService::choose(const Performer& p, const StringArray& wantedIn, bool loadedOnly, int note) const
 {
     StringArray wanted = wantedIn.isEmpty() ? p.currentTechnique : wantedIn;
     auto usable = [&](size_t pi) { return !loadedOnly || partLoaded(p.parts[pi]); };
     auto scoreOf = [&](const PerformerTechnique& t) -> int {
-        if (t.support == "unsupported")
+        if (t.support == "unsupported" || (note >= 0 && (note < t.noteLow || note > t.noteHigh)))
             return -1;
         bool subset = true;
         for (auto& tok : t.tokens)
@@ -463,7 +476,7 @@ PerformerService::Choice PerformerService::choose(const Performer& p, const Stri
         for (size_t ti = 0; ti < p.parts[pi].techniques.size() && usable(pi); ++ti)
         {
             const auto& t = p.parts[pi].techniques[ti];
-            bool all = t.support != "unsupported";
+            bool all = t.support != "unsupported" && (note < 0 || (note >= t.noteLow && note <= t.noteHigh));
             for (auto& tok : t.tokens)
                 all = all && p.defaultTechnique.contains(tok);
             if (all && t.tokens.size() == p.defaultTechnique.size())
@@ -537,11 +550,19 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                 const auto wanted = pr::has(ev, "technique") ? tokenList(ev["technique"]) : StringArray();
                 // Loaded parts first: a technique whose part is not loaded (engine instrument limit) plays the best loaded
                 // alternative and says which part was missing. With no loaded candidate at all the plain choice stands.
-                auto c = choose(p, wanted, true);
+                // A technique whose `range` excludes the note (its samples are silent there) is not a candidate: the best technique that
+                // sounds on the note plays, and the reply names the technique that was asked for (`out_of_range`).
+                auto c = choose(p, wanted, true, n);
                 if (c.part < 0)
-                    c = choose(p, wanted, false);
-                else if (const auto any = choose(p, wanted, false); any.part >= 0 && any.part != c.part && !partLoaded(p.parts[static_cast<size_t>(any.part)]))
+                    c = choose(p, wanted, false, n);
+                else if (const auto any = choose(p, wanted, false, n); any.part >= 0 && any.part != c.part && !partLoaded(p.parts[static_cast<size_t>(any.part)]))
                     c.unloaded = p.parts[static_cast<size_t>(any.part)].token;
+                if (const auto free = choose(p, wanted, false); free.part >= 0 && free.technique >= 0)
+                {
+                    const auto& ft = p.parts[static_cast<size_t>(free.part)].techniques[static_cast<size_t>(free.technique)];
+                    if (n < ft.noteLow || n > ft.noteHigh)
+                        c.outOfRange = ft.id;
+                }
                 if (c.part < 0)
                     pr::fail(pr::err::invalidField, "no part holds technique '" + (wanted.isEmpty() ? p.currentTechnique : wanted).joinIntoString("_")
                                                       + "' and the default technique is not available");
@@ -589,16 +610,24 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                     if (tech.ksBefore >= 0 && tech.ksBefore != tech.ksNote && part.currentKs != tech.ksBefore)
                     {
                         // latching scripts (Samplemodeling strings): release the previous articulation with a reset keyswitch first
-                        o.add(note("noteOn", at, channel, tech.ksBefore, tech.ksVelocity));
-                        o.add(note("noteOff", at, channel, tech.ksBefore, 0));
+                        o.add(withKs(note("noteOn", at, channel, tech.ksBefore, tech.ksVelocity)));
+                        o.add(withKs(note("noteOff", at, channel, tech.ksBefore, 0)));
                         ++ksSent;
                     }
-                    o.add(note("noteOn", at, channel, tech.ksNote, tech.ksVelocity));
-                    o.add(note("noteOff", at + 1, channel, tech.ksNote, 0));
+                    o.add(withKs(note("noteOn", at, channel, tech.ksNote, tech.ksVelocity)));
+                    o.add(withKs(note("noteOff", at + 1, channel, tech.ksNote, 0)));
                     part.currentKs = tech.ksNote;
                     ++ksSent;
                 }
-                o.add(note("noteOn", at, channel, n, vel));
+                {
+                    auto e = note("noteOn", at, channel, n, vel);
+                    auto* eo = e.getDynamicObject();
+                    eo->setProperty("technique", tech.id);
+                    eo->setProperty("path", tech.tokens.joinIntoString("_"));
+                    if (c.fallback)
+                        eo->setProperty("fallback", true);
+                    o.add(e);
+                }
                 ++part.held;
                 const int key = (channel << 8) | n;
                 p.active[key].push_back(1u << c.part);
@@ -612,6 +641,11 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                 {
                     routed.getReference(routed.size() - 1).getDynamicObject()->setProperty("unloaded", c.unloaded);
                     warnings.add("event " + String(index) + ": part '" + c.unloaded + "' (holds the technique) is not loaded; played '" + tech.id + "' on '" + part.token + "'");
+                }
+                if (c.outOfRange.isNotEmpty())
+                {
+                    routed.getReference(routed.size() - 1).getDynamicObject()->setProperty("out_of_range", c.outOfRange);
+                    warnings.add("event " + String(index) + ": technique '" + c.outOfRange + "' does not sound on note " + String(n) + "; played '" + tech.id + "' on '" + part.token + "'");
                 }
                 if (!c.dropped.isEmpty())
                     warnings.add("event " + String(index) + ": tokens not played: " + c.dropped.joinIntoString(", "));
@@ -688,6 +722,29 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                 setAt(e, at);
                 toAll(e);
             }
+            else if (type == "partGain")
+            {
+                // Output gain ramp of a part, sample-accurate: `{"type":"partGain","at":N,"gain_db":<=12 | null | "-inf","ramp_ms"?:0..1000,"part"?:token}`.
+                // Without `part`: every instrument part (not the sampler layer). The ramp starts at `at` and runs `ramp_ms` (default 0 = a step).
+                const auto only = pr::optString(ev, "part");
+                const double rampMs = pr::optNumber(ev, "ramp_ms").value_or(0.0);
+                if (rampMs < 0.0 || rampMs > 1000.0)
+                    pr::fail(pr::err::invalidField, "'ramp_ms' must be 0..1000");
+                const auto ramp = static_cast<int>(std::lround(rampMs * 0.001 * engine.sampleRate()));
+                bool any = false;
+                for (size_t i = 0; i < nParts; ++i)
+                {
+                    const auto& part = p.parts[i];
+                    if (only ? *only != part.token : part.sampler)
+                        continue;
+                    auto e = pr::makeObject({ { "type", "gain" }, { "at", at }, { "ramp", ramp } });
+                    e.getDynamicObject()->setProperty("gain_db", ev["gain_db"]);
+                    out[i].add(e);
+                    any = true;
+                }
+                if (!any)
+                    pr::fail(pr::err::invalidField, "performer '" + p.name + "' has no part" + (only ? " '" + *only + "'" : String()) + " for partGain");
+            }
             else if (type == "sound" || type == "soundStop")
             {
                 // Audio layer: `{"type":"sound","at":N,"id":"<sound id>","part"?:"<sampler token>","gain_db"?:<=0,"until"?:N}`.
@@ -724,17 +781,33 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                     vel = juce::jlimit(1, 127, static_cast<int>(std::lround(127.0 * std::pow(10.0, *db / 20.0))));
                 }
                 auto& o = out[static_cast<size_t>(pi)];
+                // `fade_ms` (0.5..1000): the length of the stopping fade of this event (default: the sound's release, at least 5 ms).
+                const auto fadeMs = pr::optNumber(ev, "fade_ms");
+                if (fadeMs && (*fadeMs < 0.5 || *fadeMs > 1000.0))
+                    pr::fail(pr::err::invalidField, "'fade_ms' must be 0.5..1000");
+                auto stopNote = [&](juce::int64 when) {
+                    auto e = note("noteOff", when, info.channel, info.note, 1); // velocity 1 = stop with a release fade
+                    if (fadeMs)
+                        e.getDynamicObject()->setProperty("fade_us", static_cast<int>(std::lround(*fadeMs * 1000.0)));
+                    return e;
+                };
                 if (type == "soundStop")
-                    o.add(note("noteOff", at, info.channel, info.note, 1)); // `soundStop`: stop with a release fade, no noteOn
+                    o.add(stopNote(at)); // `soundStop`: stop with a release fade, no noteOn
                 else
-                    o.add(note("noteOn", at, info.channel, info.note, vel));
+                {
+                    auto e = note("noteOn", at, info.channel, info.note, vel);
+                    if (const auto off = pr::optInt(ev, "offset", 0, (1 << 28) - 1))
+                        if (*off > 0)
+                            e.getDynamicObject()->setProperty("offset", static_cast<int>(*off)); // start this many frames into the sound
+                    o.add(e);
+                }
                 if (type == "soundStop")
                 {
                 }
                 else if (pr::has(ev, "until"))
                 {
                     const auto until = pr::requireInt(ev, "until", at + 1, std::numeric_limits<juce::int64>::max() / 2);
-                    o.add(note("noteOff", until, info.channel, info.note, 1)); // velocity 1 = stop with a release fade
+                    o.add(stopNote(until));
                 }
                 else
                     o.add(note("noteOff", at + 1, info.channel, info.note, 0)); // bookkeeping only: the one-shot plays on
@@ -742,7 +815,7 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                                             { "note", info.note }, { "velocity", vel } }));
             }
             else
-                pr::fail(pr::err::invalidField, "'type' must be noteOn, noteOff, cc, pitchBend, sound, soundStop or technique");
+                pr::fail(pr::err::invalidField, "'type' must be noteOn, noteOff, cc, pitchBend, partGain, sound, soundStop or technique");
         }
         catch (pr::ProtocolError& e)
         {

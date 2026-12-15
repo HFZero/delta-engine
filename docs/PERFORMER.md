@@ -13,6 +13,9 @@ techniques and CC numbers come from the profiles; the engine routes and translat
   Only loaded parts are candidates: when the part that holds the technique has no instrument loaded (the engine's
   instrument limit), the note plays the best loaded alternative by the same rules and the reply adds `unloaded:"<token>"`
   plus a warning. Only when no part of the performer is loaded does the note go to the unloaded part (error `not_loaded`).
+  A profile technique may carry `range: {low, high}` (MIDI notes it sounds on; the library is silent outside it, e.g. IRCAM trombone
+  slap and pedal tone only exist in the low register). A note outside the range is routed as if the technique were not in the
+  profile (the default technique, `fallback:true`) and the reply adds `out_of_range:"<technique id>"` plus a warning, instead of a silent note.
   A `{"type":"technique"}` event sets the standing technique for later notes without their own.
 - **All parts resident, switching is instant.** Every part stays loaded. A switch only changes the target part, plus a
   keyswitch note when the part's keyswitch differs (`select.method: keyswitch`), or a CC when it does (`controller`, with
@@ -91,3 +94,12 @@ the engine first sends the trim as CC11 to that part (`round(127 * 10^(dB/20))`,
 (linear in amplitude, 127 = 0 dB; dynamics are CC1), so it works as a trim without a gain stage. Parts whose dynamics CC is CC11 (the modelled flute) ignore it.
 `performers/flute_1.performer.json`: IR_Fl_Ext `aeolian` -15, `key_click` -4.5 (was -2; Owner found it still too loud, 2026-12-04), `tongue_ram` -2, `play_and_sing` -4 (estimates from the reference recordings, see TIMBRE_MATCH.md stage 7; to be judged by ear).
 Measured with `performer_probe.py` (dry, one note per technique): aeolian -15.0 dB, tongue ram -2.0, play & sing -4.0, key click -4.0 (key click varies by note), harmonic fingering unchanged.
+
+
+## `partGain` (output gain ramp of the instrument parts)
+
+`{"type":"partGain","at":N,"gain_db":-120..12 | null | "-inf","ramp_ms":0..1000,"part":"<token>"?}`: sample-accurate output gain ramp of
+the performer's instrument parts (every part except the sampler layer; with `part` only that part, which may be the sampler).
+It is the engine's `gain` event (`contracts/engine-protocol-v0.md`, "Events") routed per part. DELTA's prerender layer uses it for the
+splice: the plugin is faded out over a few milliseconds where the recorded sound takes over, and faded in again where the performance
+returns to the plugin. An asleep part jumps to the target at once and is not woken.
