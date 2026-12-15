@@ -27,6 +27,7 @@ public:
         bool sum = false;        // the sum of the dry outputs of several instruments (`sumSlots` + `sumGens`), one file
         std::vector<int> sumSlots;
         std::vector<std::uint32_t> sumGens;
+        int pair = 0;            // instrument output pair: 0 = main (channels 0/1), k = channels 2k/2k+1 (aux outputs)
         juce::File file;
     };
 

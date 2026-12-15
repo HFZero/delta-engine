@@ -533,7 +533,7 @@ var Controller::doLoad(const String& token, PluginRef plugin, const juce::Plugin
         pr::fail(pr::err::loadFailed, error);
 
     // Prepared here, on the message thread; the audio thread only ever sees a ready instrument.
-    auto instrument = std::make_unique<Instrument>(std::move(processor), engine.sampleRate(), engine.maxBlockSize());
+    auto instrument = std::make_unique<Instrument>(std::move(processor), engine.sampleRate(), engine.maxBlockSize(), engine.auxOutputs());
     const auto attached = engine.attach(std::move(instrument));
     if (attached.slot < 0)
         pr::fail(pr::err::tooManyInstruments, "all instrument slots are in use");
@@ -694,7 +694,7 @@ var Controller::stopCaptureLocked(bool& wasRunning, bool removeIfNothingCaptured
 
 var Controller::captureStart(const String& path, std::optional<bool> master,
                              const std::optional<juce::StringArray>& tokens, std::optional<juce::int64> at,
-                             bool background, const var& sums)
+                             bool background, const var& sums, std::optional<juce::int64> outputPairs)
 {
     std::lock_guard<std::mutex> lock(captureMutex);
     auto& active = background ? bgCaptureSession : captureSession;
@@ -728,6 +728,14 @@ var Controller::captureStart(const String& path, std::optional<bool> master,
             s.slot = e.slot;
             s.gen = e.gen;
             sources.push_back(s);
+            // Aux output pairs 2..n of the same instrument: "<token>.out<k>" -> <token>.out<k>.wav (tokens hold no '.').
+            for (int k = 2; k <= static_cast<int>(outputPairs.value_or(1)); ++k)
+            {
+                auto a = s;
+                a.name = t + ".out" + juce::String(k);
+                a.pair = k - 1;
+                sources.push_back(a);
+            }
         }
     if (hasSums)
         for (auto& item : *sums.getArray())
@@ -883,7 +891,7 @@ void Controller::reprepareAll()
             // Same processor, new wrapper (re-prepared for the new rate / block size).
             auto proc = old->takeProcessor();
             old.reset();
-            auto fresh = std::make_unique<Instrument>(std::move(proc), engine.sampleRate(), engine.maxBlockSize());
+            auto fresh = std::make_unique<Instrument>(std::move(proc), engine.sampleRate(), engine.maxBlockSize(), engine.auxOutputs());
             const auto attached = engine.attach(std::move(fresh));
             std::lock_guard<std::mutex> lock(mutex);
             auto* found = findLocked(t);

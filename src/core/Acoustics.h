@@ -31,6 +31,17 @@
 namespace delta
 {
 
+/** A source that is a section of players, not a point (dacoust_live_add_source_ext): extent in metres, width axis in degrees (azimuth from +x towards +y),
+    emitter count (0 = automatic, at most 8), stereoIn = the left half of the source is fed from the left input, the right half from the right input. */
+struct AcousticsExtent
+{
+    float width = 0.0f, depth = 0.0f, height = 0.0f, widthAxis = 90.0f;
+    int emitters = 0;
+    bool stereoIn = false;
+    bool any() const { return width > 0.0f || depth > 0.0f || height > 0.0f || emitters > 0 || stereoIn; }
+    bool operator==(const AcousticsExtent& o) const { return width == o.width && depth == o.depth && height == o.height && widthAxis == o.widthAxis && emitters == o.emitters && stereoIn == o.stereoIn; }
+};
+
 /** Where a source stands in the hall: a stage position name of the hall ("cellos") or free coordinates (metres). */
 struct AcousticsPlacement
 {
@@ -38,6 +49,7 @@ struct AcousticsPlacement
     float x = 0.0f, y = 0.0f, z = 0.0f, az = 0.0f;
     float el = 0.0f; // elevation in degrees (-90..90), coordinate placements only; rendered via dacoust_live >= 1.2.0
     juce::String directivity; // coordinate placements only: a directivity of the library (directivity.json), e.g. kept from the stage position the source left; empty = omni
+    AcousticsExtent extent; // optional, for named and coordinate placements: a section (width / depth / height) instead of a point
     bool named() const { return position.isNotEmpty(); }
     juce::var toVar() const;
     static std::optional<AcousticsPlacement> fromVar(const juce::var& v, juce::String& error);

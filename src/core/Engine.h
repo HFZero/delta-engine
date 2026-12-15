@@ -108,7 +108,9 @@ public:
 class Instrument
 {
 public:
-    Instrument(std::unique_ptr<juce::AudioProcessor> processor, double sampleRate, int maxBlock);
+    /** `auxOutputs`: also enable the plugin's auxiliary output buses (e.g. Kontakt outputs 2..n), so they render into
+        scratch channels 2.. and can be captured (capture.start `outputPairs`). They are never mixed to the master. */
+    Instrument(std::unique_ptr<juce::AudioProcessor> processor, double sampleRate, int maxBlock, bool auxOutputs = false);
     ~Instrument();
 
     juce::AudioProcessor& processor() { return *proc; }
@@ -244,6 +246,10 @@ public:
 
     void setRunning(bool r) { running.store(r); }
     bool isRunning() const { return running.load(); }
+    /** Message thread, before instruments are loaded: instruments loaded afterwards enable their aux output buses
+        (engine option --aux-outputs). Off by default: aux buses cost CPU and are not part of the mix. */
+    void setAuxOutputs(bool on) { auxOuts = on; }
+    bool auxOutputs() const { return auxOuts; }
 
     // ---- audio thread -------------------------------------------------------
     void process(float* const* out, int numChannels, int numSamples) noexcept;
@@ -394,6 +400,7 @@ private:
     std::array<std::atomic<std::uint32_t>, EngineConfig::maxInstruments> gens {};
     std::array<std::unique_ptr<Instrument>, EngineConfig::maxInstruments> owners; // message thread
 
+    bool auxOuts = false;
     std::atomic<CaptureSession*> capture { nullptr };
     std::atomic<CaptureSession*> bgCapture { nullptr }; // background capture, independent of the user's (docs: capture.start "background")
     void feedCapture(CaptureSession& cap, Instrument* const* inst, float* const* out, int numChannels, int offset,

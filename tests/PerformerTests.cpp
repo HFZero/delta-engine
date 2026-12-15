@@ -462,3 +462,64 @@ TEST_CASE("performer: init sends a part's init_cc raw, to that part only", "[per
     CHECK(static_cast<int>(b[0]["controller"]) == 11);
     CHECK(static_cast<int>(b[0]["value"]) == 127);
 }
+
+
+TEST_CASE("performer: a string section routes Ensemble and Chamber layers by section token", "[performer]")
+{
+    Rig r;
+    auto sink = std::make_shared<Sink>();
+    r.hub.subscribe(sink, delta::topic::played);
+    REQUIRE(isOk(r.load("SM_En_Vln1")));
+    for (const char* tok : { "SM_Ch_A_Vln1", "SM_Ch_B_Vln1", "SM_Ch_C_Vln1" })
+        REQUIRE(isOk(r.load(tok)));
+    const auto path = juce::File(DELTA_SOURCE_DIR).getChildFile("performers/section_vln1.performer.json").getFullPathName();
+    auto loaded = r.send(R"({"id":1,"cmd":"performer.load","name":"section_vln1","path":")" + path.replace("\\", "\\\\") + R"("})");
+    REQUIRE(isOk(loaded));
+    CHECK(loaded["parts"].getArray()->size() == 4);
+    auto reply = r.send(R"({"id":2,"cmd":"performer.events.schedule","name":"section_vln1","events":[
+        {"at":"now","type":"noteOn","note":67,"velocity":90},
+        {"at":"now","type":"noteOn","note":69,"velocity":90,"technique":["Ch","Ord"]},
+        {"at":"now","type":"noteOn","note":71,"velocity":90,"technique":["SecB","Trem"]},
+        {"at":"now","type":"noteOn","note":72,"velocity":90,"technique":["Ens","Pizz"]},
+        {"at":"now","type":"noteOn","note":74,"velocity":90,"technique":["Trem"]},
+        {"at":"now","type":"noteOn","note":76,"velocity":90,"technique":["SecC","Pizz"]}]})");
+    REQUIRE(isOk(reply));
+    CHECK(reply["routed"][0]["part"].toString() == "SM_En_Vln1"); // no section token: the Ensemble (leader)
+    CHECK(reply["routed"][1]["part"].toString() == "SM_Ch_A_Vln1"); // plain Ch = lane A
+    CHECK(reply["routed"][2]["part"].toString() == "SM_Ch_B_Vln1"); // each divisi lane is its own instance
+    CHECK(reply["routed"][2]["technique"].toString() == "secb_tremolo");
+    CHECK(reply["routed"][3]["part"].toString() == "SM_En_Vln1");
+    CHECK(reply["routed"][4]["part"].toString() == "SM_En_Vln1"); // plain Trem: Ensemble
+    CHECK(reply["routed"][5]["part"].toString() == "SM_Ch_C_Vln1");
+    for (int i = 0; i < 6; ++i)
+        CHECK(reply["routed"][i]["exact"].operator bool());
+}
+
+TEST_CASE("performer: a part's transpose shifts its notes (on and off) but not the keyswitches", "[performer]")
+{
+    Rig r;
+    auto sink = std::make_shared<Sink>();
+    r.hub.subscribe(sink, delta::topic::played);
+    REQUIRE(isOk(r.load("T")));
+    REQUIRE(isOk(r.send(R"({"id":1,"cmd":"performer.define","name":"tp","leader":"T","parts":[
+      {"token":"T","transpose":12,"profile":{"profile_id":"t","expression":{"dynamics":{"translate":{"from_cc":11,"to_cc":11,"forward_original":true}}},
+       "techniques":[{"id":"ord","path":"Ord","support":"native","select":{"method":"keyswitch","note":5},"overlap":"global_state"}]}}]})")));
+    auto reply = r.send(R"({"id":2,"cmd":"performer.events.schedule","name":"tp","events":[
+      {"at":"now","type":"noteOn","note":40,"velocity":90},{"at":"now","type":"noteOff","note":40}]})");
+    REQUIRE(isOk(reply));
+    flush(r);
+    const auto t = sink->played("T", 4); // KS on/off and note on/off; the KS release may land after the note
+    REQUIRE(t.size() == 4);
+    int ks = 0, notes = 0;
+    for (const auto& e : t)
+    {
+        const int n = static_cast<int>(e["note"]);
+        if (n == 5) ++ks;          // keyswitch not transposed
+        else if (n == 52) ++notes; // note +12, on and off
+    }
+    CHECK(ks == 2);
+    CHECK(notes == 2);
+    CHECK(static_cast<int>(t[0]["note"]) == 5); // the keyswitch still comes first
+    auto bad = r.send(R"({"id":3,"cmd":"performer.events.schedule","name":"tp","events":[{"at":"now","type":"noteOn","note":120,"velocity":90}]})");
+    CHECK(!isOk(bad)); // 132 is outside 0..127
+}

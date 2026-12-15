@@ -153,7 +153,7 @@ public:
     /** `master` default: true when `tokens` is absent, false when present. Failures throw protocol::ProtocolError. */
     juce::var captureStart(const juce::String& path, std::optional<bool> master,
                            const std::optional<juce::StringArray>& tokens, std::optional<juce::int64> at,
-                           bool background = false, const juce::var& sums = {});
+                           bool background = false, const juce::var& sums = {}, std::optional<juce::int64> outputPairs = std::nullopt);
     juce::var captureStop(bool background = false);
     juce::var captureStatus(bool background = false);
     /** Tests: ring capacity (frames) for the next capture; 0 = default. */

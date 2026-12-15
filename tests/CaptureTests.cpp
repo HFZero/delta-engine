@@ -365,3 +365,60 @@ TEST_CASE("capture: unloadAll finalises a running capture", "[capture]")
     CHECK(rig.send(R"({"id":1,"cmd":"capture.status"})")["capturing"] == juce::var(false));
     CHECK(readWav(file).L.size() == 512);
 }
+
+TEST_CASE("capture: outputPairs records an instrument's aux output pair (engine --aux-outputs)", "[capture]")
+{
+    Rig rig;
+    rig.engine.setAuxOutputs(true); // like --aux-outputs; must be set before the instrument is loaded
+    REQUIRE(isOk(rig.load("T")));
+    const auto dir = rig.tmp.dir.getChildFile("aux");
+
+    auto started = rig.send(startCmd(dir, R"(,"at":0,"tokens":["T"],"master":true,"outputPairs":3)"));
+    REQUIRE(isOk(started));
+    REQUIRE(static_cast<int>(started["files"].size()) == 4); // master, T, T.out2, T.out3
+    CHECK(started["files"][2]["source"].toString() == "T.out2");
+
+    REQUIRE(isOk(rig.send(noteOnAt("T", 256))));
+    std::vector<float> L, R;
+    rig.render(4096, L, R);
+    REQUIRE(isOk(rig.send(stopCmd)));
+
+    const auto main = readWav(dir.getChildFile("T.wav"));
+    const auto aux = readWav(dir.getChildFile("T.out2.wav"));
+    const auto none = readWav(dir.getChildFile("T.out3.wav"));
+    const auto master = readWav(dir.getChildFile("master.wav"));
+    REQUIRE((main.ok && aux.ok && none.ok && master.ok));
+    REQUIRE(aux.L.size() == main.L.size());
+    float peakMain = 0, peakAux = 0, peakNone = 0, maxErr = 0, peakMaster = 0;
+    for (size_t i = 0; i < main.L.size(); ++i)
+    {
+        peakMain = std::max(peakMain, std::abs(main.L[i]));
+        peakAux = std::max({ peakAux, std::abs(aux.L[i]), std::abs(aux.R[i]) });
+        peakNone = std::max({ peakNone, std::abs(none.L[i]), std::abs(none.R[i]) });
+        maxErr = std::max(maxErr, std::abs(aux.L[i] - 0.5f * main.L[i]));
+        peakMaster = std::max(peakMaster, std::abs(master.L[i]));
+    }
+    CHECK(peakMain > 0.01f);
+    CHECK(peakAux > 0.005f);
+    CHECK(maxErr < 1e-6f);
+    CHECK(peakNone == 0.0f);          // the test instrument has no third pair: silence
+    CHECK(peakMaster < 1.05f * peakMain); // aux is not mixed to the master (it would add half the level)
+}
+
+TEST_CASE("capture: without --aux-outputs an aux pair is silence", "[capture]")
+{
+    Rig rig;
+    REQUIRE(isOk(rig.load("T")));
+    const auto dir = rig.tmp.dir.getChildFile("noaux");
+    REQUIRE(isOk(rig.send(startCmd(dir, R"(,"at":0,"tokens":["T"],"outputPairs":2)"))));
+    REQUIRE(isOk(rig.send(noteOnAt("T", 256))));
+    std::vector<float> L, R;
+    rig.render(2048, L, R);
+    REQUIRE(isOk(rig.send(stopCmd)));
+    const auto aux = readWav(dir.getChildFile("T.out2.wav"));
+    REQUIRE(aux.ok);
+    float peak = 0;
+    for (auto v : aux.L) peak = std::max(peak, std::abs(v));
+    CHECK(peak == 0.0f);
+    CHECK(errCode(rig.send(startCmd(rig.tmp.dir.getChildFile("bad"), R"(,"tokens":["T"],"outputPairs":9)"))) == "invalid_field");
+}

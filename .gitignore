@@ -2,3 +2,4 @@ build/
 .cache/
 _deps/
 *.tmp
+__pycache__/
