@@ -24,6 +24,7 @@ public:
         bool master = false;
         int slot = -1;           // instrument slot + generation when !master
         std::uint32_t gen = 0;
+        int pair = 0;            // instrument output pair: 0 = main (channels 0/1), k = channels 2k/2k+1 (aux outputs)
         juce::File file;
     };
 

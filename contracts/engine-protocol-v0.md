@@ -464,6 +464,10 @@ playable files. The audio thread only copies frames into preallocated rings; a w
   continues as silence. Nothing to capture (`master:false`, no tokens) is `invalid_field`.
 - `at` (optional, int64 >= 0): engine position where the capture starts (mid-block is exact). Default: the start of the
   next block. An `at` already in the past starts at the next block.
+- `outputPairs` (optional, 1..8, default 1): for every token also capture the instrument's stereo output pairs 2..n
+  as sources `"<token>.out<k>"` (files `<token>.out<k>.wav`), e.g. Kontakt's Tree / Amb outputs. Aux pairs exist only
+  when the engine runs with `--aux-outputs` (instruments loaded after start enable all their output buses as stereo;
+  aux buses are never mixed to the master). A pair the plugin does not have is captured as silence.
 - Errors: `file_exists` (any target exists; nothing is created), `capture_active`, `capture_error` (path not writable;
   or, when the engine is not rendering and the start was not at a future `at`, after 2 s: `"engine is not rendering"`).
 - Reply: `{"capturing":true,"startPosition":S,"sampleRate":48000,"channels":2,"format":"wav-float32","files":[{"source":"master"|"<token>","path":"..."}]}`.

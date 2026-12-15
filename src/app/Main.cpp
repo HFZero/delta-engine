@@ -67,6 +67,8 @@ const char* usage = R"(delta-engine [options]
   --regular-app          run as a regular app (Dock icon, windows can be focused) instead of a background agent;
                          for setup sessions (also DELTA_ENGINE_REGULAR_APP=1). Switch at runtime: engine.app.mode.set
   --no-audio             do not open an audio device; run a timer-driven render clock instead
+  --aux-outputs          enable plugins' auxiliary output buses (e.g. Kontakt outputs 2..n) so capture.start
+                         "outputPairs" can record them; they are not mixed to the master. For measurement engines.
   --help
 )";
 } // namespace
@@ -113,6 +115,7 @@ public:
 
         engine = std::make_unique<delta::Engine>();
         engine->prepare(sampleRate, bufferSize);
+        engine->setAuxOutputs(args.contains("--aux-outputs"));
         store = std::make_unique<delta::StateStore>(stateDir);
         loader = std::make_unique<delta::PluginLoader>();
         const auto scannerFile = delta::PluginScanService::locateScanner(value("--scanner"));

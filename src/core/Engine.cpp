@@ -13,7 +13,7 @@ namespace delta
 // ---------------------------------------------------------------------------------
 // Instrument
 // ---------------------------------------------------------------------------------
-Instrument::Instrument(std::unique_ptr<juce::AudioProcessor> p, double sampleRate, int maxBlock)
+Instrument::Instrument(std::unique_ptr<juce::AudioProcessor> p, double sampleRate, int maxBlock, bool auxOutputs)
     : proc(std::move(p))
 {
     // Prefer: no inputs, stereo main output. Failure just keeps the plugin's default layout.
@@ -22,7 +22,17 @@ Instrument::Instrument(std::unique_ptr<juce::AudioProcessor> p, double sampleRat
         in = juce::AudioChannelSet::disabled();
     if (!layout.outputBuses.isEmpty())
         layout.outputBuses.getReference(0) = juce::AudioChannelSet::stereo();
-    proc->setBusesLayout(layout);
+    bool applied = false;
+    if (auxOutputs && layout.outputBuses.size() > 1)
+    {
+        // Aux outputs on: every further output bus enabled as stereo (rendered into scratch channels 2..; not mixed).
+        auto withAux = layout;
+        for (int b = 1; b < withAux.outputBuses.size(); ++b)
+            withAux.outputBuses.getReference(b) = juce::AudioChannelSet::stereo();
+        applied = proc->setBusesLayout(withAux);
+    }
+    if (!applied)
+        proc->setBusesLayout(layout);
 
     proc->setRateAndBufferSizeDetails(sampleRate, maxBlock);
     proc->setNonRealtime(false);
@@ -703,6 +713,16 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
                 if (p != nullptr && gens[static_cast<size_t>(src.slot)].load(std::memory_order_relaxed) == src.gen)
                 {
                     const auto& buf = p->output();
+                    if (src.pair > 0)
+                    {
+                        // Aux output pair (channels 2*pair, 2*pair+1); silence if the plugin has no such pair.
+                        const int c = 2 * src.pair;
+                        if (c + 1 < buf.getNumChannels())
+                            cap->push(k, buf.getReadPointer(c) + from, buf.getReadPointer(c + 1) + from, count);
+                        else
+                            cap->push(k, nullptr, nullptr, count);
+                        continue;
+                    }
                     const float* l = buf.getReadPointer(0) + from;
                     const float* r = buf.getReadPointer(p->mainOutputChannels() > 1 ? 1 : 0) + from;
                     cap->push(k, l, r, count);
