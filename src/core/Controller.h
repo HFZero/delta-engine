@@ -132,6 +132,9 @@ public:
     /** instrument.cc.drop.set: controllers of this instrument that only `source:"timbre"` events may write (others are dropped). */
     /** instrument.trim.set {token, db}: output trim of the instrument in dB (-24..12), smoothed on the audio thread. */
     juce::var trimSet(const juce::String& token, const juce::var& params);
+    /** instrument.output.set {token, pair?, width?}: which stereo output of the plugin feeds the mix (1 = main, 2.. = auxiliary
+        pairs, needs --aux-outputs) and the stereo width (side x width, 0..2) of that output. */
+    juce::var outputSet(const juce::String& token, const juce::var& params);
     juce::var ccDropSet(const juce::String& token, const juce::var& controllers);
     juce::var scheduleEvents(const juce::String& token, const juce::var& events);
 
@@ -150,7 +153,7 @@ public:
     /** `master` default: true when `tokens` is absent, false when present. Failures throw protocol::ProtocolError. */
     juce::var captureStart(const juce::String& path, std::optional<bool> master,
                            const std::optional<juce::StringArray>& tokens, std::optional<juce::int64> at,
-                           bool background = false, const juce::var& sums = {});
+                           bool background = false, const juce::var& sums = {}, std::optional<juce::int64> outputPairs = std::nullopt);
     juce::var captureStop(bool background = false);
     juce::var captureStatus(bool background = false);
     /** Tests: ring capacity (frames) for the next capture; 0 = default. */

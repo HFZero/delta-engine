@@ -174,6 +174,9 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
     if (cmd == "instrument.trim.set")
         return controller.trimSet(pr::requireString(p, "token"), p);
 
+    if (cmd == "instrument.output.set")
+        return controller.outputSet(pr::requireString(p, "token"), p);
+
     if (cmd == "instrument.cc.drop.set")
         return controller.ccDropSet(pr::requireString(p, "token"), p.hasProperty("controllers") ? p["controllers"] : var());
 
@@ -457,7 +460,8 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
         }
         return controller.captureStart(path, pr::optBool(p, "master"), tokens,
                                        pr::optInt(p, "at", 0, std::numeric_limits<juce::int64>::max()),
-                                       pr::optBool(p, "background").value_or(false), pr::has(p, "sums") ? p["sums"] : var());
+                                       pr::optBool(p, "background").value_or(false), pr::has(p, "sums") ? p["sums"] : var(),
+                                       pr::optInt(p, "outputPairs", 1, 8));
     }
 
     if (cmd == "capture.stop")

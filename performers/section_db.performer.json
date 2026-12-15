@@ -1,0 +1,51 @@
+{
+  "name": "section_db",
+  "leader": "SM_En_Db",
+  "channel": 1,
+  "default": "Ord",
+  "parts": [
+    {
+      "token": "SM_En_Db",
+      "profilePath": "../profiles/sm_en_contrabass.profile.json",
+      "transpose": 12
+    },
+    {
+      "token": "SM_Ch_A_Db",
+      "profilePath": "../profiles/sm_cha_contrabass.profile.json",
+      "transpose": 12
+    },
+    {
+      "token": "SM_Ch_B_Db",
+      "profilePath": "../profiles/sm_chb_contrabass.profile.json",
+      "transpose": 12
+    },
+    {
+      "token": "SM_Ch_C_Db",
+      "profilePath": "../profiles/sm_chc_contrabass.profile.json",
+      "transpose": 12
+    }
+  ],
+  "init": [
+    {
+      "controller": 11,
+      "value": 70
+    },
+    {
+      "controller": 1,
+      "value": 40
+    },
+    {
+      "controller": 14,
+      "value": 0
+    },
+    {
+      "controller": 34,
+      "value": 0
+    }
+  ],
+  "extensions": [
+    "tex_fs",
+    "tex_is",
+    "tex_lik_lo"
+  ]
+}

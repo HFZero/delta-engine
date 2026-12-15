@@ -9,7 +9,9 @@ namespace delta
 namespace { constexpr std::uint32_t stateMagic = 0x31535444; /* "DTS1" little-endian */ }
 
 TestSineProcessor::TestSineProcessor()
-    : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true))
+    : AudioProcessor(BusesProperties()
+                         .withOutput("Output", juce::AudioChannelSet::stereo(), true)
+                         .withOutput("Aux", juce::AudioChannelSet::stereo(), false)) // off unless the host enables it
 {
     addParameter(gain = new juce::AudioParameterFloat(juce::ParameterID { "gain", 1 }, "Gain",
                                                       juce::NormalisableRange<float>(0.0f, 1.0f), 0.5f));
@@ -154,6 +156,13 @@ void TestSineProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
         handleMidi(meta.getMessage());
     }
     renderRange(buffer, cursor, total);
+    // Aux output (only when enabled): the main signal at half level, so tests can tell the pairs apart.
+    if (buffer.getNumChannels() >= 4)
+        for (int c = 2; c < 4; ++c)
+        {
+            buffer.copyFrom(c, 0, buffer, c - 2, 0, total);
+            buffer.applyGain(c, 0, total, 0.5f);
+        }
     if (const int mode = poisonMode().load(std::memory_order_relaxed); mode != 0 && total > 0)
         buffer.setSample(0, 0, mode == 1 ? std::numeric_limits<float>::quiet_NaN() : std::numeric_limits<float>::infinity());
 }

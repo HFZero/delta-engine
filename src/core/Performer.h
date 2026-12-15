@@ -56,8 +56,17 @@ struct PerformerPart
     // run state (guarded by the service mutex)
     int currentKs = -1;
     std::map<int, int> ctlState;       // technique controllers: last value sent
+    int transpose = 0; // part definition `transpose`: semitones added to every note sent to this part (keyswitches are not moved)
     std::map<juce::String, double> trimDb; // part definition `level_trim_db`: technique id -> level trim in dB (<= 0), sent as the part gain CC11 (parts whose dynamics CC is not CC11)
     int gainState = -1;                // last part-gain CC11 value sent for the trim
+    // Output stage of the part (profile `mix` / `level_offset_db`, or the same fields on the part definition), applied by
+    // performer.init: instrument.trim.set, instrument.output.set and instrument.params.set (docs/PERFORMER.md, "Output stage").
+    std::optional<double> levelOffsetDb;   // engine output trim, -24..12 dB
+    int outputPair = 1;                    // 1 = main output, 2.. = auxiliary pair (Tree of Liikkuva = 2)
+    std::optional<double> width;           // side x width of the selected output
+    std::vector<std::pair<juce::String, double>> pluginParams; // plugin parameter id -> normalised value (Spitfire mic faders)
+    std::vector<std::pair<int, int>> initCc; // part definition `init_cc` [{controller,value}]: raw CCs sent to this part only by performer.init
+    int dynLo = 0, dynHi = 127;            // composer CC11 0..127 is mapped linearly onto this range of the dynamics CC
     int held = 0;                      // notes on this part that have not been released
     int slot = -1;                     // engine slot (refreshed on every call)
 };
@@ -72,6 +81,8 @@ struct Performer
     juce::StringArray currentTechnique; // set by {"type":"technique"} events (receive order)
     juce::var definition;              // as received (persisted)
     juce::var init;                    // composer CC events sent after define / performer.init
+    juce::StringArray extensions;      // definition `extensions`: performers (texture libraries) that extend this one's techniques
+    std::map<int, std::vector<juce::String>> route; // (channel << 8 | note) -> where each unreleased note went, receive order ("" = this performer)
     std::map<int, std::vector<std::uint32_t>> active; // (channel << 8 | note) -> stack of part masks, receive order
 };
 
@@ -91,6 +102,8 @@ public:
     juce::var init(const juce::String& name);
     /** Routes and schedules events; see docs/PERFORMER.md. */
     juce::var scheduleEvents(const juce::String& name, const juce::var& events);
+    /** The performer's own parts only (no extensions). */
+    juce::var scheduleOwn(const juce::String& name, const juce::var& events);
     /** Re-applies the mix groups of every performer (instruments may have moved slot). Cheap; called by the commands. */
     void sync();
 
@@ -102,6 +115,8 @@ private:
     Parsed parse(const juce::var& request) const;
     PerformerPart parsePart(const juce::var& part, const juce::File& baseDir, juce::StringArray& warnings) const;
     void syncLocked(Performer& p);
+    /** Sends a part's output stage (trim, output pair / width, plugin parameters) to its instrument; warnings on failure. */
+    void applyOutputLocked(const PerformerPart& part, juce::StringArray& warnings);
     juce::var partBody(const PerformerPart& part) const;
     juce::var describeLocked(const Performer& p) const;
     Performer& requireLocked(const juce::String& name);

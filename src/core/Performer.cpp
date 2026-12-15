@@ -114,9 +114,84 @@ PerformerPart PerformerService::parsePart(const var& part, const juce::File& bas
     if (!profile.isObject())
         pr::fail(pr::err::missingField, "part '" + out.token + "' needs 'profile' (object) or 'profilePath'");
     out.profileId = profile["profile_id"].toString();
+    if (pr::has(part, "transpose"))
+        out.transpose = static_cast<int>(pr::requireInt(part, "transpose", -48, 48));
     if (auto* tr = part["level_trim_db"].getDynamicObject())
         for (auto& nv : tr->getProperties())
             out.trimDb[nv.name.toString()] = static_cast<double>(nv.value);
+
+    // Output stage: part fields win over the profile (`level_offset_db` number or {variant: dB}, `mix.width`,
+    // `mix.native.output_pair`, `mix.native.parameters`, `mix.dynamics_cc1_range`).
+    const var mix = profile["mix"];
+    {
+        var level = part["level_offset_db"];
+        if (level.isVoid())
+        {
+            level = profile["level_offset_db"];
+            if (level.isObject())
+            {
+                const juce::String variant = part["variant"].toString();
+                level = variant.isEmpty() ? var() : level[juce::Identifier(variant)];
+            }
+        }
+        if (level.isInt() || level.isInt64() || level.isDouble())
+        {
+            const double db = static_cast<double>(level);
+            if (!(db >= -24.0 && db <= 12.0))
+                pr::fail(pr::err::invalidField, "part '" + out.token + "': level_offset_db must be in -24..12");
+            out.levelOffsetDb = db;
+        }
+        var width = part["width"];
+        if (width.isVoid() && mix.isObject())
+            width = mix["width"];
+        if (width.isInt() || width.isInt64() || width.isDouble())
+        {
+            const double w = static_cast<double>(width);
+            if (!(w >= 0.0 && w <= 2.0))
+                pr::fail(pr::err::invalidField, "part '" + out.token + "': width must be in 0..2");
+            out.width = w;
+        }
+        var pair = part["output_pair"];
+        if (pair.isVoid() && mix.isObject() && mix["native"].isObject())
+            pair = mix["native"]["output_pair"];
+        if (pair.isInt() || pair.isInt64() || pair.isDouble())
+        {
+            const int pv = static_cast<int>(pair);
+            if (pv < 1 || pv > 16)
+                pr::fail(pr::err::invalidField, "part '" + out.token + "': output_pair must be 1..16");
+            out.outputPair = pv;
+        }
+        var params = part["params"];
+        if (!params.isObject() && mix.isObject() && mix["native"].isObject())
+            params = mix["native"]["parameters"];
+        if (auto* po = params.getDynamicObject())
+            for (auto& nv : po->getProperties())
+            {
+                const double v = static_cast<double>(nv.value);
+                if (!(v >= 0.0 && v <= 1.0))
+                    pr::fail(pr::err::invalidField, "part '" + out.token + "': params values must be 0..1 (parameter " + nv.name.toString() + ")");
+                out.pluginParams.emplace_back(nv.name.toString(), v);
+            }
+        if (part["init_cc"].isArray())
+            for (auto& e : *part["init_cc"].getArray())
+            {
+                const int c = static_cast<int>(pr::requireInt(e, "controller", 0, 127));
+                const int v = static_cast<int>(pr::requireInt(e, "value", 0, 127));
+                out.initCc.emplace_back(c, v);
+            }
+        var range = part["dynamics_range"];
+        if (range.isVoid() && mix.isObject())
+            range = mix["dynamics_cc1_range"];
+        if (range.isArray())
+        {
+            if (range.getArray()->size() != 2)
+                pr::fail(pr::err::invalidField, "part '" + out.token + "': dynamics range must be [low, high]");
+            out.dynLo = intOr(range[0], 0);
+            out.dynHi = intOr(range[1], 127);
+            if (out.dynLo < 0 || out.dynHi > 127 || out.dynLo > out.dynHi)
+                pr::fail(pr::err::invalidField, "part '" + out.token + "': dynamics range must be 0 <= low <= high <= 127");
+        }
+    }
 
     const var expr = profile["expression"];
     if (expr.isObject())
@@ -249,6 +324,13 @@ PerformerService::Parsed PerformerService::parse(const var& request) const
             (void) c;
         }
     r.performer.init = request["init"];
+    if (request["extensions"].isArray())
+        for (auto& e : *request["extensions"].getArray())
+        {
+            if (!e.isString() || !pr::isValidToken(e.toString()) || e.toString() == r.performer.name)
+                pr::fail(pr::err::invalidField, "'extensions' must list other performer names");
+            r.performer.extensions.add(e.toString());
+        }
     return r;
 }
 
@@ -267,6 +349,9 @@ var PerformerService::partBody(const PerformerPart& part) const
                             { "dynamics", pr::makeObject({ { "fromCc", part.dynFrom }, { "toCc", part.dynTo }, { "forwardOriginal", part.dynForwardOriginal } }) },
                             { "vibratoCc", part.vibTo < 0 ? var() : var(part.vibTo) }, { "mics", mics },
                             { "keyswitch", part.currentKs < 0 ? var() : var(part.currentKs) }, { "heldNotes", part.held },
+                            { "output", pr::makeObject({ { "levelOffsetDb", part.levelOffsetDb ? var(*part.levelOffsetDb) : var() },
+                                                          { "pair", part.outputPair }, { "width", part.width ? var(*part.width) : var() },
+                                                          { "dynamicsRange", var(juce::Array<var>({ var(part.dynLo), var(part.dynHi) })) } }) },
                             { "techniques", techs } });
 }
 
@@ -283,6 +368,37 @@ var PerformerService::describeLocked(const Performer& p) const
     return pr::makeObject({ { "name", p.name }, { "leader", p.leader }, { "channel", p.channel }, { "parts", parts },
                             { "default", def.joinIntoString("_") }, { "current", cur.joinIntoString("_") },
                             { "mixedIntoLeader", mixed } });
+}
+
+void PerformerService::applyOutputLocked(const PerformerPart& part, StringArray& warnings)
+{
+    if (!controller.slotOf(part.token))
+        return;
+    try
+    {
+        if (part.levelOffsetDb)
+            controller.trimSet(part.token, pr::makeObject({ { "db", *part.levelOffsetDb } }));
+        if (part.outputPair != 1 || part.width)
+        {
+            auto o = pr::makeObject({ { "pair", part.outputPair } });
+            if (part.width)
+                o.getDynamicObject()->setProperty("width", *part.width);
+            const auto r = controller.outputSet(part.token, o);
+            if (part.outputPair != 1 && static_cast<int>(r["active"]) != part.outputPair)
+                warnings.add(part.token + ": output pair " + String(part.outputPair) + " is not available (engine without --aux-outputs, or the plugin has no such pair); the main output is used");
+        }
+        if (!part.pluginParams.empty())
+        {
+            juce::Array<var> values;
+            for (auto& [id, v] : part.pluginParams)
+                values.add(pr::makeObject({ { "id", id }, { "value", v } }));
+            controller.paramsSet(part.token, var(values));
+        }
+    }
+    catch (pr::ProtocolError& e)
+    {
+        warnings.add(part.token + ": output stage not applied: " + e.error.message);
+    }
 }
 
 void PerformerService::syncLocked(Performer& p)
@@ -403,29 +519,64 @@ var PerformerService::describe(const String& name)
 
 var PerformerService::init(const String& name)
 {
+    StringArray extensionNames;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        extensionNames = requireLocked(name).extensions;
+    }
+    for (auto& e : extensionNames) // texture libraries extend this performer: initialise them too (one level, so a cycle cannot loop)
+    {
+        bool plain = false;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            const auto it = performers.find(e);
+            plain = it != performers.end() && it->second.extensions.isEmpty();
+        }
+        if (plain)
+            init(e);
+    }
     var initEvents;
+    juce::Array<var> partInit; // raw per-part init CCs (`init_cc`: e.g. Kontakt expression CC11 that the CC11 -> CC1 translation never sends)
+    StringArray outputWarnings;
+    auto withWarnings = [&](var body) {
+        if (!outputWarnings.isEmpty())
+        {
+            juce::Array<var> w;
+            for (auto& x : outputWarnings)
+                w.add(x);
+            body.getDynamicObject()->setProperty("warnings", var(w));
+        }
+        return body;
+    };
     {
         std::lock_guard<std::mutex> lock(mutex);
         auto& p = requireLocked(name);
         syncLocked(p);
         for (auto& part : p.parts)
         {
+            applyOutputLocked(part, outputWarnings); // trim / output pair / width / plugin parameters of the part
             part.currentKs = -1;
             part.ctlState.clear();
             part.gainState = -1;
             part.held = 0;
         }
         p.active.clear();
+        p.route.clear();
         p.currentTechnique = p.defaultTechnique;
         initEvents = p.init;
+        for (auto& part : p.parts)
+            for (auto& [c, v] : part.initCc)
+                partInit.add(pr::makeObject({ { "type", "cc" }, { "at", "now" }, { "part", part.token }, { "controller", c }, { "value", v } }));
     }
-    if (!initEvents.isArray() || initEvents.getArray()->isEmpty())
-        return pr::makeObject({ { "name", name }, { "sent", 0 } });
-    juce::Array<var> events;
-    for (auto& e : *initEvents.getArray())
+    const bool anyInit = initEvents.isArray() && !initEvents.getArray()->isEmpty();
+    if (!anyInit && partInit.isEmpty())
+        return withWarnings(pr::makeObject({ { "name", name }, { "sent", 0 } }));
+    juce::Array<var> events = partInit;
+    if (anyInit)
+      for (auto& e : *initEvents.getArray())
         events.add(pr::makeObject({ { "type", "cc" }, { "at", "now" }, { "controller", e["controller"] }, { "value", e["value"] } }));
     const auto r = scheduleEvents(name, var(events)); // same translation as live events
-    return pr::makeObject({ { "name", name }, { "sent", events.size() }, { "accepted", r["accepted"] } });
+    return withWarnings(pr::makeObject({ { "name", name }, { "sent", events.size() }, { "accepted", r["accepted"] } }));
 }
 
 bool PerformerService::partLoaded(const PerformerPart& part) const { return controller.slotOf(part.token).has_value(); }
@@ -490,6 +641,128 @@ PerformerService::Choice PerformerService::choose(const Performer& p, const Stri
 }
 
 var PerformerService::scheduleEvents(const String& name, const var& events)
+{
+    if (!events.isArray())
+        pr::fail(events.isVoid() ? pr::err::missingField : pr::err::invalidField, "'events' must be an array");
+    if (events.getArray()->size() > 4096)
+        pr::fail(pr::err::invalidField, "at most 4096 events per call");
+
+    // Extensions (texture libraries): a note whose technique no part of this performer holds exactly, but a listed extension
+    // performer does, goes to that performer, automatically from the technique alone (Owner 2026-12-15). Composer controllers
+    // reach the extensions too (one musician). Notes are paired with their noteOff through `route`, in receive order.
+    std::vector<std::pair<String, juce::Array<var>>> ext;
+    juce::Array<var> own, notes;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        auto& p = requireLocked(name);
+        if (p.extensions.isEmpty())
+        {
+            // fall through to the plain path below (unlocked)
+        }
+        else
+        {
+            for (auto& e : p.extensions)
+                if (performers.find(e) != performers.end())
+                    ext.emplace_back(e, juce::Array<var>());
+                else
+                    notes.add("extension performer '" + e + "' is not defined");
+            StringArray current = p.currentTechnique;
+            auto extList = [&](const String& n) -> juce::Array<var>& {
+                for (auto& [en, list] : ext)
+                    if (en == n)
+                        return list;
+                jassertfalse;
+                return ext.front().second;
+            };
+            for (const auto& ev : *events.getArray())
+            {
+                String target; // "" = own
+                try
+                {
+                    if (ev.isObject())
+                    {
+                        const auto type = ev["type"].toString();
+                        const int channel = static_cast<int>(pr::optInt(ev, "channel", 1, 16).value_or(p.channel));
+                        if (type == "technique")
+                        {
+                            current = tokenList(ev["technique"]);
+                            if (current.isEmpty())
+                                current = p.defaultTechnique;
+                        }
+                        else if (type == "noteOn")
+                        {
+                            const int n = static_cast<int>(pr::requireInt(ev, "note", 0, 127));
+                            const auto wanted = pr::has(ev, "technique") ? tokenList(ev["technique"]) : current;
+                            if (!choose(p, wanted, false, n).exact)
+                                for (auto& [en, list] : ext)
+                                    if (choose(performers.at(en), wanted, false, n).exact)
+                                    {
+                                        target = en;
+                                        break;
+                                    }
+                            p.route[(channel << 8) | n].push_back(target);
+                        }
+                        else if (type == "noteOff")
+                        {
+                            const int n = static_cast<int>(pr::requireInt(ev, "note", 0, 127));
+                            auto it = p.route.find((channel << 8) | n);
+                            if (it != p.route.end() && !it->second.empty())
+                            {
+                                target = it->second.front();
+                                it->second.erase(it->second.begin());
+                                if (it->second.empty())
+                                    p.route.erase(it);
+                            }
+                        }
+                        else if (type == "cc" || type == "pitchBend")
+                            for (auto& [en, list] : ext)
+                                if (!(pr::optString(ev, "part")))
+                                    list.add(ev);
+                    }
+                }
+                catch (pr::ProtocolError&)
+                {
+                    target = {}; // the plain path reports the malformed event
+                }
+                if (target.isEmpty())
+                    own.add(ev);
+                else
+                    extList(target).add(ev);
+            }
+        }
+    }
+    if (ext.empty())
+        return scheduleOwn(name, events);
+
+    var body = scheduleOwn(name, var(own));
+    juce::Array<var> extended;
+    int accepted = static_cast<int>(body["accepted"]);
+    for (auto& [en, list] : ext)
+    {
+        if (list.isEmpty())
+            continue;
+        try
+        {
+            const auto r = scheduleOwn(en, var(list));
+            accepted += static_cast<int>(r["accepted"]);
+            extended.add(pr::makeObject({ { "performer", en }, { "reply", r } }));
+        }
+        catch (pr::ProtocolError& e)
+        {
+            extended.add(pr::makeObject({ { "performer", en }, { "code", e.error.code }, { "message", e.error.message } }));
+        }
+    }
+    if (auto* o = body.getDynamicObject())
+    {
+        o->setProperty("accepted", accepted);
+        o->setProperty("extended", var(extended));
+        if (!notes.isEmpty())
+            o->setProperty("extensionWarnings", var(notes));
+    }
+    return body;
+}
+
+var PerformerService::scheduleOwn(const String& name, const var& events)
 {
     if (!events.isArray())
         pr::fail(events.isVoid() ? pr::err::missingField : pr::err::invalidField, "'events' must be an array");
@@ -619,8 +892,11 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                     part.currentKs = tech.ksNote;
                     ++ksSent;
                 }
+                const int sent = n + part.transpose;
+                if (sent < 0 || sent > 127)
+                    pr::fail(pr::err::invalidField, "note " + String(n) + " transposed by " + String(part.transpose) + " on '" + part.token + "' is outside 0..127");
                 {
-                    auto e = note("noteOn", at, channel, n, vel);
+                    auto e = note("noteOn", at, channel, sent, vel);
                     auto* eo = e.getDynamicObject();
                     eo->setProperty("technique", tech.id);
                     eo->setProperty("path", tech.tokens.joinIntoString("_"));
@@ -675,7 +951,7 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                 for (size_t i = 0; i < nParts; ++i)
                     if (mask & (1u << i))
                     {
-                        out[i].add(note("noteOff", at, channel, n, vel));
+                        out[i].add(note("noteOff", at, channel, std::clamp(n + p.parts[i].transpose, 0, 127), vel));
                         p.parts[i].held = std::max(0, p.parts[i].held - 1);
                     }
             }
@@ -696,6 +972,17 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                         emit(c); // addressed to one part: raw control, no translation
                     else if (c == composerDynamics)
                     {
+                        if (part.dynLo != 0 || part.dynHi != 127)
+                        {
+                            // composer 0..127 -> the part's useful range of its dynamics CC (Liikkuva: CC1 40..127)
+                            const int mapped = part.dynLo + static_cast<int>(std::lround(static_cast<double>(v) * (part.dynHi - part.dynLo) / 127.0));
+                            auto e = cc(channel, part.dynTo, mapped);
+                            setAt(e, at);
+                            out[i].add(e);
+                            if (part.dynForwardOriginal && part.dynTo != composerDynamics)
+                                emit(composerDynamics);
+                            continue;
+                        }
                         emit(part.dynTo);
                         if (part.dynForwardOriginal && part.dynTo != composerDynamics)
                             emit(composerDynamics);

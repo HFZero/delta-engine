@@ -520,6 +520,10 @@ playable files. The audio thread only copies frames into preallocated rings; a w
   capture and neither blocks nor stops the other: `capture_active` refers to the slot of the same kind. `capture.stop` and
   `capture.status` take `background:true` for it. `engine.status` carries `backgroundCapturing`. Everything else (format, alignment,
   never overwriting, ring, `droppedFrames`) is identical. Both slots stop on shutdown.
+- `outputPairs` (optional, 1..8, default 1): for every token also capture the instrument's stereo output pairs 2..n
+  as sources `"<token>.out<k>"` (files `<token>.out<k>.wav`), e.g. Kontakt's Tree / Amb outputs. Aux pairs exist only
+  when the engine runs with `--aux-outputs` (instruments loaded after start enable all their output buses as stereo;
+  aux buses are never mixed to the master). A pair the plugin does not have is captured as silence.
 - Errors: `file_exists` (any target exists; nothing is created), `capture_active`, `capture_error` (path not writable;
   or, when the engine is not rendering and the start was not at a future `at`, after 2 s: `"engine is not rendering"`).
 - Reply: `{"capturing":true,"startPosition":S,"sampleRate":48000,"channels":2,"format":"wav-float32","files":[{"source":"master"|"<token>","path":"..."}]}`.
@@ -738,6 +742,12 @@ directory the engine was built with) and `--acoustics-presets <dir>` (presets el
   the engine passes it to the library (`dacoust_live_add_source_ex` / `dacoust_live_move_source_ex`, dacoust_live >= 1.2.0, which the
   engine now requires) and the reply carries `elApplied: true` (also for `el` 0 and for named positions, whose elevation comes from
   the hall file).
+  Optional section extent, for both forms (dacoust_live >= 1.4, `dacoust_live_add_source_ext`): `width`, `depth`, `height` (metres, 0..40; all below
+  0.5 = a point, bit-identical to a plain source), `widthAxis` (degrees, azimuth from +x towards +y, default 90), `emitters` (0..8, 0 = automatic, one per
+  about 1.8 m of extent), `stereoIn` (bool: the left half of the section is fed from the left input of the source, the right half from the right input,
+  instead of the (L+R)/2 mono sum). A string section is placed this way (`acoustics.source.set {token, position:"violins_I", width:3.5, depth:2.5,
+  stereoIn:true}`). Stored, persisted and returned in `placement` like the rest. Changing the extent of an attached source adds the source again
+  (like a named position); moving a coordinate placement with the same extent keeps it. Cost: about `emitters` point sources in Direct and Early.
 - `acoustics.source.remove {token}`: the instrument becomes dry again, the placement is forgotten. Reply `{token, removed}`.
 - `acoustics.balance.set {direct_db, early_db, late_db, wet_db?}`: gains in dB (-200..60; <= -120 = off) on the direct, early and
   late buses and, optionally, on the whole acoustics output; ramped linearly per block (no zipper noise). Reply: status body.
@@ -827,3 +837,13 @@ Request: `{"cmd":"instrument.trim.set","token":"...","db":-2.5}` (`db` -24..12, 
 output gain linearly across each block to the target, so there are no clicks; it runs before mix groups and acoustics routing and
 needs no allocation. A new load starts at 0 dB. Used by the timbre resolver to compensate the level change of CC91.
 Result: `{"token","db"}`.
+
+### `instrument.output.set`: output pair and stereo width of one instrument
+
+Request: `{"cmd":"instrument.output.set","token":"...","pair":2,"width":0.65}`; `pair` (1..16) and `width` (0..2) are both optional, at least one
+is required. `pair` selects which stereo output of the plugin feeds the mix, the mix group and the acoustics source: 1 = main output
+(default), 2.. = the plugin's auxiliary output pairs (Kontakt `st.2`, `st.3`, ...). Auxiliary pairs exist only when the engine runs with
+`--aux-outputs`; without them (or when the plugin has no such pair) the main output is used, which the result says (`active`). `width` is
+the stereo width of the selected output: mid/side with side x `width` (1 = unchanged, 0 = mono). Both are applied on the audio thread
+after trim and gain; the instrument also counts the selected pair when it decides whether it may sleep. A new load starts at pair 1,
+width 1 (`performer.init` re-applies a part's `output_pair` / `width`). Result: `{"token","pair","width","active"}`.

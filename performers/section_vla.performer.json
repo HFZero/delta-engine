@@ -1,0 +1,47 @@
+{
+  "name": "section_vla",
+  "leader": "SM_En_Vla",
+  "channel": 1,
+  "default": "Ord",
+  "parts": [
+    {
+      "token": "SM_En_Vla",
+      "profilePath": "../profiles/sm_en_viola.profile.json"
+    },
+    {
+      "token": "SM_Ch_A_Vla",
+      "profilePath": "../profiles/sm_cha_viola.profile.json"
+    },
+    {
+      "token": "SM_Ch_B_Vla",
+      "profilePath": "../profiles/sm_chb_viola.profile.json"
+    },
+    {
+      "token": "SM_Ch_C_Vla",
+      "profilePath": "../profiles/sm_chc_viola.profile.json"
+    }
+  ],
+  "init": [
+    {
+      "controller": 11,
+      "value": 70
+    },
+    {
+      "controller": 1,
+      "value": 40
+    },
+    {
+      "controller": 14,
+      "value": 0
+    },
+    {
+      "controller": 34,
+      "value": 0
+    }
+  ],
+  "extensions": [
+    "tex_fs",
+    "tex_is",
+    "tex_lik_hi"
+  ]
+}

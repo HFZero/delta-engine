@@ -1,5 +1,6 @@
 // Performer: technique routing, profile translation of composer controllers, keyswitches, mix group.
 #include "Rig.h"
+#include <catch2/catch_approx.hpp>
 #include <chrono>
 #include <thread>
 
@@ -349,4 +350,176 @@ TEST_CASE("timbre: CC90-93 of a part are dropped unless they come from the timbr
     CHECK(static_cast<int>(a[1]["controller"]) == 11);
     // Clearing the list lets everything through again.
     REQUIRE(isOk(r.send(R"({"id":5,"cmd":"instrument.cc.drop.set","token":"A","controllers":[]})")));
+}
+
+TEST_CASE("performer: dynamics range maps composer CC11 onto the part's useful CC range", "[performer][output]")
+{
+    Rig r;
+    auto sink = std::make_shared<Sink>();
+    r.hub.subscribe(sink, delta::topic::played);
+    REQUIRE(isOk(r.load("T")));
+    REQUIRE(isOk(r.send(R"({"id":1,"cmd":"performer.define","name":"tx","leader":"T","parts":[
+      {"token":"T","profile":{"profile_id":"t","expression":{"dynamics":{"translate":{"from_cc":11,"to_cc":1,"forward_original":false}},"vibrato":null},
+       "mix":{"dynamics_cc1_range":[40,127]},
+       "techniques":[{"id":"ord","path":"Ord","support":"native","select":{"method":"always"}}]}}]})")));
+    REQUIRE(isOk(r.send(R"({"id":2,"cmd":"performer.events.schedule","name":"tx","events":[
+      {"at":"now","type":"cc","controller":11,"value":0},{"at":"now","type":"cc","controller":11,"value":64},{"at":"now","type":"cc","controller":11,"value":127}]})")));
+    flush(r);
+    const auto t = sink->played("T", 3);
+    REQUIRE(t.size() == 3);
+    CHECK(static_cast<int>(t[0]["controller"]) == 1);
+    CHECK(static_cast<int>(t[0]["value"]) == 40);
+    CHECK(static_cast<int>(t[1]["value"]) == 84);  // 40 + round(64 * 87 / 127)
+    CHECK(static_cast<int>(t[2]["value"]) == 127);
+}
+
+TEST_CASE("performer: init applies the part's level offset; output pair without aux outputs falls back to main", "[performer][output]")
+{
+    auto peakOf = [](bool withOffset) {
+        Rig r;
+        REQUIRE(isOk(r.load("T")));
+        const juce::String level = withOffset ? R"("level_offset_db":-6,"mix":{"native":{"output_pair":2},"width":0.5},)" : "";
+        REQUIRE(isOk(r.send(R"({"id":1,"cmd":"performer.define","name":"lv","leader":"T","parts":[{"token":"T","profile":{"profile_id":"t",)" + level
+                            + R"("expression":{"dynamics":{"translate":{"from_cc":11,"to_cc":11,"forward_original":false}},"vibrato":null},
+          "techniques":[{"id":"ord","path":"Ord","support":"native","select":{"method":"always"}}]}}]})")));
+        const auto init = r.send(R"({"id":2,"cmd":"performer.init","name":"lv"})");
+        REQUIRE(isOk(init));
+        if (withOffset) // the test engine has no aux outputs: the pair request is reported, not silently ignored
+            CHECK(init["warnings"].size() == 1);
+        REQUIRE(isOk(r.send(R"({"id":3,"cmd":"events.schedule","token":"T","events":[{"at":"now","type":"noteOn","channel":1,"note":69,"velocity":100}]})")));
+        std::vector<float> l, rr;
+        r.render(9600, l, rr);
+        float p = 0;
+        for (size_t i = 8000; i < l.size(); ++i) p = std::max(p, std::abs(l[i]));
+        return p;
+    };
+    const float plain = peakOf(false), offset = peakOf(true);
+    REQUIRE(plain > 0.1f);
+    CHECK(offset / plain == Catch::Approx(0.5012f).margin(0.02f)); // -6 dB; width 0.5 leaves identical L / R unchanged
+}
+
+TEST_CASE("instrument.output.set is validated and reports the active pair", "[engine][output]")
+{
+    Rig r;
+    REQUIRE(isOk(r.load("T")));
+    const auto ok = r.send(R"({"id":1,"cmd":"instrument.output.set","token":"T","pair":3,"width":0.65})");
+    REQUIRE(isOk(ok));
+    CHECK(static_cast<int>(ok["pair"]) == 3);
+    CHECK(static_cast<int>(ok["active"]) == 1); // no auxiliary outputs in this engine
+    CHECK(static_cast<double>(ok["width"]) == Catch::Approx(0.65));
+    CHECK_FALSE(isOk(r.send(R"({"id":2,"cmd":"instrument.output.set","token":"T"})")));
+    CHECK_FALSE(isOk(r.send(R"({"id":3,"cmd":"instrument.output.set","token":"T","width":3})")));
+    CHECK_FALSE(isOk(r.send(R"({"id":4,"cmd":"instrument.output.set","token":"T","pair":0})")));
+    CHECK_FALSE(isOk(r.send(R"({"id":5,"cmd":"instrument.output.set","token":"nope","pair":2})")));
+}
+
+TEST_CASE("performer: a technique only an extension performer holds goes there, with its noteOff", "[performer][extensions]")
+{
+    Rig r;
+    auto sink = std::make_shared<Sink>();
+    r.hub.subscribe(sink, delta::topic::played);
+    REQUIRE(isOk(r.load("S")));
+    REQUIRE(isOk(r.load("X")));
+    const char* prof = R"("profile":{"profile_id":"p","expression":{"dynamics":{"translate":{"from_cc":11,"to_cc":11,"forward_original":false}},"vibrato":null},
+      "techniques":[{"id":"%s","path":"%s","support":"native","select":{"method":"always"}}]})";
+    REQUIRE(isOk(r.send(R"({"id":1,"cmd":"performer.define","name":"tex","leader":"X","parts":[{"token":"X",)" + juce::String::formatted(prof, "ct", "CLeg_Trtt") + "}]}")));
+    REQUIRE(isOk(r.send(R"({"id":2,"cmd":"performer.define","name":"sec","leader":"S","default":"Ord","extensions":["tex"],"parts":[{"token":"S",)" + juce::String::formatted(prof, "ord", "Ord") + "}]}")));
+    const auto reply = r.send(R"({"id":3,"cmd":"performer.events.schedule","name":"sec","events":[
+      {"at":"now","type":"cc","controller":11,"value":70},
+      {"at":"now","type":"noteOn","note":60,"velocity":90},
+      {"at":"now","type":"noteOn","note":62,"velocity":90,"technique":"CLeg_Trtt"},
+      {"at":"now","type":"noteOff","note":60},{"at":"now","type":"noteOff","note":62}]})");
+    REQUIRE(isOk(reply));
+    CHECK(reply["routed"].size() == 1);
+    CHECK(reply["routed"][0]["part"].toString() == "S");
+    REQUIRE(reply["extended"].size() == 1);
+    CHECK(reply["extended"][0]["performer"].toString() == "tex");
+    flush(r);
+    const auto x = sink->played("X", 3); // CC11 reached the extension, then its noteOn and noteOff
+    REQUIRE(x.size() == 3);
+    CHECK(x[1]["type"].toString() == "noteOn");
+    CHECK(static_cast<int>(x[1]["note"]) == 62);
+    CHECK(x[2]["type"].toString() == "noteOff");
+    const auto s = sink->played("S", 3);
+    REQUIRE(s.size() == 3);
+    for (auto& e : s) CHECK(static_cast<int>(e.hasProperty("note") ? static_cast<int>(e["note"]) : 60) == 60);
+}
+
+TEST_CASE("performer: init sends a part's init_cc raw, to that part only", "[performer][output]")
+{
+    Rig r;
+    auto sink = std::make_shared<Sink>();
+    r.hub.subscribe(sink, delta::topic::played);
+    two(r);
+    // `two` defined performer fl without init_cc; redefine with it on B only
+    REQUIRE(isOk(r.send(R"({"id":5,"cmd":"performer.define","name":"ic","leader":"B","parts":[
+      {"token":"B","init_cc":[{"controller":11,"value":127}],"profile":{"profile_id":"b","expression":{"dynamics":{"translate":{"from_cc":11,"to_cc":1,"forward_original":false}},"vibrato":null},
+       "techniques":[{"id":"ord","path":"Ord","support":"native","select":{"method":"always"}}]}}]})")));
+    REQUIRE(isOk(r.send(R"({"id":6,"cmd":"performer.init","name":"ic"})")));
+    flush(r);
+    const auto b = sink->played("B", 1);
+    REQUIRE(b.size() == 1);
+    CHECK(static_cast<int>(b[0]["controller"]) == 11);
+    CHECK(static_cast<int>(b[0]["value"]) == 127);
+}
+
+
+TEST_CASE("performer: a string section routes Ensemble and Chamber layers by section token", "[performer]")
+{
+    Rig r;
+    auto sink = std::make_shared<Sink>();
+    r.hub.subscribe(sink, delta::topic::played);
+    REQUIRE(isOk(r.load("SM_En_Vln1")));
+    for (const char* tok : { "SM_Ch_A_Vln1", "SM_Ch_B_Vln1", "SM_Ch_C_Vln1" })
+        REQUIRE(isOk(r.load(tok)));
+    const auto path = juce::File(DELTA_SOURCE_DIR).getChildFile("performers/section_vln1.performer.json").getFullPathName();
+    auto loaded = r.send(R"({"id":1,"cmd":"performer.load","name":"section_vln1","path":")" + path.replace("\\", "\\\\") + R"("})");
+    REQUIRE(isOk(loaded));
+    CHECK(loaded["parts"].getArray()->size() == 4);
+    auto reply = r.send(R"({"id":2,"cmd":"performer.events.schedule","name":"section_vln1","events":[
+        {"at":"now","type":"noteOn","note":67,"velocity":90},
+        {"at":"now","type":"noteOn","note":69,"velocity":90,"technique":["Ch","Ord"]},
+        {"at":"now","type":"noteOn","note":71,"velocity":90,"technique":["SecB","Trem"]},
+        {"at":"now","type":"noteOn","note":72,"velocity":90,"technique":["Ens","Pizz"]},
+        {"at":"now","type":"noteOn","note":74,"velocity":90,"technique":["Trem"]},
+        {"at":"now","type":"noteOn","note":76,"velocity":90,"technique":["SecC","Pizz"]}]})");
+    REQUIRE(isOk(reply));
+    CHECK(reply["routed"][0]["part"].toString() == "SM_En_Vln1"); // no section token: the Ensemble (leader)
+    CHECK(reply["routed"][1]["part"].toString() == "SM_Ch_A_Vln1"); // plain Ch = lane A
+    CHECK(reply["routed"][2]["part"].toString() == "SM_Ch_B_Vln1"); // each divisi lane is its own instance
+    CHECK(reply["routed"][2]["technique"].toString() == "secb_tremolo");
+    CHECK(reply["routed"][3]["part"].toString() == "SM_En_Vln1");
+    CHECK(reply["routed"][4]["part"].toString() == "SM_En_Vln1"); // plain Trem: Ensemble
+    CHECK(reply["routed"][5]["part"].toString() == "SM_Ch_C_Vln1");
+    for (int i = 0; i < 6; ++i)
+        CHECK(reply["routed"][i]["exact"].operator bool());
+}
+
+TEST_CASE("performer: a part's transpose shifts its notes (on and off) but not the keyswitches", "[performer]")
+{
+    Rig r;
+    auto sink = std::make_shared<Sink>();
+    r.hub.subscribe(sink, delta::topic::played);
+    REQUIRE(isOk(r.load("T")));
+    REQUIRE(isOk(r.send(R"({"id":1,"cmd":"performer.define","name":"tp","leader":"T","parts":[
+      {"token":"T","transpose":12,"profile":{"profile_id":"t","expression":{"dynamics":{"translate":{"from_cc":11,"to_cc":11,"forward_original":true}}},
+       "techniques":[{"id":"ord","path":"Ord","support":"native","select":{"method":"keyswitch","note":5},"overlap":"global_state"}]}}]})")));
+    auto reply = r.send(R"({"id":2,"cmd":"performer.events.schedule","name":"tp","events":[
+      {"at":"now","type":"noteOn","note":40,"velocity":90},{"at":"now","type":"noteOff","note":40}]})");
+    REQUIRE(isOk(reply));
+    flush(r);
+    const auto t = sink->played("T", 4); // KS on/off and note on/off; the KS release may land after the note
+    REQUIRE(t.size() == 4);
+    int ks = 0, notes = 0;
+    for (const auto& e : t)
+    {
+        const int n = static_cast<int>(e["note"]);
+        if (n == 5) ++ks;          // keyswitch not transposed
+        else if (n == 52) ++notes; // note +12, on and off
+    }
+    CHECK(ks == 2);
+    CHECK(notes == 2);
+    CHECK(static_cast<int>(t[0]["note"]) == 5); // the keyswitch still comes first
+    auto bad = r.send(R"({"id":3,"cmd":"performer.events.schedule","name":"tp","events":[{"at":"now","type":"noteOn","note":120,"velocity":90}]})");
+    CHECK(!isOk(bad)); // 132 is outside 0..127
 }
