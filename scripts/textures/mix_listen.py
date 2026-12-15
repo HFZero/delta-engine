@@ -13,7 +13,7 @@ from lib import read_wav
 OUT = "/Users/work/DELTA-Agent-Lab/string-sections/listen/textures"
 SM = ["SM_En_Db", "SM_En_Vc", "SM_En_Vla", "SM_En_Vln2", "SM_En_Vln1"]
 G = {"fs_t": 7.0, "fs_tree": 10.5, "is_t": 2.5, "is_tree": -4.0,
-     "lh_close": 7.0, "ll_close": -1.5, "lh_tree": 0.5, "ll_tree": -3.5}
+     "lh_close": 5.0, "ll_close": -4.5, "lh_tree": -1.5, "ll_tree": -6.5}
 LIIK_WIDTH = 0.65
 db = lambda g: 10 ** (g / 20)
 
@@ -51,17 +51,17 @@ SWG = "Swell CC11 5 → 70 → 5 (3 s in, 3.5 s out): SM, then the technique (Tr
 V = [  # (file, group, label, signal)
     ("30_swell_sm_fs_st", SWG, "SM ord → Frozen Super Sul Tasto (+10.5 dB)", sseq(sw_sm, w(S, "FS_Lng_Sup_ST") * db(G["fs_tree"]))),
     ("31_swell_sm_fs_cltr", SWG, "SM ord → Frozen Col Legno Tratto (+10.5 dB)", sseq(sw_sm, w(S, "FS_Lng_CLTr") * db(G["fs_tree"]))),
-    ("32_swell_sm_liik_st", SWG, "SM ord → Liikkuva Sul Tasto (HS +0.5 / LS −3.5 dB)", sseq(sw_sm, sw_lk)),
+    ("32_swell_sm_liik_st", SWG, "SM ord → Liikkuva Sul Tasto (HS −1.5 / LS −6.5 dB)", sseq(sw_sm, sw_lk)),
     ("33_swell_sm_is", SWG, "SM ord → Intimate Long (−4 dB)", sseq(sw_sm, w(S, "IS_Lng") * db(G["is_tree"]))),
     ("20_seq_sm_fs_st", "SM ord → technique, one after another (Tree)", "SM ord → Frozen Super Sul Tasto (+10.5 dB)", seq(sm, fs_tree)),
     ("21_seq_sm_fs_cltr", "SM ord → technique, one after another (Tree)", "SM ord → Frozen Col Legno Tratto (+10.5 dB)", seq(sm, cl_tree)),
-    ("22_seq_sm_liik_st", "SM ord → technique, one after another (Tree)", "SM ord → Liikkuva Sul Tasto (HS +0.5 / LS −3.5 dB)", seq(sm, liik_tree)),
+    ("22_seq_sm_liik_st", "SM ord → technique, one after another (Tree)", "SM ord → Liikkuva Sul Tasto (HS −1.5 / LS −6.5 dB)", seq(sm, liik_tree)),
     ("23_seq_sm_is", "SM ord → technique, one after another (Tree)", "SM ord → Intimate Long (−4 dB)", seq(sm, is_tree)),
     ("01_sm_alone", "SM", "SM Ensemble alone (CC11 70)", sm),
     ("02_fs_supst_template", "Frozen vs Liikkuva (no SM)", "Frozen Super Sul Tasto, template mics, +7 dB", w(T, "FS_Lng_Sup_ST") * db(G["fs_t"])),
-    ("03_liik_st_close", "Frozen vs Liikkuva (no SM)", "Liikkuva Sul Tasto HS+LS, Close, HS +7 / LS -1.5 dB, width 0.65", liik_close),
+    ("03_liik_st_close", "Frozen vs Liikkuva (no SM)", "Liikkuva Sul Tasto HS+LS, Close, HS +5 / LS −4.5 dB, width 0.65", liik_close),
     ("04_fs_supst_tree", "Frozen vs Liikkuva (no SM)", "Frozen Super Sul Tasto, Tree only, +10.5 dB", w(R, "FS_Lng_Sup_ST") * db(G["fs_tree"])),
-    ("05_liik_st_tree", "Frozen vs Liikkuva (no SM)", "Liikkuva Sul Tasto HS+LS, Tree, HS +0.5 / LS -3.5 dB, width 0.65", liik_tree),
+    ("05_liik_st_tree", "Frozen vs Liikkuva (no SM)", "Liikkuva Sul Tasto HS+LS, Tree, HS −1.5 / LS −6.5 dB, width 0.65", liik_tree),
     ("06_fs_cltr_template", "Frozen vs Liikkuva (no SM)", "Frozen Col Legno Tratto, template mics, +7 dB (proportion check)", w(T, "FS_Lng_CLTr") * db(G["fs_t"])),
     ("07_sm_fs_template", "SM + texture, Close / template mics", "SM + Frozen Super Sul Tasto (+7 dB)", fit([sm, w(T, "FS_Lng_Sup_ST") * db(G["fs_t"])])),
     ("08_sm_fs_cltr_template", "SM + texture, Close / template mics", "SM + Frozen Col Legno Tratto (+7 dB)", fit([sm, w(T, "FS_Lng_CLTr") * db(G["fs_t"])])),

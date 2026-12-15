@@ -27,8 +27,8 @@ def sig(where, g):
         if g.startswith("LIIK"): return narrow(rd(f"{p['dir']}/{g}.out2.wav")), p["t0"]
         return rd(f"{p['dir']}/{g}.wav"), p["t0"]
     p = pas(where, g); return rd(f"{p['dir']}/master.wav"), p["t0"]
-GAIN = {"dry": {"FS_Lng_Sup_ST": 10.5, "FS_Lng_CLTr": 10.5, "LIIK_HS_ST_Close": 0.5, "LIIK_LS_ST_Close": -3.5},
-        "room": {"FS_Lng_Sup_ST": 10.5, "FS_Lng_CLTr": 10.5, "LIIK_HS_ST_Close": 7.0, "LIIK_LS_ST_Close": -1.5}}
+GAIN = {"dry": {"FS_Lng_Sup_ST": 10.5, "FS_Lng_CLTr": 10.5, "LIIK_HS_ST_Close": -1.5, "LIIK_LS_ST_Close": -6.5},
+        "room": {"FS_Lng_Sup_ST": 10.5, "FS_Lng_CLTr": 10.5, "LIIK_HS_ST_Close": 5.0, "LIIK_LS_ST_Close": -4.5}}
 VAR = [("fs_st", "Frozen Super Sul Tasto", ["FS_Lng_Sup_ST"], None), ("fs_cltr", "Frozen Col Legno Tratto", ["FS_Lng_CLTr"], None),
        ("liik_st", "Liikkuva Sul Tasto", ["LIIK_HS_ST_Close", "LIIK_LS_ST_Close"], None),
        ("is_0", "Intimate Long, 0 dB", ["IS_Lng"], 0.0), ("is_m4", "Intimate Long, −4 dB", ["IS_Lng"], -4.0)]
