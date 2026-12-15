@@ -215,6 +215,83 @@ TEST_CASE("acoustics: the render path does not allocate with acoustics enabled",
     CHECK(firstNonZero(l) != -1);
 }
 
+namespace
+{
+/** Four routed instruments with notes, acoustics on, the given number of render threads; returns the stereo output of `total` frames. */
+std::pair<std::vector<float>, std::vector<float>> renderWithReverb(int threads, int total, int block)
+{
+    Rig rig;
+    const char* tokens[] = { "A", "B", "C", "D" };
+    for (auto* t : tokens)
+        REQUIRE(isOk(rig.load(t)));
+    REQUIRE(isOk(rig.send(enableCmd)));
+    int k = 0;
+    for (auto* t : tokens)
+    {
+        REQUIRE(isOk(rig.send(juce::String(R"({"id":1,"cmd":"acoustics.source.set","token":")") + t + R"(","x":)" + juce::String(9.0 + k * 1.1) + R"(,"y":)"
+                              + juce::String(6.0 + k * 0.7) + R"(,"z":1.2,"az":180})")));
+        ++k;
+    }
+    settle(rig);
+    rig.engine.setRenderThreads(threads);
+    k = 0;
+    for (auto* t : tokens)
+        REQUIRE(isOk(rig.send(juce::String(R"({"id":1,"cmd":"events.schedule","token":")") + t + R"(","events":[{"at":"now","type":"noteOn","channel":1,"note":)"
+                              + juce::String(48 + 5 * k++) + R"(,"velocity":100}]})")));
+    std::vector<float> L, R;
+    rig.render(total, L, R, block);
+    return { L, R };
+}
+} // namespace
+
+TEST_CASE("acoustics: several render threads share the sources and give the same sound (stage B)", "[acoustics][render]")
+{
+    const auto serial = renderWithReverb(1, 24000, 128);
+    REQUIRE(rms(serial.first, 12000, 24000) > 1e-6);
+    for (int threads : { 2, 4 })
+    {
+        const auto par = renderWithReverb(threads, 24000, 128);
+        double worst = 0.0, ref = 0.0;
+        for (size_t i = 0; i < serial.first.size(); ++i)
+        {
+            worst = std::max({ worst, std::fabs(double(serial.first[i]) - double(par.first[i])), std::fabs(double(serial.second[i]) - double(par.second[i])) });
+            ref = std::max(ref, std::fabs(double(serial.first[i])));
+        }
+        INFO("threads " << threads << " worst difference " << worst << " of " << ref);
+        CHECK(worst < 1e-5 * ref);   // float summation order only
+    }
+}
+
+TEST_CASE("acoustics: the parallel reverb pass does not allocate on any thread", "[acoustics][render][realtime]")
+{
+    Rig rig;
+    for (auto* t : { "A", "B", "C" })
+        REQUIRE(isOk(rig.load(t)));
+    REQUIRE(isOk(rig.send(enableCmd)));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"A","position":"cellos"})")));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"B","x":10,"y":8,"z":1.2,"az":180})")));
+    REQUIRE(isOk(rig.send(R"({"id":1,"cmd":"acoustics.source.set","token":"C","x":11,"y":7,"z":1.2,"az":180})")));
+    settle(rig);
+    rig.engine.renderThreadPool().setWorkerStartHook([](void*, int) { g_countsForAnyThread = true; }, nullptr);
+    rig.engine.setRenderThreads(4);
+    for (auto* t : { "A", "B", "C" })
+        REQUIRE(isOk(rig.send(juce::String(R"({"id":1,"cmd":"events.schedule","token":")") + t + R"(","events":[{"at":"now","type":"noteOn","channel":1,"note":55,"velocity":100}]})")));
+    std::vector<float> l(512), r(512);
+    float* ch[2] = { l.data(), r.data() };
+    for (int i = 0; i < 8; ++i)
+        rig.engine.process(ch, 2, 128);
+    g_allocAnyThread.store(0);
+    g_trackAllThreads.store(true);
+    {
+        ScopedAllocTracking guard;
+        for (int i = 0; i < 300; ++i)
+            rig.engine.process(ch, 2, 128);
+        CHECK(guard.count() == 0);
+    }
+    g_trackAllThreads.store(false);
+    CHECK(g_allocAnyThread.load() == 0);
+}
+
 TEST_CASE("acoustics: sources can be added, moved and removed while audio renders", "[acoustics][stress]")
 {
     Rig rig(48000.0, 256);

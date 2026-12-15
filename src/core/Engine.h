@@ -101,6 +101,13 @@ public:
     virtual ~AcousticsSink() = default;
     virtual void process(const float* const* inL, const float* const* inR, int numIn, float* outL, float* outR,
                          int frames) noexcept = 0;
+    /** Optional parallel pass (stage B of docs/MULTICORE_RENDER.md), same inputs as process(). begin returns the number of
+        jobs T (>= 1) the engine must run as parallelRender(k, T), k = 0..T-1, each once, on any threads, and wait for;
+        then finish() writes the output like process(). A negative return = not possible (use process(); no finish).
+        All three are audio-thread calls and must not allocate, lock or wait. */
+    virtual int parallelBegin(const float* const*, const float* const*, int, int, int) noexcept { return -1; }
+    virtual void parallelRender(int, int) noexcept {}
+    virtual void parallelFinish(float*, float*) noexcept {}
     static constexpr int maxSources = 1024; // = DACOUST_LIVE_MAX_SOURCES
 };
 
