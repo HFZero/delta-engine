@@ -127,7 +127,10 @@ PerformerPart PerformerService::parsePart(const var& part, const juce::File& bas
         {
             level = profile["level_offset_db"];
             if (level.isObject())
-                level = level[part["variant"].toString()];
+            {
+                const juce::String variant = part["variant"].toString();
+                level = variant.isEmpty() ? var() : level[juce::Identifier(variant)];
+            }
         }
         if (level.isInt() || level.isInt64() || level.isDouble())
         {
