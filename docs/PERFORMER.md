@@ -131,3 +131,12 @@ no EQ, no per-technique gain). A texture library has one instrument per techniqu
 part tokens are the template part names (`FS_Lng_CLTr`, `IS_Pizz`, `LIK_Hi_Str_Harm`), and the states of those instruments must be loaded
 under exactly those tokens. A texture has no ordinario: the performer default is its first technique. Routing a section's notes to the
 texture performer as an extension of the section's techniques is not done here (open question in the PR).
+
+### Extensions (automatic routing to texture performers)
+
+A performer definition may list `"extensions": ["tex_fs", "tex_is", "tex_lik_hi"]` (names of other performers). A `noteOn` whose technique
+no part of the performer holds exactly, but an extension holds exactly, is sent to the first such extension, from the technique alone (Owner,
+2026-12-15); its `noteOff` follows it. Composer `cc` / `pitchBend` events reach the extensions too (translated by their profiles), and
+`performer.init` initialises them. The reply keeps the performer's own `routed`; the extensions' replies are under `extended`
+(`[{performer, reply}]`), `accepted` is the sum. Order of the list is the priority. Not routed: a technique nobody holds exactly (the
+performer's own fallback applies, as before).
