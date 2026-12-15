@@ -29,12 +29,13 @@ typeset -A SEAT; SEAT=(flute_1 flute oboe_1 oboe clarinet_1 clarinet bassoon_1 b
 # String sections sit on their seat as an extended source (a section of players, acoustics A21):
 # "width depth emitters" in metres; stereoIn true. Start values, to be tuned by ear.
 typeset -A EXTENT; EXTENT=(section_vln1 "3.5 2.5 3" section_vln2 "3 2.5 3" section_vla "2.5 2 2" section_vc "2.5 2 2" section_db "2 1.5 2")
-# Texture performers (one source each, the leader carries the whole performer) cover the arc of the five SM sections, in the
-# Elbphilharmonie hall coordinates: "x y z az width depth widthAxis emitters"; stereoIn true. Width 12.8 m = left edge of
-# violins I to right edge of basses along the arc chord (axis 81 deg), depth 5.8 m = front of violins I to back of violas/basses.
-# Measured on M1 2026-12-15 (DELTA-Agent-Lab string-sections/textures-seat): image edges and stereo width within the SM tutti spread.
-typeset -A TEXSEAT; TEXSEAT=(tex_fs "21.5 22.3 1.1 0 12.8 5.8 81 8" tex_is "21.5 22.3 1.1 0 12.8 5.8 81 8"
-  tex_lik_hi "21.5 22.3 1.1 0 12.8 5.8 81 8" tex_lik_lo "21.5 22.3 1.1 0 12.8 5.8 81 8")
+# Texture performers (one source each, the leader carries the whole performer), in the Elbphilharmonie hall coordinates:
+# "x y z az width depth widthAxis emitters"; stereoIn true. The high set (violins I / II, violas) spans those three sections
+# (9.3 x 4.7 m, axis 90 deg), the low set (cellos, basses: tex_fs_lo, tex_is_lo, tex_lik_lo) spans those two (4.9 x 3.0 m,
+# axis 57 deg); together they cover the edges of the SM sections (Owner 2026-12-15). Spans from the section seats and extents above.
+typeset -A TEXSEAT; TEXSEAT=(tex_fs "19.83 21.25 1.1 0 9.3 4.7 90 6" tex_is "19.83 21.25 1.1 0 9.3 4.7 90 6"
+  tex_lik_hi "19.83 21.25 1.1 0 9.3 4.7 90 6"
+  tex_fs_lo "21.84 27.29 0.95 0 4.9 3.0 57 4" tex_is_lo "21.84 27.29 0.95 0 4.9 3.0 57 4" tex_lik_lo "21.84 27.29 0.95 0 4.9 3.0 57 4")
 
 call(){ python3 /tmp/dfl/ec.py $SOCK "$1" 300 | cut -c1-120; }
 toks(){ python3 -c "import json,sys;print(' '.join(p['token'] for p in json.load(open(sys.argv[1]))['parts']))" $1; }

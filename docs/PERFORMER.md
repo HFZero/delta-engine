@@ -113,7 +113,7 @@ call `performer.init` after loading, as for the other run state) and reports wha
 
 | field (profile -> part override) | does | engine call |
 |---|---|---|
-| `level_offset_db` number, or `{variant: dB}` with the part's `variant` -> `level_offset_db` | one gain for the part, -24..12 dB | `instrument.trim.set` |
+| `level_offset_db` number, or `{variant: dB}` with the part's `variant` -> `level_offset_db` | one gain for the part, -24..24 dB | `instrument.trim.set` |
 | `mix.native.output_pair` -> `output_pair` | which stereo output of the plugin is the part's sound: 1 = main, 2.. = auxiliary pair (Kontakt `st.2`) | `instrument.output.set` |
 | `mix.width` -> `width` | stereo width (side x w) of that output | `instrument.output.set` |
 | `mix.native.parameters` -> `params` | plugin parameters (id -> 0..1) set at init, e.g. Spitfire mic faders 8 (Close) 0, 9 (Tree) 1 | `instrument.params.set` |

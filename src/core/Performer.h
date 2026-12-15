@@ -61,7 +61,7 @@ struct PerformerPart
     int gainState = -1;                // last part-gain CC11 value sent for the trim
     // Output stage of the part (profile `mix` / `level_offset_db`, or the same fields on the part definition), applied by
     // performer.init: instrument.trim.set, instrument.output.set and instrument.params.set (docs/PERFORMER.md, "Output stage").
-    std::optional<double> levelOffsetDb;   // engine output trim, -24..12 dB
+    std::optional<double> levelOffsetDb;   // engine output trim, -24..24 dB
     int outputPair = 1;                    // 1 = main output, 2.. = auxiliary pair (Tree of Liikkuva = 2)
     std::optional<double> width;           // side x width of the selected output
     std::vector<std::pair<juce::String, double>> pluginParams; // plugin parameter id -> normalised value (Spitfire mic faders)

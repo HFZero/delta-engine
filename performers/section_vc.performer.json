@@ -40,8 +40,8 @@
     }
   ],
   "extensions": [
-    "tex_fs",
-    "tex_is",
+    "tex_fs_lo",
+    "tex_is_lo",
     "tex_lik_lo"
   ]
 }

@@ -45,24 +45,20 @@ def part_profile(lib, tech, variant=None):
 INIT_CC = [{"controller": 11, "value": 127}]
 
 
-# Gain in the hall (2026-12-15, variant A of the in-hall level check, string-sections/textures-level): seated in the hall
-# (start-m1-performer.sh TEXSEAT) the textures sat 10-19 dB below the SM Ord. One gain per performer, as the library rule says
-# (no per-technique gain); it replaces the library gain. Frozen is held at the engine maximum (+12 dB). Part gains win over it:
-# Intimate pizzicato +3 dB, a compromise between violins (level with SM) and cellos (7.5 dB below SM). To be judged by ear.
-HALL_GAIN = {"tex_fs": 12.0, "tex_lik_hi": 6.5, "tex_lik_lo": -4.5}
-HALL_PART_GAIN = {"IS_Pizz": -1.0}
+# Gain in the hall per patch and register group (Owner 2026-12-15, variant C): scripts/texture_levels.json, derived from the
+# in-hall measurement by scripts/make_texture_levels.py. It replaces the library gain. The low sections (cellos, basses) play
+# their own Frozen / Intimate instances (performers tex_fs_lo / tex_is_lo, tokens FS_Lo_* / IS_Lo_*, states copied from the
+# FS_* / IS_* states); Liikkuva has its own High / Low patches.
+LEVELS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "texture_levels.json")))["groups"]
 
 
-def hall_gain(name, parts):
+def hall_gain(group, parts):
     for part in parts:
-        db = HALL_PART_GAIN.get(part["token"], HALL_GAIN.get(name))
-        if db is not None:
-            part["level_offset_db"] = db
+        part["level_offset_db"] = LEVELS[group]["tokens"][part["token"]]["level_offset_db"]
     return parts
 
 
 def performer(name, parts, init):
-    parts = hall_gain(name, parts)
     first = parts[0]["profile"]["techniques"][0]["path"]
     return {"name": name, "leader": parts[0]["token"], "channel": 1, "default": first, "parts": parts, "init": init}
 
@@ -80,8 +76,14 @@ INIT = [{"controller": 11, "value": 90}]
 
 for key, name in (("sfa_fstr", "tex_fs"), ("sfa_istr", "tex_is")):
     lib = load(f"{key}_texture.profile.json")
-    parts = [{"token": t["select"]["part"], "profile": part_profile(lib, t), "init_cc": INIT_CC} for t in lib["techniques"]]
-    write(performer(name, parts, INIT))
+    for group, suffix in (("hi", ""), ("lo", "_lo")):
+        parts = []
+        for t in lib["techniques"]:
+            token = t["select"]["part"]
+            if group == "lo":
+                token = token[:3] + "Lo_" + token[3:]
+            parts.append({"token": token, "profile": part_profile(lib, t), "init_cc": INIT_CC})
+        write(performer(name + suffix, hall_gain(group, parts), INIT))
 
 lik = load("lik_standalone_texture.profile.json")
 for variant, name in (("Hi", "tex_lik_hi"), ("Lo", "tex_lik_lo")):
@@ -93,4 +95,4 @@ for variant, name in (("Hi", "tex_lik_hi"), ("Lo", "tex_lik_lo")):
         pp = part_profile(lik, t, variant)
         pp["level_offset_db"] = lik["level_offset_db"][variant]
         parts.append({"token": token, "profile": pp, "init_cc": INIT_CC})
-    write(performer(name, parts, INIT))
+    write(performer(name, hall_gain(variant.lower(), parts), INIT))

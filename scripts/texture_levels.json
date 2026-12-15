@@ -1,0 +1,474 @@
+{
+ "source": "docs/measurements/texture_levels_{hi,lo}_2026-12-15.json, scripts/make_texture_levels.py",
+ "target_db": {
+  "long": -9.0,
+  "short": -9.0,
+  "pluck": 0.0
+ },
+ "groups": {
+  "hi": {
+   "section": "section_vln1",
+   "triad": [
+    67,
+    71,
+    74
+   ],
+   "reference_rms": {
+    "long": -25.3,
+    "short": -28.9,
+    "pluck": -38.4
+   },
+   "tokens": {
+    "FS_Harm_Trem": {
+     "kind": "long",
+     "measured_db": -9.6,
+     "gain_then": 10.5,
+     "level_offset_db": 11.1
+    },
+    "FS_Lng_CLTr": {
+     "kind": "long",
+     "measured_db": -17.7,
+     "gain_then": 10.5,
+     "level_offset_db": 19.2
+    },
+    "FS_Lng_Flt_CS": {
+     "kind": "long",
+     "measured_db": -7.1,
+     "gain_then": 10.5,
+     "level_offset_db": 8.6
+    },
+    "FS_Lng_NRos": {
+     "kind": "long",
+     "measured_db": -12.5,
+     "gain_then": 10.5,
+     "level_offset_db": 14.0
+    },
+    "FS_Lng_ST2Flt": {
+     "kind": "long",
+     "measured_db": -9.0,
+     "gain_then": 10.5,
+     "level_offset_db": 10.5
+    },
+    "FS_Lng_ST2SP": {
+     "kind": "long",
+     "measured_db": -8.2,
+     "gain_then": 10.5,
+     "level_offset_db": 9.7
+    },
+    "FS_Lng_Sup_ST": {
+     "kind": "long",
+     "measured_db": -12.5,
+     "gain_then": 10.5,
+     "level_offset_db": 14.0
+    },
+    "FS_Sht_Br_ST": {
+     "kind": "short",
+     "measured_db": -15.1,
+     "gain_then": 10.5,
+     "level_offset_db": 16.6
+    },
+    "FS_Sht_Br_Spicc_CS": {
+     "kind": "short",
+     "measured_db": -9.7,
+     "gain_then": 10.5,
+     "level_offset_db": 11.2
+    },
+    "FS_Sht_CL": {
+     "kind": "short",
+     "measured_db": -20.3,
+     "gain_then": 10.5,
+     "level_offset_db": 13.9,
+     "note": "kept library proportion (median gain of its kind)"
+    },
+    "FS_Sht_MandPlk": {
+     "kind": "pluck",
+     "measured_db": -1.6,
+     "gain_then": 10.5,
+     "level_offset_db": 12.1
+    },
+    "FS_Trem_CS_SP": {
+     "kind": "long",
+     "measured_db": -15.5,
+     "gain_then": 10.5,
+     "level_offset_db": 17.0
+    },
+    "IS_Lng": {
+     "kind": "long",
+     "measured_db": -7.4,
+     "gain_then": -4.0,
+     "level_offset_db": -5.6
+    },
+    "IS_Lng_CS": {
+     "kind": "long",
+     "measured_db": -10.4,
+     "gain_then": -4.0,
+     "level_offset_db": -2.6
+    },
+    "IS_Lng_Flt": {
+     "kind": "long",
+     "measured_db": -20.0,
+     "gain_then": -4.0,
+     "level_offset_db": 7.0
+    },
+    "IS_Lng_Half": {
+     "kind": "long",
+     "measured_db": -10.7,
+     "gain_then": -4.0,
+     "level_offset_db": -2.3
+    },
+    "IS_Lng_Harm": {
+     "kind": "long",
+     "measured_db": -27.6,
+     "gain_then": -4.0,
+     "level_offset_db": -2.5,
+     "note": "kept library proportion (median gain of its kind)"
+    },
+    "IS_Pizz": {
+     "kind": "pluck",
+     "measured_db": -1.2,
+     "gain_then": -4.0,
+     "level_offset_db": -2.8
+    },
+    "IS_Sht": {
+     "kind": "short",
+     "measured_db": -5.5,
+     "gain_then": -4.0,
+     "level_offset_db": -7.5
+    },
+    "IS_Sht_CL": {
+     "kind": "short",
+     "measured_db": -28.7,
+     "gain_then": -4.0,
+     "level_offset_db": -5.0,
+     "note": "kept library proportion (median gain of its kind)"
+    },
+    "IS_Sht_CS": {
+     "kind": "short",
+     "measured_db": -10.5,
+     "gain_then": -4.0,
+     "level_offset_db": -2.5
+    },
+    "LIK_Hi_Str_Harm": {
+     "kind": "long",
+     "measured_db": -18.4,
+     "gain_then": -1.5,
+     "level_offset_db": 7.2,
+     "note": "kept library proportion (median gain of its kind)"
+    },
+    "LIK_Hi_Str_Molto_Flaut": {
+     "kind": "long",
+     "measured_db": -17.7,
+     "gain_then": -1.5,
+     "level_offset_db": 7.2
+    },
+    "LIK_Hi_Str_Molto_Flaut_Bowed_Vibrato": {
+     "kind": "long",
+     "measured_db": -14.7,
+     "gain_then": -1.5,
+     "level_offset_db": 4.2
+    },
+    "LIK_Hi_Str_Molto_SP_Bowed_Vibrato": {
+     "kind": "long",
+     "measured_db": -16.9,
+     "gain_then": -1.5,
+     "level_offset_db": 6.4
+    },
+    "LIK_Hi_Str_Molto_SP_Trem": {
+     "kind": "long",
+     "measured_db": -18.6,
+     "gain_then": -1.5,
+     "level_offset_db": 8.1
+    },
+    "LIK_Hi_Str_Molto_ST_Trem": {
+     "kind": "long",
+     "measured_db": -16.2,
+     "gain_then": -1.5,
+     "level_offset_db": 5.7
+    },
+    "LIK_Hi_Str_Octv_Sweep": {
+     "kind": "long",
+     "measured_db": -15.2,
+     "gain_then": -1.5,
+     "level_offset_db": 4.7
+    },
+    "LIK_Hi_Str_Plk_Alt": {
+     "kind": "pluck",
+     "measured_db": -10.8,
+     "gain_then": -1.5,
+     "level_offset_db": 9.3
+    },
+    "LIK_Hi_Str_Ric_Soundscape": {
+     "kind": "long",
+     "measured_db": -21.8,
+     "gain_then": -1.5,
+     "level_offset_db": 11.3
+    },
+    "LIK_Hi_Str_SirenFX": {
+     "kind": "long",
+     "measured_db": -15.3,
+     "gain_then": -1.5,
+     "level_offset_db": 4.8
+    },
+    "LIK_Hi_Str_Spic_Soundscape": {
+     "kind": "long",
+     "measured_db": -21.3,
+     "gain_then": -1.5,
+     "level_offset_db": 10.8
+    },
+    "LIK_Hi_Str_SP": {
+     "kind": "long",
+     "measured_db": -18.2,
+     "gain_then": -1.5,
+     "level_offset_db": 7.7
+    },
+    "LIK_Hi_Str_ST": {
+     "kind": "long",
+     "measured_db": -17.5,
+     "gain_then": -1.5,
+     "level_offset_db": 7.0
+    },
+    "LIK_Hi_Str_Trem_Soundscape": {
+     "kind": "long",
+     "measured_db": -21.4,
+     "gain_then": -1.5,
+     "level_offset_db": 10.9
+    },
+    "LIK_Hi_Str_Var_Trem": {
+     "kind": "long",
+     "measured_db": -18.6,
+     "gain_then": -1.5,
+     "level_offset_db": 8.1
+    }
+   }
+  },
+  "lo": {
+   "section": "section_vc",
+   "triad": [
+    48,
+    52,
+    55
+   ],
+   "reference_rms": {
+    "long": -29.9,
+    "short": -32.9,
+    "pluck": -32.8
+   },
+   "tokens": {
+    "FS_Lo_Harm_Trem": {
+     "kind": "long",
+     "measured_db": -3.2,
+     "gain_then": 10.5,
+     "level_offset_db": 4.7
+    },
+    "FS_Lo_Lng_CLTr": {
+     "kind": "long",
+     "measured_db": -10.0,
+     "gain_then": 10.5,
+     "level_offset_db": 11.5
+    },
+    "FS_Lo_Lng_Flt_CS": {
+     "kind": "long",
+     "measured_db": -5.1,
+     "gain_then": 10.5,
+     "level_offset_db": 6.6
+    },
+    "FS_Lo_Lng_NRos": {
+     "kind": "long",
+     "measured_db": -5.5,
+     "gain_then": 10.5,
+     "level_offset_db": 7.0
+    },
+    "FS_Lo_Lng_ST2Flt": {
+     "kind": "long",
+     "measured_db": -5.6,
+     "gain_then": 10.5,
+     "level_offset_db": 7.1
+    },
+    "FS_Lo_Lng_ST2SP": {
+     "kind": "long",
+     "measured_db": -5.8,
+     "gain_then": 10.5,
+     "level_offset_db": 7.3
+    },
+    "FS_Lo_Lng_Sup_ST": {
+     "kind": "long",
+     "measured_db": -8.0,
+     "gain_then": 10.5,
+     "level_offset_db": 9.5
+    },
+    "FS_Lo_Sht_Br_ST": {
+     "kind": "short",
+     "measured_db": -14.5,
+     "gain_then": 10.5,
+     "level_offset_db": 16.0
+    },
+    "FS_Lo_Sht_Br_Spicc_CS": {
+     "kind": "short",
+     "measured_db": -3.6,
+     "gain_then": 10.5,
+     "level_offset_db": 5.1
+    },
+    "FS_Lo_Sht_CL": {
+     "kind": "short",
+     "measured_db": -13.0,
+     "gain_then": 10.5,
+     "level_offset_db": 10.6,
+     "note": "kept library proportion (median gain of its kind)"
+    },
+    "FS_Lo_Sht_MandPlk": {
+     "kind": "pluck",
+     "measured_db": -4.9,
+     "gain_then": 10.5,
+     "level_offset_db": 15.4
+    },
+    "FS_Lo_Trem_CS_SP": {
+     "kind": "long",
+     "measured_db": -10.5,
+     "gain_then": 10.5,
+     "level_offset_db": 12.0
+    },
+    "IS_Lo_Lng": {
+     "kind": "long",
+     "measured_db": -2.4,
+     "gain_then": -4.0,
+     "level_offset_db": -10.6
+    },
+    "IS_Lo_Lng_CS": {
+     "kind": "long",
+     "measured_db": -3.4,
+     "gain_then": -4.0,
+     "level_offset_db": -9.6
+    },
+    "IS_Lo_Lng_Flt": {
+     "kind": "long",
+     "measured_db": -13.6,
+     "gain_then": -4.0,
+     "level_offset_db": 0.6
+    },
+    "IS_Lo_Lng_Half": {
+     "kind": "long",
+     "measured_db": -6.9,
+     "gain_then": -4.0,
+     "level_offset_db": -6.1
+    },
+    "IS_Lo_Lng_Harm": {
+     "kind": "long",
+     "measured_db": -110.3,
+     "gain_then": -4.0,
+     "level_offset_db": -7.8,
+     "note": "kept library proportion (median gain of its kind)"
+    },
+    "IS_Lo_Pizz": {
+     "kind": "pluck",
+     "measured_db": -6.1,
+     "gain_then": -4.0,
+     "level_offset_db": 2.1
+    },
+    "IS_Lo_Sht": {
+     "kind": "short",
+     "measured_db": -2.4,
+     "gain_then": -4.0,
+     "level_offset_db": -10.6
+    },
+    "IS_Lo_Sht_CL": {
+     "kind": "short",
+     "measured_db": -22.8,
+     "gain_then": -4.0,
+     "level_offset_db": -9.3,
+     "note": "kept library proportion (median gain of its kind)"
+    },
+    "IS_Lo_Sht_CS": {
+     "kind": "short",
+     "measured_db": -5.0,
+     "gain_then": -4.0,
+     "level_offset_db": -8.0
+    },
+    "LIK_Lo_Str_Harm": {
+     "kind": "long",
+     "measured_db": -24.5,
+     "gain_then": -6.5,
+     "level_offset_db": -4.2,
+     "note": "kept library proportion (median gain of its kind)"
+    },
+    "LIK_Lo_Str_Molto_Flaut": {
+     "kind": "long",
+     "measured_db": -10.9,
+     "gain_then": -6.5,
+     "level_offset_db": -4.6
+    },
+    "LIK_Lo_Str_Molto_Flaut_Bowed_Vibrato": {
+     "kind": "long",
+     "measured_db": -10.3,
+     "gain_then": -6.5,
+     "level_offset_db": -5.2
+    },
+    "LIK_Lo_Str_Molto_SP_Bowed_Vibrato": {
+     "kind": "long",
+     "measured_db": -11.0,
+     "gain_then": -6.5,
+     "level_offset_db": -4.5
+    },
+    "LIK_Lo_Str_Molto_SP_Trem": {
+     "kind": "long",
+     "measured_db": -11.9,
+     "gain_then": -6.5,
+     "level_offset_db": -3.6
+    },
+    "LIK_Lo_Str_Molto_ST_Trem": {
+     "kind": "long",
+     "measured_db": -11.3,
+     "gain_then": -6.5,
+     "level_offset_db": -4.2
+    },
+    "LIK_Lo_Str_Plk_Alt": {
+     "kind": "pluck",
+     "measured_db": -20.3,
+     "gain_then": -6.5,
+     "level_offset_db": 13.8
+    },
+    "LIK_Lo_Str_Ric_Soundscape": {
+     "kind": "long",
+     "measured_db": -15.9,
+     "gain_then": -6.5,
+     "level_offset_db": 0.4
+    },
+    "LIK_Lo_Str_SirenFX": {
+     "kind": "long",
+     "measured_db": -11.5,
+     "gain_then": -6.5,
+     "level_offset_db": -4.0
+    },
+    "LIK_Lo_Str_Spic_Soundscape": {
+     "kind": "long",
+     "measured_db": -13.6,
+     "gain_then": -6.5,
+     "level_offset_db": -1.9
+    },
+    "LIK_Lo_Str_SP": {
+     "kind": "long",
+     "measured_db": -15.3,
+     "gain_then": -6.5,
+     "level_offset_db": -0.2
+    },
+    "LIK_Lo_Str_ST": {
+     "kind": "long",
+     "measured_db": -10.7,
+     "gain_then": -6.5,
+     "level_offset_db": -4.8
+    },
+    "LIK_Lo_Str_Trem_Soundscape": {
+     "kind": "long",
+     "measured_db": -10.7,
+     "gain_then": -6.5,
+     "level_offset_db": -4.8
+    },
+    "LIK_Lo_Str_Var_Trem": {
+     "kind": "long",
+     "measured_db": -11.2,
+     "gain_then": -6.5,
+     "level_offset_db": -4.3
+    }
+   }
+  }
+ }
+}

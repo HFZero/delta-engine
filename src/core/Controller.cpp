@@ -206,8 +206,8 @@ var Controller::trimSet(const String& token, const var& params)
     const auto db = pr::optNumber(params, "db");
     if (!db)
         pr::fail(pr::err::missingField, "missing field 'db'");
-    if (!(*db >= -24.0 && *db <= 12.0))
-        pr::fail(pr::err::invalidField, "'db' must be in -24..12");
+    if (!(*db >= -24.0 && *db <= 24.0))
+        pr::fail(pr::err::invalidField, "'db' must be in -24..24");
     std::lock_guard<std::mutex> lock(mutex);
     auto it = entries.find(token);
     if (it == entries.end() || it->second.instrument == nullptr)

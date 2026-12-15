@@ -137,8 +137,8 @@ PerformerPart PerformerService::parsePart(const var& part, const juce::File& bas
         if (level.isInt() || level.isInt64() || level.isDouble())
         {
             const double db = static_cast<double>(level);
-            if (!(db >= -24.0 && db <= 12.0))
-                pr::fail(pr::err::invalidField, "part '" + out.token + "': level_offset_db must be in -24..12");
+            if (!(db >= -24.0 && db <= 24.0))
+                pr::fail(pr::err::invalidField, "part '" + out.token + "': level_offset_db must be in -24..24");
             out.levelOffsetDb = db;
         }
         var width = part["width"];
