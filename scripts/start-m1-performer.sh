@@ -35,6 +35,7 @@ typeset -A EXTENT; EXTENT=(section_vln1 "3.5 2.5 3" section_vln2 "3 2.5 3" secti
 # axis 57 deg); together they cover the edges of the SM sections (Owner 2026-12-15). Spans from the section seats and extents above.
 typeset -A TEXSEAT; TEXSEAT=(tex_fs "19.83 21.25 1.1 0 9.3 4.7 90 6" tex_is "19.83 21.25 1.1 0 9.3 4.7 90 6"
   tex_lik_hi "19.83 21.25 1.1 0 9.3 4.7 90 6"
+  tex_is_bs "22.505 28.31 1.2 0 2.0 1.5 90 2"
   tex_fs_lo "21.84 27.29 0.95 0 4.9 3.0 57 4" tex_is_lo "21.84 27.29 0.95 0 4.9 3.0 57 4" tex_lik_lo "21.84 27.29 0.95 0 4.9 3.0 57 4")
 
 call(){ python3 /tmp/dfl/ec.py $SOCK "$1" 300 | cut -c1-120; }
