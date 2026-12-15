@@ -170,6 +170,13 @@ PerformerPart PerformerService::parsePart(const var& part, const juce::File& bas
                     pr::fail(pr::err::invalidField, "part '" + out.token + "': params values must be 0..1 (parameter " + nv.name.toString() + ")");
                 out.pluginParams.emplace_back(nv.name.toString(), v);
             }
+        if (part["init_cc"].isArray())
+            for (auto& e : *part["init_cc"].getArray())
+            {
+                const int c = static_cast<int>(pr::requireInt(e, "controller", 0, 127));
+                const int v = static_cast<int>(pr::requireInt(e, "value", 0, 127));
+                out.initCc.emplace_back(c, v);
+            }
         var range = part["dynamics_range"];
         if (range.isVoid() && mix.isObject())
             range = mix["dynamics_cc1_range"];
@@ -527,6 +534,7 @@ var PerformerService::init(const String& name)
             init(e);
     }
     var initEvents;
+    juce::Array<var> partInit; // raw per-part init CCs (`init_cc`: e.g. Kontakt expression CC11 that the CC11 -> CC1 translation never sends)
     StringArray outputWarnings;
     auto withWarnings = [&](var body) {
         if (!outputWarnings.isEmpty())
@@ -554,11 +562,16 @@ var PerformerService::init(const String& name)
         p.route.clear();
         p.currentTechnique = p.defaultTechnique;
         initEvents = p.init;
+        for (auto& part : p.parts)
+            for (auto& [c, v] : part.initCc)
+                partInit.add(pr::makeObject({ { "type", "cc" }, { "at", "now" }, { "part", part.token }, { "controller", c }, { "value", v } }));
     }
-    if (!initEvents.isArray() || initEvents.getArray()->isEmpty())
+    const bool anyInit = initEvents.isArray() && !initEvents.getArray()->isEmpty();
+    if (!anyInit && partInit.isEmpty())
         return withWarnings(pr::makeObject({ { "name", name }, { "sent", 0 } }));
-    juce::Array<var> events;
-    for (auto& e : *initEvents.getArray())
+    juce::Array<var> events = partInit;
+    if (anyInit)
+      for (auto& e : *initEvents.getArray())
         events.add(pr::makeObject({ { "type", "cc" }, { "at", "now" }, { "controller", e["controller"] }, { "value", e["value"] } }));
     const auto r = scheduleEvents(name, var(events)); // same translation as live events
     return withWarnings(pr::makeObject({ { "name", name }, { "sent", events.size() }, { "accepted", r["accepted"] } }));

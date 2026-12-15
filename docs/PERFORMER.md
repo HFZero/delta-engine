@@ -140,3 +140,5 @@ no part of the performer holds exactly, but an extension holds exactly, is sent 
 `performer.init` initialises them. The reply keeps the performer's own `routed`; the extensions' replies are under `extended`
 (`[{performer, reply}]`), `accepted` is the sum. Order of the list is the priority. Not routed: a technique nobody holds exactly (the
 performer's own fallback applies, as before).
+
+Part `init_cc` (`[{controller,value}]`, on the part definition): raw CCs that `performer.init` sends to that part only. The texture performers use it for CC11 = 127: the CC11 -> CC1 translation never sends CC11, and template states of Kontakt / Spitfire instruments can carry a very low expression value (Liikkuva parts played about 40 dB too quiet, found on the Mac 2026-12-15).

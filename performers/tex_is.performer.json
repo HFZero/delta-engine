@@ -52,7 +52,13 @@
      }
     ],
     "level_offset_db": -4.0
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "IS_Lng_CS",
@@ -102,7 +108,13 @@
      }
     ],
     "level_offset_db": -4.0
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "IS_Lng_Flt",
@@ -152,7 +164,13 @@
      }
     ],
     "level_offset_db": -4.0
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "IS_Lng_Half",
@@ -202,7 +220,13 @@
      }
     ],
     "level_offset_db": -4.0
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "IS_Lng_Harm",
@@ -252,7 +276,13 @@
      }
     ],
     "level_offset_db": -4.0
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "IS_Pizz",
@@ -302,7 +332,13 @@
      }
     ],
     "level_offset_db": -4.0
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "IS_Sht",
@@ -352,7 +388,13 @@
      }
     ],
     "level_offset_db": -4.0
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "IS_Sht_CL",
@@ -402,7 +444,13 @@
      }
     ],
     "level_offset_db": -4.0
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "IS_Sht_CS",
@@ -452,7 +500,13 @@
      }
     ],
     "level_offset_db": -4.0
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   }
  ],
  "init": [

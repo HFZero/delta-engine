@@ -64,6 +64,7 @@ struct PerformerPart
     int outputPair = 1;                    // 1 = main output, 2.. = auxiliary pair (Tree of Liikkuva = 2)
     std::optional<double> width;           // side x width of the selected output
     std::vector<std::pair<juce::String, double>> pluginParams; // plugin parameter id -> normalised value (Spitfire mic faders)
+    std::vector<std::pair<int, int>> initCc; // part definition `init_cc` [{controller,value}]: raw CCs sent to this part only by performer.init
     int dynLo = 0, dynHi = 127;            // composer CC11 0..127 is mapped linearly onto this range of the dynamics CC
     int held = 0;                      // notes on this part that have not been released
     int slot = -1;                     // engine slot (refreshed on every call)

@@ -52,7 +52,13 @@
      }
     ],
     "level_offset_db": 10.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "FS_Lng_CLTr",
@@ -102,7 +108,13 @@
      }
     ],
     "level_offset_db": 10.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "FS_Lng_Flt_CS",
@@ -152,7 +164,13 @@
      }
     ],
     "level_offset_db": 10.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "FS_Lng_NRos",
@@ -202,7 +220,13 @@
      }
     ],
     "level_offset_db": 10.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "FS_Lng_ST2Flt",
@@ -252,7 +276,13 @@
      }
     ],
     "level_offset_db": 10.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "FS_Lng_ST2SP",
@@ -302,7 +332,13 @@
      }
     ],
     "level_offset_db": 10.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "FS_Lng_Sup_ST",
@@ -352,7 +388,13 @@
      }
     ],
     "level_offset_db": 10.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "FS_Sht_Br_ST",
@@ -402,7 +444,13 @@
      }
     ],
     "level_offset_db": 10.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "FS_Sht_Br_Spicc_CS",
@@ -452,7 +500,13 @@
      }
     ],
     "level_offset_db": 10.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "FS_Sht_CL",
@@ -502,7 +556,13 @@
      }
     ],
     "level_offset_db": 10.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "FS_Sht_MandPlk",
@@ -552,7 +612,13 @@
      }
     ],
     "level_offset_db": 10.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "FS_Trem_CS_SP",
@@ -602,7 +668,13 @@
      }
     ],
     "level_offset_db": 10.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   }
  ],
  "init": [

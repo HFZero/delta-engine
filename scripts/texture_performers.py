@@ -40,6 +40,11 @@ def part_profile(lib, tech, variant=None):
     return p
 
 
+# Kontakt / Spitfire expression (CC11) must be at full level: template states may carry a low value and the CC11 -> CC1 translation never
+# sends CC11 (found on the Mac 2026-12-15: Liikkuva parts played about 40 dB too quiet).
+INIT_CC = [{"controller": 11, "value": 127}]
+
+
 def performer(name, parts, init):
     first = parts[0]["profile"]["techniques"][0]["path"]
     return {"name": name, "leader": parts[0]["token"], "channel": 1, "default": first, "parts": parts, "init": init}
@@ -58,7 +63,7 @@ INIT = [{"controller": 11, "value": 90}]
 
 for key, name in (("sfa_fstr", "tex_fs"), ("sfa_istr", "tex_is")):
     lib = load(f"{key}_texture.profile.json")
-    parts = [{"token": t["select"]["part"], "profile": part_profile(lib, t)} for t in lib["techniques"]]
+    parts = [{"token": t["select"]["part"], "profile": part_profile(lib, t), "init_cc": INIT_CC} for t in lib["techniques"]]
     write(performer(name, parts, INIT))
 
 lik = load("lik_standalone_texture.profile.json")
@@ -70,5 +75,5 @@ for variant, name in (("Hi", "tex_lik_hi"), ("Lo", "tex_lik_lo")):
             continue  # a patch that exists in the other group only (Octv_Sweep is High only)
         pp = part_profile(lik, t, variant)
         pp["level_offset_db"] = lik["level_offset_db"][variant]
-        parts.append({"token": token, "profile": pp})
+        parts.append({"token": token, "profile": pp, "init_cc": INIT_CC})
     write(performer(name, parts, INIT))

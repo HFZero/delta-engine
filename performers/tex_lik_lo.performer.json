@@ -53,7 +53,13 @@
      }
     ],
     "level_offset_db": -6.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "LIK_Lo_Str_Molto_Flaut",
@@ -104,7 +110,13 @@
      }
     ],
     "level_offset_db": -6.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "LIK_Lo_Str_Molto_Flaut_Bowed_Vibrato",
@@ -155,7 +167,13 @@
      }
     ],
     "level_offset_db": -6.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "LIK_Lo_Str_Molto_SP_Bowed_Vibrato",
@@ -206,7 +224,13 @@
      }
     ],
     "level_offset_db": -6.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "LIK_Lo_Str_Molto_SP_Trem",
@@ -257,7 +281,13 @@
      }
     ],
     "level_offset_db": -6.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "LIK_Lo_Str_Molto_ST_Trem",
@@ -308,7 +338,13 @@
      }
     ],
     "level_offset_db": -6.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "LIK_Lo_Str_Plk_Alt",
@@ -359,7 +395,13 @@
      }
     ],
     "level_offset_db": -6.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "LIK_Lo_Str_Ric_Soundscape",
@@ -410,7 +452,13 @@
      }
     ],
     "level_offset_db": -6.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "LIK_Lo_Str_SirenFX",
@@ -461,7 +509,13 @@
      }
     ],
     "level_offset_db": -6.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "LIK_Lo_Str_Spic_Soundscape",
@@ -512,7 +566,13 @@
      }
     ],
     "level_offset_db": -6.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "LIK_Lo_Str_SP",
@@ -563,7 +623,13 @@
      }
     ],
     "level_offset_db": -6.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "LIK_Lo_Str_ST",
@@ -614,7 +680,13 @@
      }
     ],
     "level_offset_db": -6.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "LIK_Lo_Str_Trem_Soundscape",
@@ -665,7 +737,13 @@
      }
     ],
     "level_offset_db": -6.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   },
   {
    "token": "LIK_Lo_Str_Var_Trem",
@@ -716,7 +794,13 @@
      }
     ],
     "level_offset_db": -6.5
-   }
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
   }
  ],
  "init": [

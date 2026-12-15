@@ -444,3 +444,21 @@ TEST_CASE("performer: a technique only an extension performer holds goes there, 
     REQUIRE(s.size() == 3);
     for (auto& e : s) CHECK(static_cast<int>(e.hasProperty("note") ? static_cast<int>(e["note"]) : 60) == 60);
 }
+
+TEST_CASE("performer: init sends a part's init_cc raw, to that part only", "[performer][output]")
+{
+    Rig r;
+    auto sink = std::make_shared<Sink>();
+    r.hub.subscribe(sink, delta::topic::played);
+    two(r);
+    // `two` defined performer fl without init_cc; redefine with it on B only
+    REQUIRE(isOk(r.send(R"({"id":5,"cmd":"performer.define","name":"ic","leader":"B","parts":[
+      {"token":"B","init_cc":[{"controller":11,"value":127}],"profile":{"profile_id":"b","expression":{"dynamics":{"translate":{"from_cc":11,"to_cc":1,"forward_original":false}},"vibrato":null},
+       "techniques":[{"id":"ord","path":"Ord","support":"native","select":{"method":"always"}}]}}]})")));
+    REQUIRE(isOk(r.send(R"({"id":6,"cmd":"performer.init","name":"ic"})")));
+    flush(r);
+    const auto b = sink->played("B", 1);
+    REQUIRE(b.size() == 1);
+    CHECK(static_cast<int>(b[0]["controller"]) == 11);
+    CHECK(static_cast<int>(b[0]["value"]) == 127);
+}
