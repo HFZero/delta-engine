@@ -101,6 +101,13 @@ public:
     virtual ~AcousticsSink() = default;
     virtual void process(const float* const* inL, const float* const* inR, int numIn, float* outL, float* outR,
                          int frames) noexcept = 0;
+    /** Optional parallel pass (stage B of docs/MULTICORE_RENDER.md), same inputs as process(). begin returns the number of
+        jobs T (>= 1) the engine must run as parallelRender(k, T), k = 0..T-1, each once, on any threads, and wait for;
+        then finish() writes the output like process(). A negative return = not possible (use process(); no finish).
+        begin and finish run on the audio thread, parallelRender on the audio thread or a render pool worker; none may allocate, lock or wait. */
+    virtual int parallelBegin(const float* const*, const float* const*, int, int, int) noexcept { return -1; }
+    virtual void parallelRender(int, int) noexcept {}
+    virtual void parallelFinish(float*, float*) noexcept {}
     static constexpr int maxSources = 1024; // = DACOUST_LIVE_MAX_SOURCES
 };
 
@@ -280,6 +287,8 @@ public:
     /** Instrument blocks silenced because the plugin output was NaN / inf / absurd (all instruments, cumulative). */
     std::uint64_t nonFiniteInstrumentBlockCount() const { return nonFiniteInstrBlocks.load(std::memory_order_relaxed); }
     /** Acoustics blocks silenced because the sink output was NaN / inf / absurd (cumulative). */
+    /** Chunks whose reverb pass ran on the render pool (stage B; cumulative). */
+    std::uint64_t parallelAcousticsBlockCount() const { return parallelAcousticsBlocks.load(std::memory_order_relaxed); }
     std::uint64_t nonFiniteAcousticsBlockCount() const { return nonFiniteAcousticsBlocks.load(std::memory_order_relaxed); }
     /** Audio callbacks whose processing took longer than the buffer duration (cumulative). */
     std::uint64_t callbackOverrunCount() const { return callbackOverruns.load(std::memory_order_relaxed); }
@@ -451,7 +460,7 @@ private:
     std::atomic<int> sleepingNow { 0 };
     std::atomic<std::uint64_t> sleeps { 0 }, wakes { 0 };
 
-    std::atomic<std::uint64_t> fifoOverflow { 0 }, pendingOverflow { 0 }, staleEvents { 0 }, staleParamEvents { 0 }, lateEvents { 0 }, callbackOverruns { 0 }, nonFiniteInstrBlocks { 0 }, nonFiniteAcousticsBlocks { 0 };
+    std::atomic<std::uint64_t> fifoOverflow { 0 }, pendingOverflow { 0 }, staleEvents { 0 }, staleParamEvents { 0 }, lateEvents { 0 }, callbackOverruns { 0 }, nonFiniteInstrBlocks { 0 }, nonFiniteAcousticsBlocks { 0 }, parallelAcousticsBlocks { 0 };
 };
 
 } // namespace delta

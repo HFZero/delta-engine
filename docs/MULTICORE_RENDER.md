@@ -26,8 +26,11 @@ Render stages inside one chunk:
 2. **Parallel:** job = one instrument: `renderBlock` (plugin, NaN guard, trim) + `updateSleep`. Everything a job
    touches is owned by that instrument (scratch buffer, MIDI buffer, sleep state) or is an atomic counter.
 3. **Serial, audio thread (unchanged order):** latency probe per slot (it has shared `armed[]` state), mix-group
-   sums, routing, acoustics sink, master, capture. Summation order stays fixed, so **output is bit-identical to the
-   serial render**; this is the main test.
+   sums, routing, master, capture. Summation order stays fixed, so **output is bit-identical to the
+   serial render**; this is the main test. Exception (stage B, 2026-12-15): the acoustics sink. With more than one thread its
+   per-source work (Direct, Early, late send) is shared over the pool (`AcousticsSink::parallelBegin / parallelRender /
+   parallelFinish`, delta-acoustics live 1.8.0); the shared late field and the mic mix stay serial in finish. One thread is
+   bit-identical; with several the reverb output differs by float summation order only (about -140 dB), tested.
 
 Pool:
 

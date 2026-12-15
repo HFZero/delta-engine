@@ -865,7 +865,24 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
                 pl[i] = srcL[i] != nullptr ? srcL[i] + p0 : nullptr;
                 pr[i] = srcR[i] != nullptr ? srcR[i] + p0 : nullptr;
             }
-            sink->process(pl, pr, numSrc, accL, accR, m);
+            // Stage B: with several render threads the per-source work of the reverb is shared out; the shared late field and
+            // the mix stay serial in finish(). One thread (or a library without the pass): the plain call, as before.
+            const int threads = renderPool.threads();
+            int jobs = threads > 1 ? sink->parallelBegin(pl, pr, numSrc, m, threads) : -1;
+            if (jobs >= 0)
+            {
+                struct AcousticsContext { AcousticsSink* sink; int jobs; } ac { sink, jobs };
+                renderPool.run(
+                    [](void* ctx, int job) noexcept {
+                        auto& c = *static_cast<AcousticsContext*>(ctx);
+                        c.sink->parallelRender(job, c.jobs);
+                    },
+                    &ac, jobs);
+                sink->parallelFinish(accL, accR);
+                parallelAcousticsBlocks.fetch_add(1, std::memory_order_relaxed);
+            }
+            else
+                sink->process(pl, pr, numSrc, accL, accR, m);
             if (!blockIsSane(accL, m) || !blockIsSane(accR, m))
             {
                 // The reverb produced NaN / inf (the library also clears its own state): this piece is silent.
