@@ -55,6 +55,28 @@ for g in ("hi", "lo"):
         gains = {(t[:3] + "Lo_" + t[3:] if lib(t) in ("FS", "IS") else t): v for t, v in gains.items()}
     out["groups"][g] = {"section": m["section"], "triad": m["triad"], "reference_rms": ref,
                         "tokens": {t: v for t, v in gains.items() if not (g == "hi" and t.startswith("LIK_Lo"))}}
+# Pass 2: the textures measured again in a test engine with these gains and the split seats (high set over violins I / II and
+# violas, low set over cellos and basses; start-m1-performer.sh TEXSEAT). Each patch is moved by the remaining error.
+SEATED = os.path.join(HERE, "..", "docs", "measurements", "texture_levels_{}_seated1_2026-12-15.json")
+for g in ("hi", "lo"):
+    if not os.path.exists(SEATED.format(g)):
+        continue
+    m = json.load(open(SEATED.format(g)))
+    ref = {r["kind"]: r["rms"] for r in m["res"] if r["perf"] == "ref"}
+    toks = out["groups"][g]["tokens"]
+    for r in m["res"]:
+        v = toks.get(r["token"])
+        if r["perf"].startswith("ref") or v is None:
+            continue
+        d = r["rms"] - ref[r["kind"]]
+        v["seated1_db"] = round(d, 1)
+        if "note" not in v:
+            v["level_offset_db"] = round(max(-24.0, min(24.0, v["level_offset_db"] + TARGET[r["kind"]] - d)), 1)
+    for tok, v in toks.items():
+        if v.get("note", "").startswith("kept"):
+            sib = [w["level_offset_db"] for t, w in toks.items() if lib(t) == lib(tok) and w["kind"] == v["kind"] and "note" not in w]
+            if sib:
+                v["level_offset_db"] = round(statistics.median(sib), 1)
 with open(os.path.join(HERE, "texture_levels.json"), "w") as f:
     json.dump(out, f, indent=1)
     f.write("\n")
