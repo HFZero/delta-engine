@@ -58,7 +58,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 12.0
   },
   {
    "token": "FS_Lng_CLTr",
@@ -114,7 +115,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 12.0
   },
   {
    "token": "FS_Lng_Flt_CS",
@@ -170,7 +172,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 12.0
   },
   {
    "token": "FS_Lng_NRos",
@@ -226,7 +229,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 12.0
   },
   {
    "token": "FS_Lng_ST2Flt",
@@ -282,7 +286,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 12.0
   },
   {
    "token": "FS_Lng_ST2SP",
@@ -338,7 +343,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 12.0
   },
   {
    "token": "FS_Lng_Sup_ST",
@@ -394,7 +400,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 12.0
   },
   {
    "token": "FS_Sht_Br_ST",
@@ -450,7 +457,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 12.0
   },
   {
    "token": "FS_Sht_Br_Spicc_CS",
@@ -506,7 +514,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 12.0
   },
   {
    "token": "FS_Sht_CL",
@@ -562,7 +571,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 12.0
   },
   {
    "token": "FS_Sht_MandPlk",
@@ -618,7 +628,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 12.0
   },
   {
    "token": "FS_Trem_CS_SP",
@@ -674,7 +685,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 12.0
   }
  ],
  "init": [

@@ -45,7 +45,24 @@ def part_profile(lib, tech, variant=None):
 INIT_CC = [{"controller": 11, "value": 127}]
 
 
+# Gain in the hall (2026-12-15, variant A of the in-hall level check, string-sections/textures-level): seated in the hall
+# (start-m1-performer.sh TEXSEAT) the textures sat 10-19 dB below the SM Ord. One gain per performer, as the library rule says
+# (no per-technique gain); it replaces the library gain. Frozen is held at the engine maximum (+12 dB). Part gains win over it:
+# Intimate pizzicato +3 dB, a compromise between violins (level with SM) and cellos (7.5 dB below SM). To be judged by ear.
+HALL_GAIN = {"tex_fs": 12.0, "tex_lik_hi": 6.5, "tex_lik_lo": -4.5}
+HALL_PART_GAIN = {"IS_Pizz": -1.0}
+
+
+def hall_gain(name, parts):
+    for part in parts:
+        db = HALL_PART_GAIN.get(part["token"], HALL_GAIN.get(name))
+        if db is not None:
+            part["level_offset_db"] = db
+    return parts
+
+
 def performer(name, parts, init):
+    parts = hall_gain(name, parts)
     first = parts[0]["profile"]["techniques"][0]["path"]
     return {"name": name, "leader": parts[0]["token"], "channel": 1, "default": first, "parts": parts, "init": init}
 
