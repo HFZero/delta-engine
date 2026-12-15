@@ -315,6 +315,13 @@ PerformerService::Parsed PerformerService::parse(const var& request) const
             (void) c;
         }
     r.performer.init = request["init"];
+    if (request["extensions"].isArray())
+        for (auto& e : *request["extensions"].getArray())
+        {
+            if (!e.isString() || !pr::isValidToken(e.toString()) || e.toString() == r.performer.name)
+                pr::fail(pr::err::invalidField, "'extensions' must list other performer names");
+            r.performer.extensions.add(e.toString());
+        }
     return r;
 }
 
@@ -500,6 +507,22 @@ var PerformerService::describe(const String& name)
 
 var PerformerService::init(const String& name)
 {
+    StringArray extensionNames;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        extensionNames = requireLocked(name).extensions;
+    }
+    for (auto& e : extensionNames) // texture libraries extend this performer: initialise them too (one level, so a cycle cannot loop)
+    {
+        bool plain = false;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            const auto it = performers.find(e);
+            plain = it != performers.end() && it->second.extensions.isEmpty();
+        }
+        if (plain)
+            init(e);
+    }
     var initEvents;
     StringArray outputWarnings;
     auto withWarnings = [&](var body) {
@@ -525,6 +548,7 @@ var PerformerService::init(const String& name)
             part.held = 0;
         }
         p.active.clear();
+        p.route.clear();
         p.currentTechnique = p.defaultTechnique;
         initEvents = p.init;
     }
@@ -599,6 +623,128 @@ PerformerService::Choice PerformerService::choose(const Performer& p, const Stri
 }
 
 var PerformerService::scheduleEvents(const String& name, const var& events)
+{
+    if (!events.isArray())
+        pr::fail(events.isVoid() ? pr::err::missingField : pr::err::invalidField, "'events' must be an array");
+    if (events.getArray()->size() > 4096)
+        pr::fail(pr::err::invalidField, "at most 4096 events per call");
+
+    // Extensions (texture libraries): a note whose technique no part of this performer holds exactly, but a listed extension
+    // performer does, goes to that performer, automatically from the technique alone (Owner 2026-12-15). Composer controllers
+    // reach the extensions too (one musician). Notes are paired with their noteOff through `route`, in receive order.
+    std::vector<std::pair<String, juce::Array<var>>> ext;
+    juce::Array<var> own, notes;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        auto& p = requireLocked(name);
+        if (p.extensions.isEmpty())
+        {
+            // fall through to the plain path below (unlocked)
+        }
+        else
+        {
+            for (auto& e : p.extensions)
+                if (performers.find(e) != performers.end())
+                    ext.emplace_back(e, juce::Array<var>());
+                else
+                    notes.add("extension performer '" + e + "' is not defined");
+            StringArray current = p.currentTechnique;
+            auto extList = [&](const String& n) -> juce::Array<var>& {
+                for (auto& [en, list] : ext)
+                    if (en == n)
+                        return list;
+                jassertfalse;
+                return ext.front().second;
+            };
+            for (const auto& ev : *events.getArray())
+            {
+                String target; // "" = own
+                try
+                {
+                    if (ev.isObject())
+                    {
+                        const auto type = ev["type"].toString();
+                        const int channel = static_cast<int>(pr::optInt(ev, "channel", 1, 16).value_or(p.channel));
+                        if (type == "technique")
+                        {
+                            current = tokenList(ev["technique"]);
+                            if (current.isEmpty())
+                                current = p.defaultTechnique;
+                        }
+                        else if (type == "noteOn")
+                        {
+                            const int n = static_cast<int>(pr::requireInt(ev, "note", 0, 127));
+                            const auto wanted = pr::has(ev, "technique") ? tokenList(ev["technique"]) : current;
+                            if (!choose(p, wanted, false, n).exact)
+                                for (auto& [en, list] : ext)
+                                    if (choose(performers.at(en), wanted, false, n).exact)
+                                    {
+                                        target = en;
+                                        break;
+                                    }
+                            p.route[(channel << 8) | n].push_back(target);
+                        }
+                        else if (type == "noteOff")
+                        {
+                            const int n = static_cast<int>(pr::requireInt(ev, "note", 0, 127));
+                            auto it = p.route.find((channel << 8) | n);
+                            if (it != p.route.end() && !it->second.empty())
+                            {
+                                target = it->second.front();
+                                it->second.erase(it->second.begin());
+                                if (it->second.empty())
+                                    p.route.erase(it);
+                            }
+                        }
+                        else if (type == "cc" || type == "pitchBend")
+                            for (auto& [en, list] : ext)
+                                if (!(pr::optString(ev, "part")))
+                                    list.add(ev);
+                    }
+                }
+                catch (pr::ProtocolError&)
+                {
+                    target = {}; // the plain path reports the malformed event
+                }
+                if (target.isEmpty())
+                    own.add(ev);
+                else
+                    extList(target).add(ev);
+            }
+        }
+    }
+    if (ext.empty())
+        return scheduleOwn(name, events);
+
+    var body = scheduleOwn(name, var(own));
+    juce::Array<var> extended;
+    int accepted = static_cast<int>(body["accepted"]);
+    for (auto& [en, list] : ext)
+    {
+        if (list.isEmpty())
+            continue;
+        try
+        {
+            const auto r = scheduleOwn(en, var(list));
+            accepted += static_cast<int>(r["accepted"]);
+            extended.add(pr::makeObject({ { "performer", en }, { "reply", r } }));
+        }
+        catch (pr::ProtocolError& e)
+        {
+            extended.add(pr::makeObject({ { "performer", en }, { "code", e.error.code }, { "message", e.error.message } }));
+        }
+    }
+    if (auto* o = body.getDynamicObject())
+    {
+        o->setProperty("accepted", accepted);
+        o->setProperty("extended", var(extended));
+        if (!notes.isEmpty())
+            o->setProperty("extensionWarnings", var(notes));
+    }
+    return body;
+}
+
+var PerformerService::scheduleOwn(const String& name, const var& events)
 {
     if (!events.isArray())
         pr::fail(events.isVoid() ? pr::err::missingField : pr::err::invalidField, "'events' must be an array");

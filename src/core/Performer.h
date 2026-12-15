@@ -79,6 +79,8 @@ struct Performer
     juce::StringArray currentTechnique; // set by {"type":"technique"} events (receive order)
     juce::var definition;              // as received (persisted)
     juce::var init;                    // composer CC events sent after define / performer.init
+    juce::StringArray extensions;      // definition `extensions`: performers (texture libraries) that extend this one's techniques
+    std::map<int, std::vector<juce::String>> route; // (channel << 8 | note) -> where each unreleased note went, receive order ("" = this performer)
     std::map<int, std::vector<std::uint32_t>> active; // (channel << 8 | note) -> stack of part masks, receive order
 };
 
@@ -98,6 +100,8 @@ public:
     juce::var init(const juce::String& name);
     /** Routes and schedules events; see docs/PERFORMER.md. */
     juce::var scheduleEvents(const juce::String& name, const juce::var& events);
+    /** The performer's own parts only (no extensions). */
+    juce::var scheduleOwn(const juce::String& name, const juce::var& events);
     /** Re-applies the mix groups of every performer (instruments may have moved slot). Cheap; called by the commands. */
     void sync();
 

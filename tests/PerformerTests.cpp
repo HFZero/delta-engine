@@ -412,3 +412,35 @@ TEST_CASE("instrument.output.set is validated and reports the active pair", "[en
     CHECK_FALSE(isOk(r.send(R"({"id":4,"cmd":"instrument.output.set","token":"T","pair":0})")));
     CHECK_FALSE(isOk(r.send(R"({"id":5,"cmd":"instrument.output.set","token":"nope","pair":2})")));
 }
+
+TEST_CASE("performer: a technique only an extension performer holds goes there, with its noteOff", "[performer][extensions]")
+{
+    Rig r;
+    auto sink = std::make_shared<Sink>();
+    r.hub.subscribe(sink, delta::topic::played);
+    REQUIRE(isOk(r.load("S")));
+    REQUIRE(isOk(r.load("X")));
+    const char* prof = R"("profile":{"profile_id":"p","expression":{"dynamics":{"translate":{"from_cc":11,"to_cc":11,"forward_original":false}},"vibrato":null},
+      "techniques":[{"id":"%s","path":"%s","support":"native","select":{"method":"always"}}]})";
+    REQUIRE(isOk(r.send(R"({"id":1,"cmd":"performer.define","name":"tex","leader":"X","parts":[{"token":"X",)" + juce::String::formatted(prof, "ct", "CLeg_Trtt") + "}]}")));
+    REQUIRE(isOk(r.send(R"({"id":2,"cmd":"performer.define","name":"sec","leader":"S","default":"Ord","extensions":["tex"],"parts":[{"token":"S",)" + juce::String::formatted(prof, "ord", "Ord") + "}]}")));
+    const auto reply = r.send(R"({"id":3,"cmd":"performer.events.schedule","name":"sec","events":[
+      {"at":"now","type":"cc","controller":11,"value":70},
+      {"at":"now","type":"noteOn","note":60,"velocity":90},
+      {"at":"now","type":"noteOn","note":62,"velocity":90,"technique":"CLeg_Trtt"},
+      {"at":"now","type":"noteOff","note":60},{"at":"now","type":"noteOff","note":62}]})");
+    REQUIRE(isOk(reply));
+    CHECK(reply["routed"].size() == 1);
+    CHECK(reply["routed"][0]["part"].toString() == "S");
+    REQUIRE(reply["extended"].size() == 1);
+    CHECK(reply["extended"][0]["performer"].toString() == "tex");
+    flush(r);
+    const auto x = sink->played("X", 3); // CC11 reached the extension, then its noteOn and noteOff
+    REQUIRE(x.size() == 3);
+    CHECK(x[1]["type"].toString() == "noteOn");
+    CHECK(static_cast<int>(x[1]["note"]) == 62);
+    CHECK(x[2]["type"].toString() == "noteOff");
+    const auto s = sink->played("S", 3);
+    REQUIRE(s.size() == 3);
+    for (auto& e : s) CHECK(static_cast<int>(e.hasProperty("note") ? static_cast<int>(e["note"]) : 60) == 60);
+}
