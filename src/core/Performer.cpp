@@ -340,6 +340,9 @@ var PerformerService::partBody(const PerformerPart& part) const
                             { "dynamics", pr::makeObject({ { "fromCc", part.dynFrom }, { "toCc", part.dynTo }, { "forwardOriginal", part.dynForwardOriginal } }) },
                             { "vibratoCc", part.vibTo < 0 ? var() : var(part.vibTo) }, { "mics", mics },
                             { "keyswitch", part.currentKs < 0 ? var() : var(part.currentKs) }, { "heldNotes", part.held },
+                            { "output", pr::makeObject({ { "levelOffsetDb", part.levelOffsetDb ? var(*part.levelOffsetDb) : var() },
+                                                          { "pair", part.outputPair }, { "width", part.width ? var(*part.width) : var() },
+                                                          { "dynamicsRange", var(juce::Array<var>({ var(part.dynLo), var(part.dynHi) })) } }) },
                             { "techniques", techs } });
 }
 
