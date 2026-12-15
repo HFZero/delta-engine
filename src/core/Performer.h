@@ -67,6 +67,7 @@ struct PerformerPart
     std::vector<std::pair<juce::String, double>> pluginParams; // plugin parameter id -> normalised value (Spitfire mic faders)
     std::vector<std::pair<int, int>> initCc; // part definition `init_cc` [{controller,value}]: raw CCs sent to this part only by performer.init
     int dynLo = 0, dynHi = 127;            // composer CC11 0..127 is mapped linearly onto this range of the dynamics CC
+    std::vector<std::pair<int, int>> velocityCurve; // part definition `velocity_curve` [[in,out],...]: note-on velocity map (linear, keyswitches untouched)
     int held = 0;                      // notes on this part that have not been released
     int slot = -1;                     // engine slot (refreshed on every call)
 };

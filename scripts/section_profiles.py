@@ -71,6 +71,8 @@ for instr, (short, groups) in INSTR.items():
         # violas, Low for cellos and basses (assumption from the template's HS / LS groups). Cellos and basses use their own Frozen / Intimate
         # instances with low-register gains (Owner 2026-12-15, variant C: level per technique and per section)
         perf["extensions"] = ["tex_fs", "tex_is", "tex_lik_hi"] if instr in ("violin", "viola") else ["tex_fs_lo", "tex_is_lo", "tex_lik_lo"]
+        if instr == "contrabass":   # the basses' own Intimate pizzicato first (the first extension holding a technique wins)
+            perf["extensions"] = ["tex_is_bs"] + perf["extensions"]
         if instr in XPOSE:
             for part in perf["parts"]: part["transpose"] = XPOSE[instr]
         json.dump(perf, open(f"{R}/performers/{name}.performer.json", "w"), indent=2)

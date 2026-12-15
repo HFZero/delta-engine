@@ -88,9 +88,22 @@ for g, adj in ADJUST.items():
         v = out["groups"][g]["tokens"][tok]
         v["level_offset_db"] = round(v["level_offset_db"] + db, 1)
         v["adjust_db"] = db
+# Basses' own Intimate pizzicato (IS_Bs_Pizz, performer tex_is_bs): starts from the cello value minus the measured 10 dB excess
+# (docs/measurements/is_lo_pizz_after_2026-12-15.json: basses +10.4 dB over SM at v90).
+lo_pizz = out["groups"]["lo"]["tokens"]["IS_Lo_Pizz"]
+out["groups"]["bs"] = {"section": "section_db", "tokens": {"IS_Bs_Pizz": {"kind": "pluck", "level_offset_db": round(lo_pizz["level_offset_db"] - 10.0, 1),
+                                                                        "note": "from IS_Lo_Pizz - 10 dB (measured excess in the basses)"}}}
+# Pass 4 (Owner 2026-12-15, card "velocity curve"): Intimate pizzicato velocity curve and gain per group, fitted by
+# scripts/fit_pizz_velocity.py from docs/measurements/is_pizz_velocity_2026-12-15.json (gains above were in force then).
+FIT = json.load(open(os.path.join(HERE, "..", "docs", "measurements", "is_pizz_velocity_fit_2026-12-15.json")))
+for g, tok in (("hi", "IS_Pizz"), ("lo", "IS_Lo_Pizz"), ("bs", "IS_Bs_Pizz")):
+    v = out["groups"][g]["tokens"][tok]
+    v["level_offset_db"] = round(v["level_offset_db"] + FIT[g]["gain_shift_db"], 1)
+    v["velocity_curve"] = FIT[g]["velocity_curve"]
+    v["predicted_is_minus_sm_db"] = FIT[g]["predicted_is_minus_sm"]
 with open(os.path.join(HERE, "texture_levels.json"), "w") as f:
     json.dump(out, f, indent=1)
     f.write("\n")
 for g, d in out["groups"].items():
     for t, v in d["tokens"].items():
-        print(g, f"{t:38s} {v['kind']:5s} {v['measured_db']:+7.1f} -> {v['level_offset_db']:+5.1f}", v.get("note", ""))
+        print(g, f"{t:38s} {v['kind']:5s} {v.get('measured_db', float('nan')):+7.1f} -> {v['level_offset_db']:+5.1f}", v.get("note", ""))

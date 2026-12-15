@@ -41,6 +41,8 @@ techniques and CC numbers come from the profiles; the engine routes and translat
 
 Definition: `{name, leader, channel, default, parts:[{token, profile | profilePath}], init:[{controller,value}]}`.
 Optional per part: `transpose` (semitones, -48..48) is added to every note sent to that part (noteOn and its noteOff); keyswitches are not moved; a result outside 0..127 is an `invalid_field` error. Used by the bass sections (Samplemodeling bass sounds an octave lower than written, template states have Transpose 0).
+
+Optional per part: `velocity_curve` (`[[in, out], ...]`, at least two points, integers 1..127, `in` strictly rising) maps the velocity of every note-on sent to that part: linear between the points, the first / last output below / above the curve; keyswitch notes keep their own velocity and a note-off is not touched. Anything else is an `invalid_field` error. Used by the Intimate Strings pizzicato patches, whose velocity spans about 5 dB against about 20 dB in SM pizzicato (Owner 2026-12-15).
 Relative `profilePath` resolves against `baseDir` (set automatically by `performer.load` with a `path`).
 Profile fields used per part: `expression.dynamics.translate`, `expression.vibrato.target`, `mics.channels`, and
 `techniques[]` (`id`, `path`, `support`, `select{method: always|keyswitch|controller, note [velocity, before] | target+value+reset}`, `overlap`).

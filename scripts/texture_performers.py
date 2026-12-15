@@ -54,7 +54,10 @@ LEVELS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 
 def hall_gain(group, parts):
     for part in parts:
-        part["level_offset_db"] = LEVELS[group]["tokens"][part["token"]]["level_offset_db"]
+        lv = LEVELS[group]["tokens"][part["token"]]
+        part["level_offset_db"] = lv["level_offset_db"]
+        if "velocity_curve" in lv:   # Intimate pizzicato: velocity map towards the SM pizzicato dynamics (docs/PERFORMER.md)
+            part["velocity_curve"] = lv["velocity_curve"]
     return parts
 
 
@@ -84,6 +87,10 @@ for key, name in (("sfa_fstr", "tex_fs"), ("sfa_istr", "tex_is")):
                 token = token[:3] + "Lo_" + token[3:]
             parts.append({"token": token, "profile": part_profile(lib, t), "init_cc": INIT_CC})
         write(performer(name + suffix, hall_gain(group, parts), INIT))
+    if key == "sfa_istr":
+        # Basses: their own Intimate pizzicato instance (Owner 2026-12-15): one patch cannot sit level with SM in cellos and basses.
+        t = next(t for t in lib["techniques"] if t["select"]["part"] == "IS_Pizz")
+        write(performer("tex_is_bs", hall_gain("bs", [{"token": "IS_Bs_Pizz", "profile": part_profile(lib, t), "init_cc": INIT_CC}]), INIT))
 
 lik = load("lik_standalone_texture.profile.json")
 for variant, name in (("Hi", "tex_lik_hi"), ("Lo", "tex_lik_lo")):
