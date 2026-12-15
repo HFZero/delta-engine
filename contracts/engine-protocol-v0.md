@@ -827,3 +827,13 @@ Request: `{"cmd":"instrument.trim.set","token":"...","db":-2.5}` (`db` -24..12, 
 output gain linearly across each block to the target, so there are no clicks; it runs before mix groups and acoustics routing and
 needs no allocation. A new load starts at 0 dB. Used by the timbre resolver to compensate the level change of CC91.
 Result: `{"token","db"}`.
+
+### `instrument.output.set`: output pair and stereo width of one instrument
+
+Request: `{"cmd":"instrument.output.set","token":"...","pair":2,"width":0.65}`; `pair` (1..16) and `width` (0..2) are both optional, at least one
+is required. `pair` selects which stereo output of the plugin feeds the mix, the mix group and the acoustics source: 1 = main output
+(default), 2.. = the plugin's auxiliary output pairs (Kontakt `st.2`, `st.3`, ...). Auxiliary pairs exist only when the engine runs with
+`--aux-outputs`; without them (or when the plugin has no such pair) the main output is used, which the result says (`active`). `width` is
+the stereo width of the selected output: mid/side with side x `width` (1 = unchanged, 0 = mono). Both are applied on the audio thread
+after trim and gain; the instrument also counts the selected pair when it decides whether it may sleep. A new load starts at pair 1,
+width 1 (`performer.init` re-applies a part's `output_pair` / `width`). Result: `{"token","pair","width","active"}`.

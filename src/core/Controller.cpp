@@ -216,6 +216,28 @@ var Controller::trimSet(const String& token, const var& params)
     return pr::makeObject({ { "token", token }, { "db", it->second.instrument->trimDb() } });
 }
 
+var Controller::outputSet(const String& token, const var& params)
+{
+    const auto pair = pr::optInt(params, "pair", 1, 16);
+    const auto width = pr::optNumber(params, "width");
+    if (!pair && !width)
+        pr::fail(pr::err::missingField, "give 'pair' (1..16) and / or 'width' (0..2)");
+    if (width && !(*width >= 0.0 && *width <= 2.0))
+        pr::fail(pr::err::invalidField, "'width' must be in 0..2");
+    std::lock_guard<std::mutex> lock(mutex);
+    auto it = entries.find(token);
+    if (it == entries.end() || it->second.instrument == nullptr)
+        pr::fail(pr::err::notLoaded, "no instrument loaded for token '" + token + "'");
+    auto& inst = *it->second.instrument;
+    if (pair)
+        inst.setOutputPair(static_cast<int>(*pair));
+    if (width)
+        inst.setWidth(static_cast<float>(*width));
+    const int sel = inst.selectedChannel();
+    return pr::makeObject({ { "token", token }, { "pair", inst.outputPair() }, { "width", static_cast<double>(inst.width()) },
+                            { "active", sel > 0 ? sel / 2 + 1 : 1 } });
+}
+
 var Controller::ccDropSet(const String& token, const var& controllers)
 {
     if (!controllers.isArray())

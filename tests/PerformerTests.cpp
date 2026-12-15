@@ -1,5 +1,6 @@
 // Performer: technique routing, profile translation of composer controllers, keyswitches, mix group.
 #include "Rig.h"
+#include <catch2/catch_approx.hpp>
 #include <chrono>
 #include <thread>
 
@@ -349,4 +350,65 @@ TEST_CASE("timbre: CC90-93 of a part are dropped unless they come from the timbr
     CHECK(static_cast<int>(a[1]["controller"]) == 11);
     // Clearing the list lets everything through again.
     REQUIRE(isOk(r.send(R"({"id":5,"cmd":"instrument.cc.drop.set","token":"A","controllers":[]})")));
+}
+
+TEST_CASE("performer: dynamics range maps composer CC11 onto the part's useful CC range", "[performer][output]")
+{
+    Rig r;
+    auto sink = std::make_shared<Sink>();
+    r.hub.subscribe(sink, delta::topic::played);
+    REQUIRE(isOk(r.load("T")));
+    REQUIRE(isOk(r.send(R"({"id":1,"cmd":"performer.define","name":"tx","leader":"T","parts":[
+      {"token":"T","profile":{"profile_id":"t","expression":{"dynamics":{"translate":{"from_cc":11,"to_cc":1,"forward_original":false}},"vibrato":null},
+       "mix":{"dynamics_cc1_range":[40,127]},
+       "techniques":[{"id":"ord","path":"Ord","support":"native","select":{"method":"always"}}]}}]})")));
+    REQUIRE(isOk(r.send(R"({"id":2,"cmd":"performer.events.schedule","name":"tx","events":[
+      {"at":"now","type":"cc","controller":11,"value":0},{"at":"now","type":"cc","controller":11,"value":64},{"at":"now","type":"cc","controller":11,"value":127}]})")));
+    flush(r);
+    const auto t = sink->played("T", 3);
+    REQUIRE(t.size() == 3);
+    CHECK(static_cast<int>(t[0]["controller"]) == 1);
+    CHECK(static_cast<int>(t[0]["value"]) == 40);
+    CHECK(static_cast<int>(t[1]["value"]) == 84);  // 40 + round(64 * 87 / 127)
+    CHECK(static_cast<int>(t[2]["value"]) == 127);
+}
+
+TEST_CASE("performer: init applies the part's level offset; output pair without aux outputs falls back to main", "[performer][output]")
+{
+    auto peakOf = [](bool withOffset) {
+        Rig r;
+        REQUIRE(isOk(r.load("T")));
+        const juce::String level = withOffset ? R"("level_offset_db":-6,"mix":{"native":{"output_pair":2},"width":0.5},)" : "";
+        REQUIRE(isOk(r.send(R"({"id":1,"cmd":"performer.define","name":"lv","leader":"T","parts":[{"token":"T","profile":{"profile_id":"t",)" + level
+                            + R"("expression":{"dynamics":{"translate":{"from_cc":11,"to_cc":11,"forward_original":false}},"vibrato":null},
+          "techniques":[{"id":"ord","path":"Ord","support":"native","select":{"method":"always"}}]}}]})")));
+        const auto init = r.send(R"({"id":2,"cmd":"performer.init","name":"lv"})");
+        REQUIRE(isOk(init));
+        if (withOffset) // the test engine has no aux outputs: the pair request is reported, not silently ignored
+            CHECK(init["warnings"].size() == 1);
+        REQUIRE(isOk(r.send(R"({"id":3,"cmd":"events.schedule","token":"T","events":[{"at":"now","type":"noteOn","channel":1,"note":69,"velocity":100}]})")));
+        std::vector<float> l, rr;
+        r.render(9600, l, rr);
+        float p = 0;
+        for (size_t i = 8000; i < l.size(); ++i) p = std::max(p, std::abs(l[i]));
+        return p;
+    };
+    const float plain = peakOf(false), offset = peakOf(true);
+    REQUIRE(plain > 0.1f);
+    CHECK(offset / plain == Catch::Approx(0.5012f).margin(0.02f)); // -6 dB; width 0.5 leaves identical L / R unchanged
+}
+
+TEST_CASE("instrument.output.set is validated and reports the active pair", "[engine][output]")
+{
+    Rig r;
+    REQUIRE(isOk(r.load("T")));
+    const auto ok = r.send(R"({"id":1,"cmd":"instrument.output.set","token":"T","pair":3,"width":0.65})");
+    REQUIRE(isOk(ok));
+    CHECK(static_cast<int>(ok["pair"]) == 3);
+    CHECK(static_cast<int>(ok["active"]) == 1); // no auxiliary outputs in this engine
+    CHECK(static_cast<double>(ok["width"]) == Catch::Approx(0.65));
+    CHECK_FALSE(isOk(r.send(R"({"id":2,"cmd":"instrument.output.set","token":"T"})")));
+    CHECK_FALSE(isOk(r.send(R"({"id":3,"cmd":"instrument.output.set","token":"T","width":3})")));
+    CHECK_FALSE(isOk(r.send(R"({"id":4,"cmd":"instrument.output.set","token":"T","pair":0})")));
+    CHECK_FALSE(isOk(r.send(R"({"id":5,"cmd":"instrument.output.set","token":"nope","pair":2})")));
 }

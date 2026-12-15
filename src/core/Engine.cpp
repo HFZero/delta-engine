@@ -88,6 +88,24 @@ void Instrument::renderBlock(int numSamples, std::atomic<std::uint64_t>& stalePa
         trimNow = target;
     }
     applyGain(numSamples);
+    // Stereo width of the selected output: side x width (mid/side); a mono output has no side.
+    const float w = widthValue.load(std::memory_order_relaxed);
+    if (w != 1.0f)
+    {
+        const int c0 = selectedChannel();
+        if (c0 + 1 < scratch.getNumChannels() && (c0 > 0 || mainOuts > 1))
+        {
+            float* a = scratch.getWritePointer(c0);
+            float* b = scratch.getWritePointer(c0 + 1);
+            for (int i = 0; i < numSamples; ++i)
+            {
+                const float m = 0.5f * (a[i] + b[i]);
+                const float s = 0.5f * (a[i] - b[i]) * w;
+                a[i] = m + s;
+                b[i] = m - s;
+            }
+        }
+    }
 }
 
 void Instrument::applyGain(int numSamples) noexcept
@@ -273,11 +291,18 @@ bool Instrument::updateSleep(int numSamples, float threshold, std::int64_t holdS
         return false;
     }
     float peak = 0.0f;
-    for (int c = 0; c < std::min(mainOuts, scratch.getNumChannels()); ++c)
-    {
+    // The main output and the selected one (an auxiliary pair, e.g. Liikkuva Tree) both count: a tail that is audible on the
+    // selected output must not let the instrument fall asleep.
+    const int sel = selectedChannel();
+    auto scan = [&](int c) {
         const auto r = juce::FloatVectorOperations::findMinAndMax(scratch.getReadPointer(c), numSamples);
         peak = std::max({ peak, -r.getStart(), r.getEnd() });
-    }
+    };
+    for (int c = 0; c < std::min(mainOuts, scratch.getNumChannels()); ++c)
+        scan(c);
+    if (sel > 0)
+        for (int c = sel; c < std::min(sel + 2, scratch.getNumChannels()); ++c)
+            scan(c);
     if (peak > threshold)
     {
         quietSamples = 0;
@@ -748,11 +773,13 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
         if (renderState[static_cast<size_t>(slotIndex)] == 2)
             ++sleeping; // counted from the block in which it fell asleep
         const auto& buf = p->output();
-        const float* l = buf.getReadPointer(0);
-        const float* r = buf.getReadPointer(p->mainOutputChannels() > 1 ? 1 : 0);
+        const int sel = p->selectedChannel(); // 0 = main output; > 0 = an auxiliary pair (output.set)
+        const bool stereoOut = sel > 0 || p->mainOutputChannels() > 1;
+        const float* l = buf.getReadPointer(sel);
+        const float* r = buf.getReadPointer(stereoOut ? sel + 1 : 0);
         latencyProbe.onInstrumentBlock(slotIndex, l, r, n, blockStart, blockStartNs, sr.load(std::memory_order_relaxed));
         slotL[slotIndex] = l;
-        slotR[slotIndex] = p->mainOutputChannels() > 1 ? r : nullptr;
+        slotR[slotIndex] = stereoOut ? r : nullptr;
     }
     sleepingNow.store(sleeping, std::memory_order_relaxed);
     if (groupBuf != nullptr && static_cast<size_t>(n) <= groupBufBlock)

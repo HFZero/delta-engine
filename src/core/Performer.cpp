@@ -118,6 +118,69 @@ PerformerPart PerformerService::parsePart(const var& part, const juce::File& bas
         for (auto& nv : tr->getProperties())
             out.trimDb[nv.name.toString()] = static_cast<double>(nv.value);
 
+    // Output stage: part fields win over the profile (`level_offset_db` number or {variant: dB}, `mix.width`,
+    // `mix.native.output_pair`, `mix.native.parameters`, `mix.dynamics_cc1_range`).
+    const var mix = profile["mix"];
+    {
+        var level = part["level_offset_db"];
+        if (level.isVoid())
+        {
+            level = profile["level_offset_db"];
+            if (level.isObject())
+                level = level[part["variant"].toString()];
+        }
+        if (level.isInt() || level.isInt64() || level.isDouble())
+        {
+            const double db = static_cast<double>(level);
+            if (!(db >= -24.0 && db <= 12.0))
+                pr::fail(pr::err::invalidField, "part '" + out.token + "': level_offset_db must be in -24..12");
+            out.levelOffsetDb = db;
+        }
+        var width = part["width"];
+        if (width.isVoid() && mix.isObject())
+            width = mix["width"];
+        if (width.isInt() || width.isInt64() || width.isDouble())
+        {
+            const double w = static_cast<double>(width);
+            if (!(w >= 0.0 && w <= 2.0))
+                pr::fail(pr::err::invalidField, "part '" + out.token + "': width must be in 0..2");
+            out.width = w;
+        }
+        var pair = part["output_pair"];
+        if (pair.isVoid() && mix.isObject() && mix["native"].isObject())
+            pair = mix["native"]["output_pair"];
+        if (pair.isInt() || pair.isInt64() || pair.isDouble())
+        {
+            const int pv = static_cast<int>(pair);
+            if (pv < 1 || pv > 16)
+                pr::fail(pr::err::invalidField, "part '" + out.token + "': output_pair must be 1..16");
+            out.outputPair = pv;
+        }
+        var params = part["params"];
+        if (!params.isObject() && mix.isObject() && mix["native"].isObject())
+            params = mix["native"]["parameters"];
+        if (auto* po = params.getDynamicObject())
+            for (auto& nv : po->getProperties())
+            {
+                const double v = static_cast<double>(nv.value);
+                if (!(v >= 0.0 && v <= 1.0))
+                    pr::fail(pr::err::invalidField, "part '" + out.token + "': params values must be 0..1 (parameter " + nv.name.toString() + ")");
+                out.pluginParams.emplace_back(nv.name.toString(), v);
+            }
+        var range = part["dynamics_range"];
+        if (range.isVoid() && mix.isObject())
+            range = mix["dynamics_cc1_range"];
+        if (range.isArray())
+        {
+            if (range.getArray()->size() != 2)
+                pr::fail(pr::err::invalidField, "part '" + out.token + "': dynamics range must be [low, high]");
+            out.dynLo = intOr(range[0], 0);
+            out.dynHi = intOr(range[1], 127);
+            if (out.dynLo < 0 || out.dynHi > 127 || out.dynLo > out.dynHi)
+                pr::fail(pr::err::invalidField, "part '" + out.token + "': dynamics range must be 0 <= low <= high <= 127");
+        }
+    }
+
     const var expr = profile["expression"];
     if (expr.isObject())
     {
@@ -285,6 +348,37 @@ var PerformerService::describeLocked(const Performer& p) const
                             { "mixedIntoLeader", mixed } });
 }
 
+void PerformerService::applyOutputLocked(const PerformerPart& part, StringArray& warnings)
+{
+    if (!controller.slotOf(part.token))
+        return;
+    try
+    {
+        if (part.levelOffsetDb)
+            controller.trimSet(part.token, pr::makeObject({ { "db", *part.levelOffsetDb } }));
+        if (part.outputPair != 1 || part.width)
+        {
+            auto o = pr::makeObject({ { "pair", part.outputPair } });
+            if (part.width)
+                o.getDynamicObject()->setProperty("width", *part.width);
+            const auto r = controller.outputSet(part.token, o);
+            if (part.outputPair != 1 && static_cast<int>(r["active"]) != part.outputPair)
+                warnings.add(part.token + ": output pair " + String(part.outputPair) + " is not available (engine without --aux-outputs, or the plugin has no such pair); the main output is used");
+        }
+        if (!part.pluginParams.empty())
+        {
+            juce::Array<var> values;
+            for (auto& [id, v] : part.pluginParams)
+                values.add(pr::makeObject({ { "id", id }, { "value", v } }));
+            controller.paramsSet(part.token, var(values));
+        }
+    }
+    catch (pr::ProtocolError& e)
+    {
+        warnings.add(part.token + ": output stage not applied: " + e.error.message);
+    }
+}
+
 void PerformerService::syncLocked(Performer& p)
 {
     const auto leaderSlot = controller.slotOf(p.leader);
@@ -404,12 +498,24 @@ var PerformerService::describe(const String& name)
 var PerformerService::init(const String& name)
 {
     var initEvents;
+    StringArray outputWarnings;
+    auto withWarnings = [&](var body) {
+        if (!outputWarnings.isEmpty())
+        {
+            juce::Array<var> w;
+            for (auto& x : outputWarnings)
+                w.add(x);
+            body.getDynamicObject()->setProperty("warnings", var(w));
+        }
+        return body;
+    };
     {
         std::lock_guard<std::mutex> lock(mutex);
         auto& p = requireLocked(name);
         syncLocked(p);
         for (auto& part : p.parts)
         {
+            applyOutputLocked(part, outputWarnings); // trim / output pair / width / plugin parameters of the part
             part.currentKs = -1;
             part.ctlState.clear();
             part.gainState = -1;
@@ -420,12 +526,12 @@ var PerformerService::init(const String& name)
         initEvents = p.init;
     }
     if (!initEvents.isArray() || initEvents.getArray()->isEmpty())
-        return pr::makeObject({ { "name", name }, { "sent", 0 } });
+        return withWarnings(pr::makeObject({ { "name", name }, { "sent", 0 } }));
     juce::Array<var> events;
     for (auto& e : *initEvents.getArray())
         events.add(pr::makeObject({ { "type", "cc" }, { "at", "now" }, { "controller", e["controller"] }, { "value", e["value"] } }));
     const auto r = scheduleEvents(name, var(events)); // same translation as live events
-    return pr::makeObject({ { "name", name }, { "sent", events.size() }, { "accepted", r["accepted"] } });
+    return withWarnings(pr::makeObject({ { "name", name }, { "sent", events.size() }, { "accepted", r["accepted"] } }));
 }
 
 bool PerformerService::partLoaded(const PerformerPart& part) const { return controller.slotOf(part.token).has_value(); }
@@ -696,6 +802,17 @@ var PerformerService::scheduleEvents(const String& name, const var& events)
                         emit(c); // addressed to one part: raw control, no translation
                     else if (c == composerDynamics)
                     {
+                        if (part.dynLo != 0 || part.dynHi != 127)
+                        {
+                            // composer 0..127 -> the part's useful range of its dynamics CC (Liikkuva: CC1 40..127)
+                            const int mapped = part.dynLo + static_cast<int>(std::lround(static_cast<double>(v) * (part.dynHi - part.dynLo) / 127.0));
+                            auto e = cc(channel, part.dynTo, mapped);
+                            setAt(e, at);
+                            out[i].add(e);
+                            if (part.dynForwardOriginal && part.dynTo != composerDynamics)
+                                emit(composerDynamics);
+                            continue;
+                        }
                         emit(part.dynTo);
                         if (part.dynForwardOriginal && part.dynTo != composerDynamics)
                             emit(composerDynamics);

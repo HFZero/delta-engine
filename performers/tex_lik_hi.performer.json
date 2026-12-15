@@ -1,0 +1,779 @@
+{
+ "name": "tex_lik_hi",
+ "leader": "LIK_Hi_Str_Harm",
+ "channel": 1,
+ "default": "Harm",
+ "parts": [
+  {
+   "token": "LIK_Hi_Str_Harm",
+   "profile": {
+    "schema": "delta.library_profile/v1",
+    "profile_id": "plsa.lik.strings.texture.harmonics.Hi",
+    "kind": "texture",
+    "expression": {
+     "dynamics": {
+      "lane": "CC11",
+      "target": {
+       "type": "cc",
+       "number": 1
+      },
+      "translate": {
+       "from_cc": 11,
+       "to_cc": 1,
+       "forward_original": false,
+       "verified": true
+      },
+      "note": "Composer writes CC11; the engine sends CC1 to the instrument (no re-learning in Kontakt). Dynamic slider crossfades dynamic layers (vendor page). A customer review on the vendor page says the mod wheel (CC1) drives it; the vendor gives no CC number. CC1 was then confirmed by measurement in the test engine (2026-12-09): CC1 changes the level by 22-46 dB depending on the patch, CC11 acts as expression. DELTA lane stays CC11 (translated to CC1)."
+     },
+     "vibrato": null
+    },
+    "mix": {
+     "mic": "Tree",
+     "native": {
+      "output_pair": 2
+     },
+     "width": 0.65,
+     "eq": null,
+     "per_technique_gain": false,
+     "dynamics_cc1_range": [
+      40,
+      127
+     ],
+     "note": "Owner rule 2026-12-15 (delta-engine PR 32, string-sections/textures/MEASURE_REPORT.md section 6): Tree mic, which the template routes to Kontakt output pair 2 (Close pair 1, Amb pair 3; the vendor calls the positions Close, Mid, Far). One gain per group (Hi -1.5, Lo -6.5 dB), no EQ, no per-technique gain. Width 0.65 as the template's VEP stereo pan: all Liikkuva mics are almost fully decorrelated. CC1 (dynamics) spans 22-46 dB against about 10 dB in Frozen Strings, so the composer's 0-127 maps to CC1 40-127. In a DELTA hall the room takes only an instrument's main output, i.e. Close; tested there with Hi +5 / Lo -4.5 dB."
+    },
+    "techniques": [
+     {
+      "id": "harmonics",
+      "path": "Harm",
+      "support": "native",
+      "overlap": "separate_part",
+      "select": {
+       "method": "always"
+      }
+     }
+    ],
+    "level_offset_db": -1.5
+   }
+  },
+  {
+   "token": "LIK_Hi_Str_Molto_Flaut",
+   "profile": {
+    "schema": "delta.library_profile/v1",
+    "profile_id": "plsa.lik.strings.texture.molto_flautando.Hi",
+    "kind": "texture",
+    "expression": {
+     "dynamics": {
+      "lane": "CC11",
+      "target": {
+       "type": "cc",
+       "number": 1
+      },
+      "translate": {
+       "from_cc": 11,
+       "to_cc": 1,
+       "forward_original": false,
+       "verified": true
+      },
+      "note": "Composer writes CC11; the engine sends CC1 to the instrument (no re-learning in Kontakt). Dynamic slider crossfades dynamic layers (vendor page). A customer review on the vendor page says the mod wheel (CC1) drives it; the vendor gives no CC number. CC1 was then confirmed by measurement in the test engine (2026-12-09): CC1 changes the level by 22-46 dB depending on the patch, CC11 acts as expression. DELTA lane stays CC11 (translated to CC1)."
+     },
+     "vibrato": null
+    },
+    "mix": {
+     "mic": "Tree",
+     "native": {
+      "output_pair": 2
+     },
+     "width": 0.65,
+     "eq": null,
+     "per_technique_gain": false,
+     "dynamics_cc1_range": [
+      40,
+      127
+     ],
+     "note": "Owner rule 2026-12-15 (delta-engine PR 32, string-sections/textures/MEASURE_REPORT.md section 6): Tree mic, which the template routes to Kontakt output pair 2 (Close pair 1, Amb pair 3; the vendor calls the positions Close, Mid, Far). One gain per group (Hi -1.5, Lo -6.5 dB), no EQ, no per-technique gain. Width 0.65 as the template's VEP stereo pan: all Liikkuva mics are almost fully decorrelated. CC1 (dynamics) spans 22-46 dB against about 10 dB in Frozen Strings, so the composer's 0-127 maps to CC1 40-127. In a DELTA hall the room takes only an instrument's main output, i.e. Close; tested there with Hi +5 / Lo -4.5 dB."
+    },
+    "techniques": [
+     {
+      "id": "molto_flautando",
+      "path": "Molto_Flaut",
+      "support": "native",
+      "overlap": "separate_part",
+      "select": {
+       "method": "always"
+      }
+     }
+    ],
+    "level_offset_db": -1.5
+   }
+  },
+  {
+   "token": "LIK_Hi_Str_Molto_Flaut_Bowed_Vibrato",
+   "profile": {
+    "schema": "delta.library_profile/v1",
+    "profile_id": "plsa.lik.strings.texture.molto_flautando_bowed_vibrato.Hi",
+    "kind": "texture",
+    "expression": {
+     "dynamics": {
+      "lane": "CC11",
+      "target": {
+       "type": "cc",
+       "number": 1
+      },
+      "translate": {
+       "from_cc": 11,
+       "to_cc": 1,
+       "forward_original": false,
+       "verified": true
+      },
+      "note": "Composer writes CC11; the engine sends CC1 to the instrument (no re-learning in Kontakt). Dynamic slider crossfades dynamic layers (vendor page). A customer review on the vendor page says the mod wheel (CC1) drives it; the vendor gives no CC number. CC1 was then confirmed by measurement in the test engine (2026-12-09): CC1 changes the level by 22-46 dB depending on the patch, CC11 acts as expression. DELTA lane stays CC11 (translated to CC1)."
+     },
+     "vibrato": null
+    },
+    "mix": {
+     "mic": "Tree",
+     "native": {
+      "output_pair": 2
+     },
+     "width": 0.65,
+     "eq": null,
+     "per_technique_gain": false,
+     "dynamics_cc1_range": [
+      40,
+      127
+     ],
+     "note": "Owner rule 2026-12-15 (delta-engine PR 32, string-sections/textures/MEASURE_REPORT.md section 6): Tree mic, which the template routes to Kontakt output pair 2 (Close pair 1, Amb pair 3; the vendor calls the positions Close, Mid, Far). One gain per group (Hi -1.5, Lo -6.5 dB), no EQ, no per-technique gain. Width 0.65 as the template's VEP stereo pan: all Liikkuva mics are almost fully decorrelated. CC1 (dynamics) spans 22-46 dB against about 10 dB in Frozen Strings, so the composer's 0-127 maps to CC1 40-127. In a DELTA hall the room takes only an instrument's main output, i.e. Close; tested there with Hi +5 / Lo -4.5 dB."
+    },
+    "techniques": [
+     {
+      "id": "molto_flautando_bowed_vibrato",
+      "path": "Molto_Flaut_Bowed_Vibrato",
+      "support": "native",
+      "overlap": "separate_part",
+      "select": {
+       "method": "always"
+      }
+     }
+    ],
+    "level_offset_db": -1.5
+   }
+  },
+  {
+   "token": "LIK_Hi_Str_Molto_SP_Bowed_Vibrato",
+   "profile": {
+    "schema": "delta.library_profile/v1",
+    "profile_id": "plsa.lik.strings.texture.molto_sul_pont_bowed_vibrato.Hi",
+    "kind": "texture",
+    "expression": {
+     "dynamics": {
+      "lane": "CC11",
+      "target": {
+       "type": "cc",
+       "number": 1
+      },
+      "translate": {
+       "from_cc": 11,
+       "to_cc": 1,
+       "forward_original": false,
+       "verified": true
+      },
+      "note": "Composer writes CC11; the engine sends CC1 to the instrument (no re-learning in Kontakt). Dynamic slider crossfades dynamic layers (vendor page). A customer review on the vendor page says the mod wheel (CC1) drives it; the vendor gives no CC number. CC1 was then confirmed by measurement in the test engine (2026-12-09): CC1 changes the level by 22-46 dB depending on the patch, CC11 acts as expression. DELTA lane stays CC11 (translated to CC1)."
+     },
+     "vibrato": null
+    },
+    "mix": {
+     "mic": "Tree",
+     "native": {
+      "output_pair": 2
+     },
+     "width": 0.65,
+     "eq": null,
+     "per_technique_gain": false,
+     "dynamics_cc1_range": [
+      40,
+      127
+     ],
+     "note": "Owner rule 2026-12-15 (delta-engine PR 32, string-sections/textures/MEASURE_REPORT.md section 6): Tree mic, which the template routes to Kontakt output pair 2 (Close pair 1, Amb pair 3; the vendor calls the positions Close, Mid, Far). One gain per group (Hi -1.5, Lo -6.5 dB), no EQ, no per-technique gain. Width 0.65 as the template's VEP stereo pan: all Liikkuva mics are almost fully decorrelated. CC1 (dynamics) spans 22-46 dB against about 10 dB in Frozen Strings, so the composer's 0-127 maps to CC1 40-127. In a DELTA hall the room takes only an instrument's main output, i.e. Close; tested there with Hi +5 / Lo -4.5 dB."
+    },
+    "techniques": [
+     {
+      "id": "molto_sul_pont_bowed_vibrato",
+      "path": "Molto_SP_Bowed_Vibrato",
+      "support": "native",
+      "overlap": "separate_part",
+      "select": {
+       "method": "always"
+      }
+     }
+    ],
+    "level_offset_db": -1.5
+   }
+  },
+  {
+   "token": "LIK_Hi_Str_Molto_SP_Trem",
+   "profile": {
+    "schema": "delta.library_profile/v1",
+    "profile_id": "plsa.lik.strings.texture.molto_sul_pont_tremolo.Hi",
+    "kind": "texture",
+    "expression": {
+     "dynamics": {
+      "lane": "CC11",
+      "target": {
+       "type": "cc",
+       "number": 1
+      },
+      "translate": {
+       "from_cc": 11,
+       "to_cc": 1,
+       "forward_original": false,
+       "verified": true
+      },
+      "note": "Composer writes CC11; the engine sends CC1 to the instrument (no re-learning in Kontakt). Dynamic slider crossfades dynamic layers (vendor page). A customer review on the vendor page says the mod wheel (CC1) drives it; the vendor gives no CC number. CC1 was then confirmed by measurement in the test engine (2026-12-09): CC1 changes the level by 22-46 dB depending on the patch, CC11 acts as expression. DELTA lane stays CC11 (translated to CC1)."
+     },
+     "vibrato": null
+    },
+    "mix": {
+     "mic": "Tree",
+     "native": {
+      "output_pair": 2
+     },
+     "width": 0.65,
+     "eq": null,
+     "per_technique_gain": false,
+     "dynamics_cc1_range": [
+      40,
+      127
+     ],
+     "note": "Owner rule 2026-12-15 (delta-engine PR 32, string-sections/textures/MEASURE_REPORT.md section 6): Tree mic, which the template routes to Kontakt output pair 2 (Close pair 1, Amb pair 3; the vendor calls the positions Close, Mid, Far). One gain per group (Hi -1.5, Lo -6.5 dB), no EQ, no per-technique gain. Width 0.65 as the template's VEP stereo pan: all Liikkuva mics are almost fully decorrelated. CC1 (dynamics) spans 22-46 dB against about 10 dB in Frozen Strings, so the composer's 0-127 maps to CC1 40-127. In a DELTA hall the room takes only an instrument's main output, i.e. Close; tested there with Hi +5 / Lo -4.5 dB."
+    },
+    "techniques": [
+     {
+      "id": "molto_sul_pont_tremolo",
+      "path": "Molto_SP_Trem",
+      "support": "native",
+      "overlap": "separate_part",
+      "select": {
+       "method": "always"
+      }
+     }
+    ],
+    "level_offset_db": -1.5
+   }
+  },
+  {
+   "token": "LIK_Hi_Str_Molto_ST_Trem",
+   "profile": {
+    "schema": "delta.library_profile/v1",
+    "profile_id": "plsa.lik.strings.texture.molto_sul_tasto_tremolo.Hi",
+    "kind": "texture",
+    "expression": {
+     "dynamics": {
+      "lane": "CC11",
+      "target": {
+       "type": "cc",
+       "number": 1
+      },
+      "translate": {
+       "from_cc": 11,
+       "to_cc": 1,
+       "forward_original": false,
+       "verified": true
+      },
+      "note": "Composer writes CC11; the engine sends CC1 to the instrument (no re-learning in Kontakt). Dynamic slider crossfades dynamic layers (vendor page). A customer review on the vendor page says the mod wheel (CC1) drives it; the vendor gives no CC number. CC1 was then confirmed by measurement in the test engine (2026-12-09): CC1 changes the level by 22-46 dB depending on the patch, CC11 acts as expression. DELTA lane stays CC11 (translated to CC1)."
+     },
+     "vibrato": null
+    },
+    "mix": {
+     "mic": "Tree",
+     "native": {
+      "output_pair": 2
+     },
+     "width": 0.65,
+     "eq": null,
+     "per_technique_gain": false,
+     "dynamics_cc1_range": [
+      40,
+      127
+     ],
+     "note": "Owner rule 2026-12-15 (delta-engine PR 32, string-sections/textures/MEASURE_REPORT.md section 6): Tree mic, which the template routes to Kontakt output pair 2 (Close pair 1, Amb pair 3; the vendor calls the positions Close, Mid, Far). One gain per group (Hi -1.5, Lo -6.5 dB), no EQ, no per-technique gain. Width 0.65 as the template's VEP stereo pan: all Liikkuva mics are almost fully decorrelated. CC1 (dynamics) spans 22-46 dB against about 10 dB in Frozen Strings, so the composer's 0-127 maps to CC1 40-127. In a DELTA hall the room takes only an instrument's main output, i.e. Close; tested there with Hi +5 / Lo -4.5 dB."
+    },
+    "techniques": [
+     {
+      "id": "molto_sul_tasto_tremolo",
+      "path": "Molto_ST_Trem",
+      "support": "native",
+      "overlap": "separate_part",
+      "select": {
+       "method": "always"
+      }
+     }
+    ],
+    "level_offset_db": -1.5
+   }
+  },
+  {
+   "token": "LIK_Hi_Str_Octv_Sweep",
+   "profile": {
+    "schema": "delta.library_profile/v1",
+    "profile_id": "plsa.lik.strings.texture.octave_sweep.Hi",
+    "kind": "texture",
+    "expression": {
+     "dynamics": {
+      "lane": "CC11",
+      "target": {
+       "type": "cc",
+       "number": 1
+      },
+      "translate": {
+       "from_cc": 11,
+       "to_cc": 1,
+       "forward_original": false,
+       "verified": true
+      },
+      "note": "Composer writes CC11; the engine sends CC1 to the instrument (no re-learning in Kontakt). Dynamic slider crossfades dynamic layers (vendor page). A customer review on the vendor page says the mod wheel (CC1) drives it; the vendor gives no CC number. CC1 was then confirmed by measurement in the test engine (2026-12-09): CC1 changes the level by 22-46 dB depending on the patch, CC11 acts as expression. DELTA lane stays CC11 (translated to CC1)."
+     },
+     "vibrato": null
+    },
+    "mix": {
+     "mic": "Tree",
+     "native": {
+      "output_pair": 2
+     },
+     "width": 0.65,
+     "eq": null,
+     "per_technique_gain": false,
+     "dynamics_cc1_range": [
+      40,
+      127
+     ],
+     "note": "Owner rule 2026-12-15 (delta-engine PR 32, string-sections/textures/MEASURE_REPORT.md section 6): Tree mic, which the template routes to Kontakt output pair 2 (Close pair 1, Amb pair 3; the vendor calls the positions Close, Mid, Far). One gain per group (Hi -1.5, Lo -6.5 dB), no EQ, no per-technique gain. Width 0.65 as the template's VEP stereo pan: all Liikkuva mics are almost fully decorrelated. CC1 (dynamics) spans 22-46 dB against about 10 dB in Frozen Strings, so the composer's 0-127 maps to CC1 40-127. In a DELTA hall the room takes only an instrument's main output, i.e. Close; tested there with Hi +5 / Lo -4.5 dB."
+    },
+    "techniques": [
+     {
+      "id": "octave_sweep",
+      "path": "Octv_Sweep",
+      "support": "native",
+      "overlap": "separate_part",
+      "select": {
+       "method": "always"
+      }
+     }
+    ],
+    "level_offset_db": -1.5
+   }
+  },
+  {
+   "token": "LIK_Hi_Str_Plk_Alt",
+   "profile": {
+    "schema": "delta.library_profile/v1",
+    "profile_id": "plsa.lik.strings.texture.alternating_plucks.Hi",
+    "kind": "texture",
+    "expression": {
+     "dynamics": {
+      "lane": "CC11",
+      "target": {
+       "type": "cc",
+       "number": 1
+      },
+      "translate": {
+       "from_cc": 11,
+       "to_cc": 1,
+       "forward_original": false,
+       "verified": true
+      },
+      "note": "Composer writes CC11; the engine sends CC1 to the instrument (no re-learning in Kontakt). Dynamic slider crossfades dynamic layers (vendor page). A customer review on the vendor page says the mod wheel (CC1) drives it; the vendor gives no CC number. CC1 was then confirmed by measurement in the test engine (2026-12-09): CC1 changes the level by 22-46 dB depending on the patch, CC11 acts as expression. DELTA lane stays CC11 (translated to CC1)."
+     },
+     "vibrato": null
+    },
+    "mix": {
+     "mic": "Tree",
+     "native": {
+      "output_pair": 2
+     },
+     "width": 0.65,
+     "eq": null,
+     "per_technique_gain": false,
+     "dynamics_cc1_range": [
+      40,
+      127
+     ],
+     "note": "Owner rule 2026-12-15 (delta-engine PR 32, string-sections/textures/MEASURE_REPORT.md section 6): Tree mic, which the template routes to Kontakt output pair 2 (Close pair 1, Amb pair 3; the vendor calls the positions Close, Mid, Far). One gain per group (Hi -1.5, Lo -6.5 dB), no EQ, no per-technique gain. Width 0.65 as the template's VEP stereo pan: all Liikkuva mics are almost fully decorrelated. CC1 (dynamics) spans 22-46 dB against about 10 dB in Frozen Strings, so the composer's 0-127 maps to CC1 40-127. In a DELTA hall the room takes only an instrument's main output, i.e. Close; tested there with Hi +5 / Lo -4.5 dB."
+    },
+    "techniques": [
+     {
+      "id": "alternating_plucks",
+      "path": "Plk_Alt",
+      "support": "native",
+      "overlap": "separate_part",
+      "select": {
+       "method": "always"
+      }
+     }
+    ],
+    "level_offset_db": -1.5
+   }
+  },
+  {
+   "token": "LIK_Hi_Str_Ric_Soundscape",
+   "profile": {
+    "schema": "delta.library_profile/v1",
+    "profile_id": "plsa.lik.strings.texture.ricochet_soundscape.Hi",
+    "kind": "texture",
+    "expression": {
+     "dynamics": {
+      "lane": "CC11",
+      "target": {
+       "type": "cc",
+       "number": 1
+      },
+      "translate": {
+       "from_cc": 11,
+       "to_cc": 1,
+       "forward_original": false,
+       "verified": true
+      },
+      "note": "Composer writes CC11; the engine sends CC1 to the instrument (no re-learning in Kontakt). Dynamic slider crossfades dynamic layers (vendor page). A customer review on the vendor page says the mod wheel (CC1) drives it; the vendor gives no CC number. CC1 was then confirmed by measurement in the test engine (2026-12-09): CC1 changes the level by 22-46 dB depending on the patch, CC11 acts as expression. DELTA lane stays CC11 (translated to CC1)."
+     },
+     "vibrato": null
+    },
+    "mix": {
+     "mic": "Tree",
+     "native": {
+      "output_pair": 2
+     },
+     "width": 0.65,
+     "eq": null,
+     "per_technique_gain": false,
+     "dynamics_cc1_range": [
+      40,
+      127
+     ],
+     "note": "Owner rule 2026-12-15 (delta-engine PR 32, string-sections/textures/MEASURE_REPORT.md section 6): Tree mic, which the template routes to Kontakt output pair 2 (Close pair 1, Amb pair 3; the vendor calls the positions Close, Mid, Far). One gain per group (Hi -1.5, Lo -6.5 dB), no EQ, no per-technique gain. Width 0.65 as the template's VEP stereo pan: all Liikkuva mics are almost fully decorrelated. CC1 (dynamics) spans 22-46 dB against about 10 dB in Frozen Strings, so the composer's 0-127 maps to CC1 40-127. In a DELTA hall the room takes only an instrument's main output, i.e. Close; tested there with Hi +5 / Lo -4.5 dB."
+    },
+    "techniques": [
+     {
+      "id": "ricochet_soundscape",
+      "path": "Ric_Soundscape",
+      "support": "native",
+      "overlap": "separate_part",
+      "select": {
+       "method": "always"
+      }
+     }
+    ],
+    "level_offset_db": -1.5
+   }
+  },
+  {
+   "token": "LIK_Hi_Str_SirenFX",
+   "profile": {
+    "schema": "delta.library_profile/v1",
+    "profile_id": "plsa.lik.strings.texture.siren.Hi",
+    "kind": "texture",
+    "expression": {
+     "dynamics": {
+      "lane": "CC11",
+      "target": {
+       "type": "cc",
+       "number": 1
+      },
+      "translate": {
+       "from_cc": 11,
+       "to_cc": 1,
+       "forward_original": false,
+       "verified": true
+      },
+      "note": "Composer writes CC11; the engine sends CC1 to the instrument (no re-learning in Kontakt). Dynamic slider crossfades dynamic layers (vendor page). A customer review on the vendor page says the mod wheel (CC1) drives it; the vendor gives no CC number. CC1 was then confirmed by measurement in the test engine (2026-12-09): CC1 changes the level by 22-46 dB depending on the patch, CC11 acts as expression. DELTA lane stays CC11 (translated to CC1)."
+     },
+     "vibrato": null
+    },
+    "mix": {
+     "mic": "Tree",
+     "native": {
+      "output_pair": 2
+     },
+     "width": 0.65,
+     "eq": null,
+     "per_technique_gain": false,
+     "dynamics_cc1_range": [
+      40,
+      127
+     ],
+     "note": "Owner rule 2026-12-15 (delta-engine PR 32, string-sections/textures/MEASURE_REPORT.md section 6): Tree mic, which the template routes to Kontakt output pair 2 (Close pair 1, Amb pair 3; the vendor calls the positions Close, Mid, Far). One gain per group (Hi -1.5, Lo -6.5 dB), no EQ, no per-technique gain. Width 0.65 as the template's VEP stereo pan: all Liikkuva mics are almost fully decorrelated. CC1 (dynamics) spans 22-46 dB against about 10 dB in Frozen Strings, so the composer's 0-127 maps to CC1 40-127. In a DELTA hall the room takes only an instrument's main output, i.e. Close; tested there with Hi +5 / Lo -4.5 dB."
+    },
+    "techniques": [
+     {
+      "id": "siren",
+      "path": "SirenFX",
+      "support": "native",
+      "overlap": "separate_part",
+      "select": {
+       "method": "always"
+      }
+     }
+    ],
+    "level_offset_db": -1.5
+   }
+  },
+  {
+   "token": "LIK_Hi_Str_Spic_Soundscape",
+   "profile": {
+    "schema": "delta.library_profile/v1",
+    "profile_id": "plsa.lik.strings.texture.spiccato_soundscape.Hi",
+    "kind": "texture",
+    "expression": {
+     "dynamics": {
+      "lane": "CC11",
+      "target": {
+       "type": "cc",
+       "number": 1
+      },
+      "translate": {
+       "from_cc": 11,
+       "to_cc": 1,
+       "forward_original": false,
+       "verified": true
+      },
+      "note": "Composer writes CC11; the engine sends CC1 to the instrument (no re-learning in Kontakt). Dynamic slider crossfades dynamic layers (vendor page). A customer review on the vendor page says the mod wheel (CC1) drives it; the vendor gives no CC number. CC1 was then confirmed by measurement in the test engine (2026-12-09): CC1 changes the level by 22-46 dB depending on the patch, CC11 acts as expression. DELTA lane stays CC11 (translated to CC1)."
+     },
+     "vibrato": null
+    },
+    "mix": {
+     "mic": "Tree",
+     "native": {
+      "output_pair": 2
+     },
+     "width": 0.65,
+     "eq": null,
+     "per_technique_gain": false,
+     "dynamics_cc1_range": [
+      40,
+      127
+     ],
+     "note": "Owner rule 2026-12-15 (delta-engine PR 32, string-sections/textures/MEASURE_REPORT.md section 6): Tree mic, which the template routes to Kontakt output pair 2 (Close pair 1, Amb pair 3; the vendor calls the positions Close, Mid, Far). One gain per group (Hi -1.5, Lo -6.5 dB), no EQ, no per-technique gain. Width 0.65 as the template's VEP stereo pan: all Liikkuva mics are almost fully decorrelated. CC1 (dynamics) spans 22-46 dB against about 10 dB in Frozen Strings, so the composer's 0-127 maps to CC1 40-127. In a DELTA hall the room takes only an instrument's main output, i.e. Close; tested there with Hi +5 / Lo -4.5 dB."
+    },
+    "techniques": [
+     {
+      "id": "spiccato_soundscape",
+      "path": "Spic_Soundscape",
+      "support": "native",
+      "overlap": "separate_part",
+      "select": {
+       "method": "always"
+      }
+     }
+    ],
+    "level_offset_db": -1.5
+   }
+  },
+  {
+   "token": "LIK_Hi_Str_SP",
+   "profile": {
+    "schema": "delta.library_profile/v1",
+    "profile_id": "plsa.lik.strings.texture.sul_pont.Hi",
+    "kind": "texture",
+    "expression": {
+     "dynamics": {
+      "lane": "CC11",
+      "target": {
+       "type": "cc",
+       "number": 1
+      },
+      "translate": {
+       "from_cc": 11,
+       "to_cc": 1,
+       "forward_original": false,
+       "verified": true
+      },
+      "note": "Composer writes CC11; the engine sends CC1 to the instrument (no re-learning in Kontakt). Dynamic slider crossfades dynamic layers (vendor page). A customer review on the vendor page says the mod wheel (CC1) drives it; the vendor gives no CC number. CC1 was then confirmed by measurement in the test engine (2026-12-09): CC1 changes the level by 22-46 dB depending on the patch, CC11 acts as expression. DELTA lane stays CC11 (translated to CC1)."
+     },
+     "vibrato": null
+    },
+    "mix": {
+     "mic": "Tree",
+     "native": {
+      "output_pair": 2
+     },
+     "width": 0.65,
+     "eq": null,
+     "per_technique_gain": false,
+     "dynamics_cc1_range": [
+      40,
+      127
+     ],
+     "note": "Owner rule 2026-12-15 (delta-engine PR 32, string-sections/textures/MEASURE_REPORT.md section 6): Tree mic, which the template routes to Kontakt output pair 2 (Close pair 1, Amb pair 3; the vendor calls the positions Close, Mid, Far). One gain per group (Hi -1.5, Lo -6.5 dB), no EQ, no per-technique gain. Width 0.65 as the template's VEP stereo pan: all Liikkuva mics are almost fully decorrelated. CC1 (dynamics) spans 22-46 dB against about 10 dB in Frozen Strings, so the composer's 0-127 maps to CC1 40-127. In a DELTA hall the room takes only an instrument's main output, i.e. Close; tested there with Hi +5 / Lo -4.5 dB."
+    },
+    "techniques": [
+     {
+      "id": "sul_pont",
+      "path": "SP",
+      "support": "native",
+      "overlap": "separate_part",
+      "select": {
+       "method": "always"
+      }
+     }
+    ],
+    "level_offset_db": -1.5
+   }
+  },
+  {
+   "token": "LIK_Hi_Str_ST",
+   "profile": {
+    "schema": "delta.library_profile/v1",
+    "profile_id": "plsa.lik.strings.texture.sul_tasto.Hi",
+    "kind": "texture",
+    "expression": {
+     "dynamics": {
+      "lane": "CC11",
+      "target": {
+       "type": "cc",
+       "number": 1
+      },
+      "translate": {
+       "from_cc": 11,
+       "to_cc": 1,
+       "forward_original": false,
+       "verified": true
+      },
+      "note": "Composer writes CC11; the engine sends CC1 to the instrument (no re-learning in Kontakt). Dynamic slider crossfades dynamic layers (vendor page). A customer review on the vendor page says the mod wheel (CC1) drives it; the vendor gives no CC number. CC1 was then confirmed by measurement in the test engine (2026-12-09): CC1 changes the level by 22-46 dB depending on the patch, CC11 acts as expression. DELTA lane stays CC11 (translated to CC1)."
+     },
+     "vibrato": null
+    },
+    "mix": {
+     "mic": "Tree",
+     "native": {
+      "output_pair": 2
+     },
+     "width": 0.65,
+     "eq": null,
+     "per_technique_gain": false,
+     "dynamics_cc1_range": [
+      40,
+      127
+     ],
+     "note": "Owner rule 2026-12-15 (delta-engine PR 32, string-sections/textures/MEASURE_REPORT.md section 6): Tree mic, which the template routes to Kontakt output pair 2 (Close pair 1, Amb pair 3; the vendor calls the positions Close, Mid, Far). One gain per group (Hi -1.5, Lo -6.5 dB), no EQ, no per-technique gain. Width 0.65 as the template's VEP stereo pan: all Liikkuva mics are almost fully decorrelated. CC1 (dynamics) spans 22-46 dB against about 10 dB in Frozen Strings, so the composer's 0-127 maps to CC1 40-127. In a DELTA hall the room takes only an instrument's main output, i.e. Close; tested there with Hi +5 / Lo -4.5 dB."
+    },
+    "techniques": [
+     {
+      "id": "sul_tasto",
+      "path": "ST",
+      "support": "native",
+      "overlap": "separate_part",
+      "select": {
+       "method": "always"
+      }
+     }
+    ],
+    "level_offset_db": -1.5
+   }
+  },
+  {
+   "token": "LIK_Hi_Str_Trem_Soundscape",
+   "profile": {
+    "schema": "delta.library_profile/v1",
+    "profile_id": "plsa.lik.strings.texture.tremolo_soundscape.Hi",
+    "kind": "texture",
+    "expression": {
+     "dynamics": {
+      "lane": "CC11",
+      "target": {
+       "type": "cc",
+       "number": 1
+      },
+      "translate": {
+       "from_cc": 11,
+       "to_cc": 1,
+       "forward_original": false,
+       "verified": true
+      },
+      "note": "Composer writes CC11; the engine sends CC1 to the instrument (no re-learning in Kontakt). Dynamic slider crossfades dynamic layers (vendor page). A customer review on the vendor page says the mod wheel (CC1) drives it; the vendor gives no CC number. CC1 was then confirmed by measurement in the test engine (2026-12-09): CC1 changes the level by 22-46 dB depending on the patch, CC11 acts as expression. DELTA lane stays CC11 (translated to CC1)."
+     },
+     "vibrato": null
+    },
+    "mix": {
+     "mic": "Tree",
+     "native": {
+      "output_pair": 2
+     },
+     "width": 0.65,
+     "eq": null,
+     "per_technique_gain": false,
+     "dynamics_cc1_range": [
+      40,
+      127
+     ],
+     "note": "Owner rule 2026-12-15 (delta-engine PR 32, string-sections/textures/MEASURE_REPORT.md section 6): Tree mic, which the template routes to Kontakt output pair 2 (Close pair 1, Amb pair 3; the vendor calls the positions Close, Mid, Far). One gain per group (Hi -1.5, Lo -6.5 dB), no EQ, no per-technique gain. Width 0.65 as the template's VEP stereo pan: all Liikkuva mics are almost fully decorrelated. CC1 (dynamics) spans 22-46 dB against about 10 dB in Frozen Strings, so the composer's 0-127 maps to CC1 40-127. In a DELTA hall the room takes only an instrument's main output, i.e. Close; tested there with Hi +5 / Lo -4.5 dB."
+    },
+    "techniques": [
+     {
+      "id": "tremolo_soundscape",
+      "path": "Trem_Soundscape",
+      "support": "native",
+      "overlap": "separate_part",
+      "select": {
+       "method": "always"
+      }
+     }
+    ],
+    "level_offset_db": -1.5
+   }
+  },
+  {
+   "token": "LIK_Hi_Str_Var_Trem",
+   "profile": {
+    "schema": "delta.library_profile/v1",
+    "profile_id": "plsa.lik.strings.texture.varied_tremolo.Hi",
+    "kind": "texture",
+    "expression": {
+     "dynamics": {
+      "lane": "CC11",
+      "target": {
+       "type": "cc",
+       "number": 1
+      },
+      "translate": {
+       "from_cc": 11,
+       "to_cc": 1,
+       "forward_original": false,
+       "verified": true
+      },
+      "note": "Composer writes CC11; the engine sends CC1 to the instrument (no re-learning in Kontakt). Dynamic slider crossfades dynamic layers (vendor page). A customer review on the vendor page says the mod wheel (CC1) drives it; the vendor gives no CC number. CC1 was then confirmed by measurement in the test engine (2026-12-09): CC1 changes the level by 22-46 dB depending on the patch, CC11 acts as expression. DELTA lane stays CC11 (translated to CC1)."
+     },
+     "vibrato": null
+    },
+    "mix": {
+     "mic": "Tree",
+     "native": {
+      "output_pair": 2
+     },
+     "width": 0.65,
+     "eq": null,
+     "per_technique_gain": false,
+     "dynamics_cc1_range": [
+      40,
+      127
+     ],
+     "note": "Owner rule 2026-12-15 (delta-engine PR 32, string-sections/textures/MEASURE_REPORT.md section 6): Tree mic, which the template routes to Kontakt output pair 2 (Close pair 1, Amb pair 3; the vendor calls the positions Close, Mid, Far). One gain per group (Hi -1.5, Lo -6.5 dB), no EQ, no per-technique gain. Width 0.65 as the template's VEP stereo pan: all Liikkuva mics are almost fully decorrelated. CC1 (dynamics) spans 22-46 dB against about 10 dB in Frozen Strings, so the composer's 0-127 maps to CC1 40-127. In a DELTA hall the room takes only an instrument's main output, i.e. Close; tested there with Hi +5 / Lo -4.5 dB."
+    },
+    "techniques": [
+     {
+      "id": "varied_tremolo",
+      "path": "Var_Trem",
+      "support": "native",
+      "overlap": "separate_part",
+      "select": {
+       "method": "always"
+      }
+     }
+    ],
+    "level_offset_db": -1.5
+   }
+  }
+ ],
+ "init": [
+  {
+   "controller": 11,
+   "value": 90
+  }
+ ]
+}

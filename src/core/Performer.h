@@ -58,6 +58,13 @@ struct PerformerPart
     std::map<int, int> ctlState;       // technique controllers: last value sent
     std::map<juce::String, double> trimDb; // part definition `level_trim_db`: technique id -> level trim in dB (<= 0), sent as the part gain CC11 (parts whose dynamics CC is not CC11)
     int gainState = -1;                // last part-gain CC11 value sent for the trim
+    // Output stage of the part (profile `mix` / `level_offset_db`, or the same fields on the part definition), applied by
+    // performer.init: instrument.trim.set, instrument.output.set and instrument.params.set (docs/PERFORMER.md, "Output stage").
+    std::optional<double> levelOffsetDb;   // engine output trim, -24..12 dB
+    int outputPair = 1;                    // 1 = main output, 2.. = auxiliary pair (Tree of Liikkuva = 2)
+    std::optional<double> width;           // side x width of the selected output
+    std::vector<std::pair<juce::String, double>> pluginParams; // plugin parameter id -> normalised value (Spitfire mic faders)
+    int dynLo = 0, dynHi = 127;            // composer CC11 0..127 is mapped linearly onto this range of the dynamics CC
     int held = 0;                      // notes on this part that have not been released
     int slot = -1;                     // engine slot (refreshed on every call)
 };
@@ -102,6 +109,8 @@ private:
     Parsed parse(const juce::var& request) const;
     PerformerPart parsePart(const juce::var& part, const juce::File& baseDir, juce::StringArray& warnings) const;
     void syncLocked(Performer& p);
+    /** Sends a part's output stage (trim, output pair / width, plugin parameters) to its instrument; warnings on failure. */
+    void applyOutputLocked(const PerformerPart& part, juce::StringArray& warnings);
     juce::var partBody(const PerformerPart& part) const;
     juce::var describeLocked(const Performer& p) const;
     Performer& requireLocked(const juce::String& name);

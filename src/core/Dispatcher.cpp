@@ -174,6 +174,9 @@ var Dispatcher::dispatch(const pr::Request& req, bool& shutdown, const std::shar
     if (cmd == "instrument.trim.set")
         return controller.trimSet(pr::requireString(p, "token"), p);
 
+    if (cmd == "instrument.output.set")
+        return controller.outputSet(pr::requireString(p, "token"), p);
+
     if (cmd == "instrument.cc.drop.set")
         return controller.ccDropSet(pr::requireString(p, "token"), p.hasProperty("controllers") ? p["controllers"] : var());
 

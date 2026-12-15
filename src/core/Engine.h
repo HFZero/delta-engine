@@ -125,6 +125,21 @@ public:
     /** Any thread: output trim of this instrument in dB (-24..12; 0 = unity). The audio thread ramps to it linearly over each block (no clicks). */
     void setTrimDb(float db) noexcept { trimDbValue.store(db, std::memory_order_relaxed); trimTarget.store(std::pow(10.0f, db / 20.0f), std::memory_order_relaxed); }
     float trimDb() const noexcept { return trimDbValue.load(std::memory_order_relaxed); }
+    /** Any thread: which stereo output of the plugin feeds the mix. 1 = the main output (default); 2.. = the plugin's auxiliary
+        output pairs (Kontakt "st.2", ...), which exist only when the engine runs with --aux-outputs: without them (or when the
+        plugin has no such pair) the main output is used. The same pair is what the acoustics engine receives. */
+    void setOutputPair(int pair) noexcept { outPair.store(pair < 1 ? 1 : pair, std::memory_order_relaxed); }
+    int outputPair() const noexcept { return outPair.load(std::memory_order_relaxed); }
+    /** Any thread: stereo width of the selected output (mid/side: side x width; 1 = unchanged, 0 = mono, <= 2). */
+    void setWidth(float w) noexcept { widthValue.store(w < 0.0f ? 0.0f : (w > 2.0f ? 2.0f : w), std::memory_order_relaxed); }
+    float width() const noexcept { return widthValue.load(std::memory_order_relaxed); }
+    /** First scratch channel of the selected output (L; R is the next one, or the same for a mono plugin). */
+    int selectedChannel() const noexcept
+    {
+        const int pair = outPair.load(std::memory_order_relaxed);
+        const int c = 2 * (pair - 1);
+        return (pair > 1 && c + 1 < scratch.getNumChannels()) ? c : 0;
+    }
     /** Blocks in which the plugin produced NaN / inf / absurd values (the block was replaced by silence). Cumulative. */
     std::uint64_t nonFiniteBlockCount() const { return nonFiniteBlocks.load(std::memory_order_relaxed); }
 
@@ -201,6 +216,8 @@ private:
     std::atomic<std::uint64_t> nonFiniteBlocks { 0 };
     std::atomic<float> trimDbValue { 0.0f };
     std::atomic<float> trimTarget { 1.0f };
+    std::atomic<int> outPair { 1 };
+    std::atomic<float> widthValue { 1.0f };
     float trimNow = 1.0f; // audio thread only
     float gainNow = 1.0f, gainTo = 1.0f, gainStep = 0.0f; // gain events: current, target, per-sample step (audio thread only)
     int gainLeft = 0;                                    // samples of the running ramp still to go
