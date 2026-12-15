@@ -842,6 +842,7 @@ void Engine::renderChunk(float* const* out, int numChannels, int offset, int n) 
                     },
                     &ac, jobs);
                 sink->parallelFinish(accL, accR);
+                parallelAcousticsBlocks.fetch_add(1, std::memory_order_relaxed);
             }
             else
                 sink->process(pl, pr, numSrc, accL, accR, m);

@@ -218,7 +218,7 @@ TEST_CASE("acoustics: the render path does not allocate with acoustics enabled",
 namespace
 {
 /** Four routed instruments with notes, acoustics on, the given number of render threads; returns the stereo output of `total` frames. */
-std::pair<std::vector<float>, std::vector<float>> renderWithReverb(int threads, int total, int block)
+std::pair<std::vector<float>, std::vector<float>> renderWithReverb(int threads, int total, int block, std::uint64_t* parallelBlocks = nullptr)
 {
     Rig rig;
     const char* tokens[] = { "A", "B", "C", "D" };
@@ -240,17 +240,22 @@ std::pair<std::vector<float>, std::vector<float>> renderWithReverb(int threads, 
                               + juce::String(48 + 5 * k++) + R"(,"velocity":100}]})")));
     std::vector<float> L, R;
     rig.render(total, L, R, block);
+    if (parallelBlocks) *parallelBlocks = rig.engine.parallelAcousticsBlockCount();
     return { L, R };
 }
 } // namespace
 
 TEST_CASE("acoustics: several render threads share the sources and give the same sound (stage B)", "[acoustics][render]")
 {
-    const auto serial = renderWithReverb(1, 24000, 128);
+    std::uint64_t serialBlocks = 99;
+    const auto serial = renderWithReverb(1, 24000, 128, &serialBlocks);
+    CHECK(serialBlocks == 0);
     REQUIRE(rms(serial.first, 12000, 24000) > 1e-6);
     for (int threads : { 2, 4 })
     {
-        const auto par = renderWithReverb(threads, 24000, 128);
+        std::uint64_t parBlocks = 0;
+        const auto par = renderWithReverb(threads, 24000, 128, &parBlocks);
+        CHECK(parBlocks == 24000 / 128 + 1);   // every chunk went through the parallel pass (the parallel path really ran)
         double worst = 0.0, ref = 0.0;
         for (size_t i = 0; i < serial.first.size(); ++i)
         {
