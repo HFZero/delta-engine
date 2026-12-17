@@ -1,5 +1,9 @@
 # Double bass stage handoff (2026-12-05)
 
+Listening page: artifact JFXWAF7cEhWorVPzQBBBig (https://claude.ai/artifact/JFXWAF7cEhWorVPzQBBBig, private to the Owner).
+Dry / wet (Elbphilharmonie, Decca) x matching EQ 0 / 50 / 100 / 160 %, section markers, levels and open listening points.
+Not yet heard by the Owner (merged on his word without a listening).
+
 Branch `claude/contrabass-performer-wt` (worktree `~/DELTA-Agent-Lab/delta-engine-contrabass`), from the default branch
 `claude/project-thread-21t01u` at d18cb42 (cello merged). Same process as the violin, viola and cello; no engine change. One script change:
 `scripts/performer_probe.py` takes the probe note from `PROBE_NOTE` (default 72; 48 here, 72 is above the bass's range).

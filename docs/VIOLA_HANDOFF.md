@@ -1,5 +1,9 @@
 # Viola stage handoff (2026-12-05)
 
+Listening page: artifact FJjyGo3mejv3qYsPqbK4Xy (https://claude.ai/artifact/FJjyGo3mejv3qYsPqbK4Xy, private to the Owner).
+Dry / wet (Elbphilharmonie, Decca) x matching EQ 0 / 50 / 100 / 160 %, section markers, levels and open listening points.
+Not yet heard by the Owner (merged on his word without a listening).
+
 Branch `claude/viola-performer-wt` (worktree `~/DELTA-Agent-Lab/delta-engine-viola`), from the default branch `claude/project-thread-21t01u`
 at 7da2c98 (violin merged). Same process as the violin (docs/VIOLIN_HANDOFF.md); no engine change in this stage. The Owner asked to merge
 after the viola without waiting for a listening ("Po altówce scalaj i wypychaj"); Timbral Shaping is left for a later session with the Owner.
