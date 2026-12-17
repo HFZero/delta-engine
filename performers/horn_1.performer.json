@@ -1,0 +1,57 @@
+{
+  "name": "horn_1",
+  "leader": "V_Hn_1",
+  "channel": 1,
+  "default": "Ord",
+  "parts": [
+    {
+      "token": "V_Hn_1",
+      "profilePath": "../profiles/as_horn_modelled.profile.json"
+    },
+    {
+      "token": "IR_Hn_Cls",
+      "profilePath": "../profiles/ircam_solo2_horn_cls.profile.json",
+      "level_trim_db": {
+        "ordinario": 0.0,
+        "sforzando": -1.5,
+        "staccato": 0.0,
+        "flutter": 0.0,
+        "trill_min2": -2.5,
+        "trill_maj2": 0.0,
+        "fortepiano": 0.0
+      }
+    },
+    {
+      "token": "IR_Hn_Ext",
+      "profilePath": "../profiles/ircam_solo2_horn_ext.profile.json",
+      "level_trim_db": {
+        "mute_ordinario": -6.0,
+        "mute_flutter": -3.5,
+        "stopped_ordinario": -8.0,
+        "stopped_flutter": -5.5,
+        "cuivre": 0.0,
+        "slap_pitched": 0.0
+      }
+    },
+    {
+      "token": "IR_Hn_Trns",
+      "profilePath": "../profiles/ircam_solo2_horn_trns.profile.json",
+      "level_trim_db": {
+        "ordinario_t": 0.0,
+        "ord_to_flutter": -0.5,
+        "flutter_to_ord": -2.5,
+        "ord_to_cuivre": 0.0,
+        "cuivre_to_ord": 0.0,
+        "open_to_stopped": -5.5,
+        "stopped_to_open": -1.0,
+        "chromatic_scale": 0.0
+      }
+    }
+  ],
+  "init": [
+    {
+      "controller": 11,
+      "value": 80
+    }
+  ]
+}

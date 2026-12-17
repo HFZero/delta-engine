@@ -1,0 +1,70 @@
+{
+  "name": "trumpet_1",
+  "leader": "V_Tpt_1",
+  "channel": 1,
+  "default": "Ord",
+  "parts": [
+    {
+      "token": "V_Tpt_1",
+      "profilePath": "../profiles/as_trumpet_modelled.profile.json"
+    },
+    {
+      "token": "IR_Tpt_Cls",
+      "profilePath": "../profiles/ircam_solo2_trumpet_cls.profile.json",
+      "level_trim_db": {
+        "ordinario": 0.0,
+        "sforzando": 0.0,
+        "staccato": 0.0,
+        "flutter": 0.0,
+        "trill_min2": 0.0,
+        "trill_maj2": 0.0,
+        "fortepiano": 0.0
+      }
+    },
+    {
+      "token": "IR_Tpt_Ext",
+      "profilePath": "../profiles/ircam_solo2_trumpet_ext.profile.json",
+      "level_trim_db": {
+        "straight_ord": -5.5,
+        "straight_flutter": -4.0,
+        "harmon_ord": -6.5,
+        "harmon_flutter": -4.0,
+        "wah_open": -11.5,
+        "wah_closed": -11.0,
+        "wah_open_flutter": -11.0,
+        "wah_closed_to_open": 0.0,
+        "wah_open_to_closed": -10.0,
+        "cup_ord": -9.0,
+        "cup_flutter": -8.5,
+        "cuivre": 0.0,
+        "pedal_tone": 0.0,
+        "slap_pitched": 0.0,
+        "vocalize_harmonics": -9.5,
+        "increasing_intervals": -6.5
+      }
+    },
+    {
+      "token": "IR_Tpt_Trns",
+      "profilePath": "../profiles/ircam_solo2_trumpet_trns.profile.json",
+      "level_trim_db": {
+        "ordinario_t": -1.0,
+        "ord_to_flutter": -1.0,
+        "flutter_to_ord": -6.0,
+        "ord_to_cuivre": 0.0,
+        "cuivre_to_ord": 0.0,
+        "crescendo": 0.0,
+        "crescendo_decrescendo": 0.0,
+        "decrescendo": 0.0,
+        "gliss_half_valve": -7.0,
+        "gliss_embouchure": 0.0,
+        "gliss_harmonics": -6.0
+      }
+    }
+  ],
+  "init": [
+    {
+      "controller": 11,
+      "value": 80
+    }
+  ]
+}
