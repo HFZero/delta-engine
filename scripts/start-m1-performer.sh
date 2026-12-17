@@ -29,6 +29,14 @@ typeset -A SEAT; SEAT=(flute_1 flute oboe_1 oboe clarinet_1 clarinet bassoon_1 b
 # String sections sit on their seat as an extended source (a section of players, acoustics A21):
 # "width depth emitters" in metres; stereoIn true. Start values, to be tuned by ear.
 typeset -A EXTENT; EXTENT=(section_vln1 "3.5 2.5 3" section_vln2 "3 2.5 3" section_vla "2.5 2 2" section_vc "2.5 2 2" section_db "2 1.5 2")
+# Texture performers (one source each, the leader carries the whole performer), in the Elbphilharmonie hall coordinates:
+# "x y z az width depth widthAxis emitters"; stereoIn true. The high set (violins I / II, violas) spans those three sections
+# (9.3 x 4.7 m, axis 90 deg), the low set (cellos, basses: frozen_strings_lo, intimate_strings_lo, liikkuva_lo) spans those two (4.9 x 3.0 m,
+# axis 57 deg); together they cover the edges of the SM sections (Owner 2026-12-15). Spans from the section seats and extents above.
+typeset -A TEXSEAT; TEXSEAT=(frozen_strings "19.83 21.25 1.1 0 9.3 4.7 90 6" intimate_strings "19.83 21.25 1.1 0 9.3 4.7 90 6"
+  liikkuva_hi "19.83 21.25 1.1 0 9.3 4.7 90 6"
+  intimate_strings_bs "22.505 28.31 1.2 0 2.0 1.5 90 2"
+  frozen_strings_lo "21.84 27.29 0.95 0 4.9 3.0 57 4" intimate_strings_lo "21.84 27.29 0.95 0 4.9 3.0 57 4" liikkuva_lo "21.84 27.29 0.95 0 4.9 3.0 57 4")
 
 call(){ python3 /tmp/dfl/ec.py $SOCK "$1" 300 | cut -c1-120; }
 toks(){ python3 -c "import json,sys;print(' '.join(p['token'] for p in json.load(open(sys.argv[1]))['parts']))" $1; }
@@ -57,7 +65,9 @@ for f in $FILES; do p=${${f:t}%.performer.json}
   call "{\"id\":3,\"cmd\":\"performer.load\",\"name\":\"$p\",\"path\":\"${f:A}\"}"
   call "{\"id\":4,\"cmd\":\"performer.init\",\"name\":\"$p\"}"
   L=$(live $f | cut -d' ' -f1)
-  if [[ -n ${EXTENT[$p]} ]]; then X=(${=EXTENT[$p]})
+  if [[ -n ${TEXSEAT[$p]} ]]; then X=(${=TEXSEAT[$p]})
+    call "{\"id\":5,\"cmd\":\"acoustics.source.set\",\"token\":\"$L\",\"x\":$X[1],\"y\":$X[2],\"z\":$X[3],\"az\":$X[4],\"width\":$X[5],\"depth\":$X[6],\"widthAxis\":$X[7],\"emitters\":$X[8],\"stereoIn\":true}"
+  elif [[ -n ${EXTENT[$p]} ]]; then X=(${=EXTENT[$p]})
     call "{\"id\":5,\"cmd\":\"acoustics.source.set\",\"token\":\"$L\",\"position\":\"${SEAT[$p]}\",\"width\":$X[1],\"depth\":$X[2],\"emitters\":$X[3],\"stereoIn\":true}"
   elif [[ -n ${SEAT[$p]} ]]; then call "{\"id\":5,\"cmd\":\"acoustics.source.set\",\"token\":\"$L\",\"position\":\"${SEAT[$p]}\"}"; fi
 done

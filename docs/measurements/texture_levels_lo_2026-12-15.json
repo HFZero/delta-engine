@@ -1,0 +1,285 @@
+{
+ "group": "lo",
+ "section": "section_vc",
+ "triad": [
+  48,
+  52,
+  55
+ ],
+ "res": [
+  {
+   "perf": "ref",
+   "kind": "long",
+   "tech": "Ord",
+   "token": "",
+   "rms": -29.9
+  },
+  {
+   "perf": "ref",
+   "kind": "short",
+   "tech": "Spic",
+   "token": "",
+   "rms": -32.9
+  },
+  {
+   "perf": "ref",
+   "kind": "pluck",
+   "tech": "Pizz",
+   "token": "",
+   "rms": -32.8
+  },
+  {
+   "perf": "tex_fs",
+   "kind": "long",
+   "tech": "Harm_Trem",
+   "token": "FS_Harm_Trem",
+   "rms": -33.1
+  },
+  {
+   "perf": "tex_fs",
+   "kind": "long",
+   "tech": "CLeg_Trtt",
+   "token": "FS_Lng_CLTr",
+   "rms": -39.9
+  },
+  {
+   "perf": "tex_fs",
+   "kind": "long",
+   "tech": "Flaut_Sord",
+   "token": "FS_Lng_Flt_CS",
+   "rms": -35.0
+  },
+  {
+   "perf": "tex_fs",
+   "kind": "long",
+   "tech": "NoRosin",
+   "token": "FS_Lng_NRos",
+   "rms": -35.4
+  },
+  {
+   "perf": "tex_fs",
+   "kind": "long",
+   "tech": "ST_Trns_Flaut",
+   "token": "FS_Lng_ST2Flt",
+   "rms": -35.5
+  },
+  {
+   "perf": "tex_fs",
+   "kind": "long",
+   "tech": "ST_Trns_SP",
+   "token": "FS_Lng_ST2SP",
+   "rms": -35.7
+  },
+  {
+   "perf": "tex_fs",
+   "kind": "long",
+   "tech": "Molto_ST",
+   "token": "FS_Lng_Sup_ST",
+   "rms": -37.9
+  },
+  {
+   "perf": "tex_fs",
+   "kind": "short",
+   "tech": "Shrt_Brsh_ST",
+   "token": "FS_Sht_Br_ST",
+   "rms": -47.4
+  },
+  {
+   "perf": "tex_fs",
+   "kind": "short",
+   "tech": "Shrt_Brsh_Spic_Sord",
+   "token": "FS_Sht_Br_Spicc_CS",
+   "rms": -36.5
+  },
+  {
+   "perf": "tex_fs",
+   "kind": "short",
+   "tech": "Shrt_CLeg",
+   "token": "FS_Sht_CL",
+   "rms": -45.9
+  },
+  {
+   "perf": "tex_fs",
+   "kind": "pluck",
+   "tech": "MandPlk",
+   "token": "FS_Sht_MandPlk",
+   "rms": -37.7
+  },
+  {
+   "perf": "tex_fs",
+   "kind": "long",
+   "tech": "Trem_Sord_SP",
+   "token": "FS_Trem_CS_SP",
+   "rms": -40.4
+  },
+  {
+   "perf": "tex_is",
+   "kind": "long",
+   "tech": "Lng",
+   "token": "IS_Lng",
+   "rms": -32.3
+  },
+  {
+   "perf": "tex_is",
+   "kind": "long",
+   "tech": "Lng_Sord",
+   "token": "IS_Lng_CS",
+   "rms": -33.3
+  },
+  {
+   "perf": "tex_is",
+   "kind": "long",
+   "tech": "Lng_Flaut",
+   "token": "IS_Lng_Flt",
+   "rms": -43.5
+  },
+  {
+   "perf": "tex_is",
+   "kind": "long",
+   "tech": "Lng_HalfSec",
+   "token": "IS_Lng_Half",
+   "rms": -36.8
+  },
+  {
+   "perf": "tex_is",
+   "kind": "long",
+   "tech": "Lng_Harm",
+   "token": "IS_Lng_Harm",
+   "rms": -140.2
+  },
+  {
+   "perf": "tex_is",
+   "kind": "pluck",
+   "tech": "Pizz",
+   "token": "IS_Pizz",
+   "rms": -38.9
+  },
+  {
+   "perf": "tex_is",
+   "kind": "short",
+   "tech": "Shrt",
+   "token": "IS_Sht",
+   "rms": -35.3
+  },
+  {
+   "perf": "tex_is",
+   "kind": "short",
+   "tech": "Shrt_CLeg",
+   "token": "IS_Sht_CL",
+   "rms": -55.7
+  },
+  {
+   "perf": "tex_is",
+   "kind": "short",
+   "tech": "Shrt_Sord",
+   "token": "IS_Sht_CS",
+   "rms": -37.9
+  },
+  {
+   "perf": "tex_lik_lo",
+   "kind": "long",
+   "tech": "Harm",
+   "token": "LIK_Lo_Str_Harm",
+   "rms": -54.4
+  },
+  {
+   "perf": "tex_lik_lo",
+   "kind": "long",
+   "tech": "Molto_Flaut",
+   "token": "LIK_Lo_Str_Molto_Flaut",
+   "rms": -40.8
+  },
+  {
+   "perf": "tex_lik_lo",
+   "kind": "long",
+   "tech": "Molto_Flaut_Bowed_Vibrato",
+   "token": "LIK_Lo_Str_Molto_Flaut_Bowed_Vibrato",
+   "rms": -40.2
+  },
+  {
+   "perf": "tex_lik_lo",
+   "kind": "long",
+   "tech": "Molto_SP_Bowed_Vibrato",
+   "token": "LIK_Lo_Str_Molto_SP_Bowed_Vibrato",
+   "rms": -40.9
+  },
+  {
+   "perf": "tex_lik_lo",
+   "kind": "long",
+   "tech": "Molto_SP_Trem",
+   "token": "LIK_Lo_Str_Molto_SP_Trem",
+   "rms": -41.8
+  },
+  {
+   "perf": "tex_lik_lo",
+   "kind": "long",
+   "tech": "Molto_ST_Trem",
+   "token": "LIK_Lo_Str_Molto_ST_Trem",
+   "rms": -41.2
+  },
+  {
+   "perf": "tex_lik_lo",
+   "kind": "pluck",
+   "tech": "Plk_Alt",
+   "token": "LIK_Lo_Str_Plk_Alt",
+   "rms": -53.1
+  },
+  {
+   "perf": "tex_lik_lo",
+   "kind": "long",
+   "tech": "Ric_Soundscape",
+   "token": "LIK_Lo_Str_Ric_Soundscape",
+   "rms": -45.8
+  },
+  {
+   "perf": "tex_lik_lo",
+   "kind": "long",
+   "tech": "SirenFX",
+   "token": "LIK_Lo_Str_SirenFX",
+   "rms": -41.4
+  },
+  {
+   "perf": "tex_lik_lo",
+   "kind": "long",
+   "tech": "Spic_Soundscape",
+   "token": "LIK_Lo_Str_Spic_Soundscape",
+   "rms": -43.5
+  },
+  {
+   "perf": "tex_lik_lo",
+   "kind": "long",
+   "tech": "SP",
+   "token": "LIK_Lo_Str_SP",
+   "rms": -45.2
+  },
+  {
+   "perf": "tex_lik_lo",
+   "kind": "long",
+   "tech": "ST",
+   "token": "LIK_Lo_Str_ST",
+   "rms": -40.6
+  },
+  {
+   "perf": "tex_lik_lo",
+   "kind": "long",
+   "tech": "Trem_Soundscape",
+   "token": "LIK_Lo_Str_Trem_Soundscape",
+   "rms": -40.6
+  },
+  {
+   "perf": "tex_lik_lo",
+   "kind": "long",
+   "tech": "Var_Trem",
+   "token": "LIK_Lo_Str_Var_Trem",
+   "rms": -41.1
+  },
+  {
+   "perf": "ref2",
+   "kind": "long",
+   "tech": "Ord",
+   "token": "",
+   "rms": -29.7
+  }
+ ],
+ "warn": {}
+}

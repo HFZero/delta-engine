@@ -1,11 +1,11 @@
 {
- "name": "tex_fs",
- "leader": "FS_Harm_Trem",
+ "name": "frozen_strings_lo",
+ "leader": "FS_Lo_Harm_Trem",
  "channel": 1,
  "default": "Harm_Trem",
  "parts": [
   {
-   "token": "FS_Harm_Trem",
+   "token": "FS_Lo_Harm_Trem",
    "profile": {
     "schema": "delta.library_profile/v1",
     "profile_id": "sfa.fstr.texture.harmonics_tremolo",
@@ -58,10 +58,11 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 7.4
   },
   {
-   "token": "FS_Lng_CLTr",
+   "token": "FS_Lo_Lng_CLTr",
    "profile": {
     "schema": "delta.library_profile/v1",
     "profile_id": "sfa.fstr.texture.col_legno_tratto",
@@ -114,10 +115,11 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 12.4
   },
   {
-   "token": "FS_Lng_Flt_CS",
+   "token": "FS_Lo_Lng_Flt_CS",
    "profile": {
     "schema": "delta.library_profile/v1",
     "profile_id": "sfa.fstr.texture.flautando_con_sordino",
@@ -170,10 +172,11 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 5.9
   },
   {
-   "token": "FS_Lng_NRos",
+   "token": "FS_Lo_Lng_NRos",
    "profile": {
     "schema": "delta.library_profile/v1",
     "profile_id": "sfa.fstr.texture.no_rosin",
@@ -226,10 +229,11 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 6.9
   },
   {
-   "token": "FS_Lng_ST2Flt",
+   "token": "FS_Lo_Lng_ST2Flt",
    "profile": {
     "schema": "delta.library_profile/v1",
     "profile_id": "sfa.fstr.texture.sul_tasto_to_flautando",
@@ -282,10 +286,11 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 5.9
   },
   {
-   "token": "FS_Lng_ST2SP",
+   "token": "FS_Lo_Lng_ST2SP",
    "profile": {
     "schema": "delta.library_profile/v1",
     "profile_id": "sfa.fstr.texture.sul_tasto_to_sul_pont",
@@ -338,10 +343,11 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 5.5
   },
   {
-   "token": "FS_Lng_Sup_ST",
+   "token": "FS_Lo_Lng_Sup_ST",
    "profile": {
     "schema": "delta.library_profile/v1",
     "profile_id": "sfa.fstr.texture.super_sul_tasto",
@@ -394,10 +400,11 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 10.2
   },
   {
-   "token": "FS_Sht_Br_ST",
+   "token": "FS_Lo_Sht_Br_ST",
    "profile": {
     "schema": "delta.library_profile/v1",
     "profile_id": "sfa.fstr.texture.short_brushed_sul_tasto",
@@ -450,10 +457,11 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 15.6
   },
   {
-   "token": "FS_Sht_Br_Spicc_CS",
+   "token": "FS_Lo_Sht_Br_Spicc_CS",
    "profile": {
     "schema": "delta.library_profile/v1",
     "profile_id": "sfa.fstr.texture.short_brushed_spiccato_con_sordino",
@@ -506,10 +514,11 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 4.0
   },
   {
-   "token": "FS_Sht_CL",
+   "token": "FS_Lo_Sht_CL",
    "profile": {
     "schema": "delta.library_profile/v1",
     "profile_id": "sfa.fstr.texture.short_col_legno",
@@ -562,10 +571,11 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 9.8
   },
   {
-   "token": "FS_Sht_MandPlk",
+   "token": "FS_Lo_Sht_MandPlk",
    "profile": {
     "schema": "delta.library_profile/v1",
     "profile_id": "sfa.fstr.texture.mandolin_pluck",
@@ -618,10 +628,11 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 13.8
   },
   {
-   "token": "FS_Trem_CS_SP",
+   "token": "FS_Lo_Trem_CS_SP",
    "profile": {
     "schema": "delta.library_profile/v1",
     "profile_id": "sfa.fstr.texture.tremolo_con_sordino_sul_pont",
@@ -674,7 +685,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 12.3
   }
  ],
  "init": [

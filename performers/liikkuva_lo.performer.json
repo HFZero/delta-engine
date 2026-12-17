@@ -1,5 +1,5 @@
 {
- "name": "tex_lik_lo",
+ "name": "liikkuva_lo",
  "leader": "LIK_Lo_Str_Harm",
  "channel": 1,
  "default": "Harm",
@@ -59,7 +59,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": -1.4
   },
   {
    "token": "LIK_Lo_Str_Molto_Flaut",
@@ -116,7 +117,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": -1.7
   },
   {
    "token": "LIK_Lo_Str_Molto_Flaut_Bowed_Vibrato",
@@ -173,7 +175,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": -2.1
   },
   {
    "token": "LIK_Lo_Str_Molto_SP_Bowed_Vibrato",
@@ -230,7 +233,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": -2.6
   },
   {
    "token": "LIK_Lo_Str_Molto_SP_Trem",
@@ -287,7 +291,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": -1.7
   },
   {
    "token": "LIK_Lo_Str_Molto_ST_Trem",
@@ -344,7 +349,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": -1.6
   },
   {
    "token": "LIK_Lo_Str_Plk_Alt",
@@ -401,7 +407,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 15.0
   },
   {
    "token": "LIK_Lo_Str_Ric_Soundscape",
@@ -458,7 +465,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 3.7
   },
   {
    "token": "LIK_Lo_Str_SirenFX",
@@ -515,7 +523,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": -1.4
   },
   {
    "token": "LIK_Lo_Str_Spic_Soundscape",
@@ -572,7 +581,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 1.4
   },
   {
    "token": "LIK_Lo_Str_SP",
@@ -629,7 +639,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 2.8
   },
   {
    "token": "LIK_Lo_Str_ST",
@@ -686,7 +697,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": -1.5
   },
   {
    "token": "LIK_Lo_Str_Trem_Soundscape",
@@ -743,7 +755,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": -1.4
   },
   {
    "token": "LIK_Lo_Str_Var_Trem",
@@ -800,7 +813,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": -0.8
   }
  ],
  "init": [

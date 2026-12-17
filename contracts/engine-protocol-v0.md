@@ -833,7 +833,7 @@ automatically when the performer syncs. Result: `{"token","controllers":[...],"d
 
 ### `instrument.trim.set`: output trim of one instrument
 
-Request: `{"cmd":"instrument.trim.set","token":"...","db":-2.5}` (`db` -24..12, 0 = unity). The audio thread ramps the instrument's
+Request: `{"cmd":"instrument.trim.set","token":"...","db":-2.5}` (`db` -24..24, 0 = unity; up to +24 since 2026-12-15 for texture libraries seated in the hall). The audio thread ramps the instrument's
 output gain linearly across each block to the target, so there are no clicks; it runs before mix groups and acoustics routing and
 needs no allocation. A new load starts at 0 dB. Used by the timbre resolver to compensate the level change of CC91.
 Result: `{"token","db"}`.

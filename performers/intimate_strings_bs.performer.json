@@ -1,0 +1,89 @@
+{
+ "name": "intimate_strings_bs",
+ "leader": "IS_Bs_Pizz",
+ "channel": 1,
+ "default": "Pizz",
+ "parts": [
+  {
+   "token": "IS_Bs_Pizz",
+   "profile": {
+    "schema": "delta.library_profile/v1",
+    "profile_id": "sfa.istr.texture.pizzicato",
+    "kind": "texture",
+    "expression": {
+     "dynamics": {
+      "lane": "CC11",
+      "target": {
+       "type": "cc",
+       "number": 1
+      },
+      "translate": {
+       "from_cc": 11,
+       "to_cc": 1,
+       "forward_original": false,
+       "verified": true
+      },
+      "note": "Read from the plugin state: CC1 Dynamics, CC11 Expression, CC22/23/24 mic faders, CC19 reverb, CC17 release, CC18 tight. Measured CC1 range about 4-22 dB depending on the patch."
+     },
+     "vibrato": null
+    },
+    "mix": {
+     "mic": "Tree",
+     "native": {
+      "parameters": {
+       "8": 0.0,
+       "9": 1.0
+      }
+     },
+     "eq": null,
+     "per_technique_gain": false,
+     "width": null,
+     "note": "Owner rule 2026-12-15: Tree mic only (close 0, tree 1.0), one gain for the whole library, no EQ, no per-technique gain, so the recorded technique proportions stay. Mic faders are set through the plugin parameters: CC22/23 sent from the engine were ignored by Intimate Strings in the test."
+    },
+    "techniques": [
+     {
+      "id": "pizzicato",
+      "path": "Pizz",
+      "support": "native",
+      "overlap": "separate_part",
+      "select": {
+       "method": "always"
+      }
+     }
+    ],
+    "level_offset_db": -4.0
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ],
+   "level_offset_db": 4.3,
+   "velocity_curve": [
+    [
+     64,
+     20
+    ],
+    [
+     90,
+     29
+    ],
+    [
+     110,
+     127
+    ],
+    [
+     127,
+     127
+    ]
+   ]
+  }
+ ],
+ "init": [
+  {
+   "controller": 11,
+   "value": 90
+  }
+ ]
+}

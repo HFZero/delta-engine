@@ -495,6 +495,36 @@ TEST_CASE("performer: a string section routes Ensemble and Chamber layers by sec
         CHECK(reply["routed"][i]["exact"].operator bool());
 }
 
+TEST_CASE("performer: a part's velocity_curve maps note-on velocity but not the keyswitches", "[performer]")
+{
+    Rig r;
+    auto sink = std::make_shared<Sink>();
+    r.hub.subscribe(sink, delta::topic::played);
+    REQUIRE(isOk(r.load("T")));
+    REQUIRE(isOk(r.send(R"({"id":1,"cmd":"performer.define","name":"vc","leader":"T","parts":[
+      {"token":"T","velocity_curve":[[20,1],[90,60],[127,127]],"profile":{"profile_id":"t","expression":{"dynamics":{"translate":{"from_cc":11,"to_cc":11,"forward_original":true}}},
+       "techniques":[{"id":"ord","path":"Ord","support":"native","select":{"method":"keyswitch","note":5,"velocity":100},"overlap":"global_state"}]}}]})")));
+    REQUIRE(isOk(r.send(R"({"id":2,"cmd":"performer.events.schedule","name":"vc","events":[
+      {"at":"now","type":"noteOn","note":40,"velocity":10},{"at":"now","type":"noteOff","note":40},
+      {"at":"now","type":"noteOn","note":41,"velocity":55},{"at":"now","type":"noteOff","note":41},
+      {"at":"now","type":"noteOn","note":42,"velocity":127},{"at":"now","type":"noteOff","note":42}]})")));
+    flush(r);
+    const auto t = sink->played("T", 8);
+    std::map<int, int> on;
+    for (const auto& e : t)
+        if (e["type"].toString() == "noteOn")
+            on[static_cast<int>(e["note"])] = static_cast<int>(e["velocity"]);
+    CHECK(on[5] == 100);  // keyswitch velocity unchanged
+    CHECK(on[40] == 1);   // below the first point: held flat
+    CHECK(on[41] == 31);  // 1 + 59 * 35 / 70 = 30.5 -> 31
+    CHECK(on[42] == 127);
+    // invalid curves are refused
+    CHECK(!isOk(r.send(R"({"id":3,"cmd":"performer.define","name":"bad","leader":"T","parts":[{"token":"T","velocity_curve":[[90,60],[40,20]],
+      "profile":{"profile_id":"t","techniques":[{"id":"ord","path":"Ord","support":"native","select":{"method":"always"}}]}}]})")));
+    CHECK(!isOk(r.send(R"({"id":4,"cmd":"performer.define","name":"bad","leader":"T","parts":[{"token":"T","velocity_curve":[[90,0],[127,127]],
+      "profile":{"profile_id":"t","techniques":[{"id":"ord","path":"Ord","support":"native","select":{"method":"always"}}]}}]})")));
+}
+
 TEST_CASE("performer: a part's transpose shifts its notes (on and off) but not the keyswitches", "[performer]")
 {
     Rig r;
