@@ -61,13 +61,13 @@ def write(d):
 # composer CC11 -> CC1 (dynamics) only; initial composer dynamics 90 (about the level of SM mf at CC11 70 in the measurements)
 INIT = [{"controller": 11, "value": 90}]
 
-for key, name in (("sfa_fstr", "tex_fs"), ("sfa_istr", "tex_is")):
+for key, name in (("sfa_fstr", "frozen_strings"), ("sfa_istr", "intimate_strings")):
     lib = load(f"{key}_texture.profile.json")
     parts = [{"token": t["select"]["part"], "profile": part_profile(lib, t), "init_cc": INIT_CC} for t in lib["techniques"]]
     write(performer(name, parts, INIT))
 
 lik = load("lik_standalone_texture.profile.json")
-for variant, name in (("Hi", "tex_lik_hi"), ("Lo", "tex_lik_lo")):
+for variant, name in (("Hi", "liikkuva_hi"), ("Lo", "liikkuva_lo")):
     parts = []
     for t in lik["techniques"]:
         token = t["select"]["part"].replace("{S}", variant)
