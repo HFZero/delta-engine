@@ -1,14 +1,14 @@
 {
- "name": "tex_is",
- "leader": "IS_Lng",
+ "name": "frozen_strings",
+ "leader": "FS_Harm_Trem",
  "channel": 1,
- "default": "Lng",
+ "default": "Harm_Trem",
  "parts": [
   {
-   "token": "IS_Lng",
+   "token": "FS_Harm_Trem",
    "profile": {
     "schema": "delta.library_profile/v1",
-    "profile_id": "sfa.istr.texture.long",
+    "profile_id": "sfa.fstr.texture.harmonics_tremolo",
     "kind": "texture",
     "expression": {
      "dynamics": {
@@ -42,8 +42,8 @@
     },
     "techniques": [
      {
-      "id": "long",
-      "path": "Lng",
+      "id": "harmonics_tremolo",
+      "path": "Harm_Trem",
       "support": "native",
       "overlap": "separate_part",
       "select": {
@@ -51,7 +51,7 @@
       }
      }
     ],
-    "level_offset_db": -4.0
+    "level_offset_db": 10.5
    },
    "init_cc": [
     {
@@ -61,10 +61,10 @@
    ]
   },
   {
-   "token": "IS_Lng_CS",
+   "token": "FS_Lng_CLTr",
    "profile": {
     "schema": "delta.library_profile/v1",
-    "profile_id": "sfa.istr.texture.long_con_sordino",
+    "profile_id": "sfa.fstr.texture.col_legno_tratto",
     "kind": "texture",
     "expression": {
      "dynamics": {
@@ -98,8 +98,8 @@
     },
     "techniques": [
      {
-      "id": "long_con_sordino",
-      "path": "Lng_Sord",
+      "id": "col_legno_tratto",
+      "path": "CLeg_Trtt",
       "support": "native",
       "overlap": "separate_part",
       "select": {
@@ -107,7 +107,7 @@
       }
      }
     ],
-    "level_offset_db": -4.0
+    "level_offset_db": 10.5
    },
    "init_cc": [
     {
@@ -117,10 +117,10 @@
    ]
   },
   {
-   "token": "IS_Lng_Flt",
+   "token": "FS_Lng_Flt_CS",
    "profile": {
     "schema": "delta.library_profile/v1",
-    "profile_id": "sfa.istr.texture.long_flautando",
+    "profile_id": "sfa.fstr.texture.flautando_con_sordino",
     "kind": "texture",
     "expression": {
      "dynamics": {
@@ -154,8 +154,8 @@
     },
     "techniques": [
      {
-      "id": "long_flautando",
-      "path": "Lng_Flaut",
+      "id": "flautando_con_sordino",
+      "path": "Flaut_Sord",
       "support": "native",
       "overlap": "separate_part",
       "select": {
@@ -163,7 +163,7 @@
       }
      }
     ],
-    "level_offset_db": -4.0
+    "level_offset_db": 10.5
    },
    "init_cc": [
     {
@@ -173,10 +173,10 @@
    ]
   },
   {
-   "token": "IS_Lng_Half",
+   "token": "FS_Lng_NRos",
    "profile": {
     "schema": "delta.library_profile/v1",
-    "profile_id": "sfa.istr.texture.long_half_section",
+    "profile_id": "sfa.fstr.texture.no_rosin",
     "kind": "texture",
     "expression": {
      "dynamics": {
@@ -210,8 +210,8 @@
     },
     "techniques": [
      {
-      "id": "long_half_section",
-      "path": "Lng_HalfSec",
+      "id": "no_rosin",
+      "path": "NoRosin",
       "support": "native",
       "overlap": "separate_part",
       "select": {
@@ -219,7 +219,7 @@
       }
      }
     ],
-    "level_offset_db": -4.0
+    "level_offset_db": 10.5
    },
    "init_cc": [
     {
@@ -229,10 +229,10 @@
    ]
   },
   {
-   "token": "IS_Lng_Harm",
+   "token": "FS_Lng_ST2Flt",
    "profile": {
     "schema": "delta.library_profile/v1",
-    "profile_id": "sfa.istr.texture.long_harmonics",
+    "profile_id": "sfa.fstr.texture.sul_tasto_to_flautando",
     "kind": "texture",
     "expression": {
      "dynamics": {
@@ -266,8 +266,8 @@
     },
     "techniques": [
      {
-      "id": "long_harmonics",
-      "path": "Lng_Harm",
+      "id": "sul_tasto_to_flautando",
+      "path": "ST_Trns_Flaut",
       "support": "native",
       "overlap": "separate_part",
       "select": {
@@ -275,7 +275,7 @@
       }
      }
     ],
-    "level_offset_db": -4.0
+    "level_offset_db": 10.5
    },
    "init_cc": [
     {
@@ -285,10 +285,10 @@
    ]
   },
   {
-   "token": "IS_Pizz",
+   "token": "FS_Lng_ST2SP",
    "profile": {
     "schema": "delta.library_profile/v1",
-    "profile_id": "sfa.istr.texture.pizzicato",
+    "profile_id": "sfa.fstr.texture.sul_tasto_to_sul_pont",
     "kind": "texture",
     "expression": {
      "dynamics": {
@@ -322,8 +322,8 @@
     },
     "techniques": [
      {
-      "id": "pizzicato",
-      "path": "Pizz",
+      "id": "sul_tasto_to_sul_pont",
+      "path": "ST_Trns_SP",
       "support": "native",
       "overlap": "separate_part",
       "select": {
@@ -331,7 +331,7 @@
       }
      }
     ],
-    "level_offset_db": -4.0
+    "level_offset_db": 10.5
    },
    "init_cc": [
     {
@@ -341,10 +341,10 @@
    ]
   },
   {
-   "token": "IS_Sht",
+   "token": "FS_Lng_Sup_ST",
    "profile": {
     "schema": "delta.library_profile/v1",
-    "profile_id": "sfa.istr.texture.short",
+    "profile_id": "sfa.fstr.texture.super_sul_tasto",
     "kind": "texture",
     "expression": {
      "dynamics": {
@@ -378,8 +378,8 @@
     },
     "techniques": [
      {
-      "id": "short",
-      "path": "Shrt",
+      "id": "super_sul_tasto",
+      "path": "Molto_ST",
       "support": "native",
       "overlap": "separate_part",
       "select": {
@@ -387,7 +387,7 @@
       }
      }
     ],
-    "level_offset_db": -4.0
+    "level_offset_db": 10.5
    },
    "init_cc": [
     {
@@ -397,10 +397,122 @@
    ]
   },
   {
-   "token": "IS_Sht_CL",
+   "token": "FS_Sht_Br_ST",
    "profile": {
     "schema": "delta.library_profile/v1",
-    "profile_id": "sfa.istr.texture.short_col_legno",
+    "profile_id": "sfa.fstr.texture.short_brushed_sul_tasto",
+    "kind": "texture",
+    "expression": {
+     "dynamics": {
+      "lane": "CC11",
+      "target": {
+       "type": "cc",
+       "number": 1
+      },
+      "translate": {
+       "from_cc": 11,
+       "to_cc": 1,
+       "forward_original": false,
+       "verified": true
+      },
+      "note": "Read from the plugin state: CC1 Dynamics, CC11 Expression, CC22/23/24 mic faders, CC19 reverb, CC17 release, CC18 tight. Measured CC1 range about 4-22 dB depending on the patch."
+     },
+     "vibrato": null
+    },
+    "mix": {
+     "mic": "Tree",
+     "native": {
+      "parameters": {
+       "8": 0.0,
+       "9": 1.0
+      }
+     },
+     "eq": null,
+     "per_technique_gain": false,
+     "width": null,
+     "note": "Owner rule 2026-12-15: Tree mic only (close 0, tree 1.0), one gain for the whole library, no EQ, no per-technique gain, so the recorded technique proportions stay. Mic faders are set through the plugin parameters: CC22/23 sent from the engine were ignored by Intimate Strings in the test."
+    },
+    "techniques": [
+     {
+      "id": "short_brushed_sul_tasto",
+      "path": "Shrt_Brsh_ST",
+      "support": "native",
+      "overlap": "separate_part",
+      "select": {
+       "method": "always"
+      }
+     }
+    ],
+    "level_offset_db": 10.5
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
+  },
+  {
+   "token": "FS_Sht_Br_Spicc_CS",
+   "profile": {
+    "schema": "delta.library_profile/v1",
+    "profile_id": "sfa.fstr.texture.short_brushed_spiccato_con_sordino",
+    "kind": "texture",
+    "expression": {
+     "dynamics": {
+      "lane": "CC11",
+      "target": {
+       "type": "cc",
+       "number": 1
+      },
+      "translate": {
+       "from_cc": 11,
+       "to_cc": 1,
+       "forward_original": false,
+       "verified": true
+      },
+      "note": "Read from the plugin state: CC1 Dynamics, CC11 Expression, CC22/23/24 mic faders, CC19 reverb, CC17 release, CC18 tight. Measured CC1 range about 4-22 dB depending on the patch."
+     },
+     "vibrato": null
+    },
+    "mix": {
+     "mic": "Tree",
+     "native": {
+      "parameters": {
+       "8": 0.0,
+       "9": 1.0
+      }
+     },
+     "eq": null,
+     "per_technique_gain": false,
+     "width": null,
+     "note": "Owner rule 2026-12-15: Tree mic only (close 0, tree 1.0), one gain for the whole library, no EQ, no per-technique gain, so the recorded technique proportions stay. Mic faders are set through the plugin parameters: CC22/23 sent from the engine were ignored by Intimate Strings in the test."
+    },
+    "techniques": [
+     {
+      "id": "short_brushed_spiccato_con_sordino",
+      "path": "Shrt_Brsh_Spic_Sord",
+      "support": "native",
+      "overlap": "separate_part",
+      "select": {
+       "method": "always"
+      }
+     }
+    ],
+    "level_offset_db": 10.5
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
+  },
+  {
+   "token": "FS_Sht_CL",
+   "profile": {
+    "schema": "delta.library_profile/v1",
+    "profile_id": "sfa.fstr.texture.short_col_legno",
     "kind": "texture",
     "expression": {
      "dynamics": {
@@ -443,7 +555,7 @@
       }
      }
     ],
-    "level_offset_db": -4.0
+    "level_offset_db": 10.5
    },
    "init_cc": [
     {
@@ -453,10 +565,10 @@
    ]
   },
   {
-   "token": "IS_Sht_CS",
+   "token": "FS_Sht_MandPlk",
    "profile": {
     "schema": "delta.library_profile/v1",
-    "profile_id": "sfa.istr.texture.short_con_sordino",
+    "profile_id": "sfa.fstr.texture.mandolin_pluck",
     "kind": "texture",
     "expression": {
      "dynamics": {
@@ -490,8 +602,8 @@
     },
     "techniques": [
      {
-      "id": "short_con_sordino",
-      "path": "Shrt_Sord",
+      "id": "mandolin_pluck",
+      "path": "MandPlk",
       "support": "native",
       "overlap": "separate_part",
       "select": {
@@ -499,7 +611,63 @@
       }
      }
     ],
-    "level_offset_db": -4.0
+    "level_offset_db": 10.5
+   },
+   "init_cc": [
+    {
+     "controller": 11,
+     "value": 127
+    }
+   ]
+  },
+  {
+   "token": "FS_Trem_CS_SP",
+   "profile": {
+    "schema": "delta.library_profile/v1",
+    "profile_id": "sfa.fstr.texture.tremolo_con_sordino_sul_pont",
+    "kind": "texture",
+    "expression": {
+     "dynamics": {
+      "lane": "CC11",
+      "target": {
+       "type": "cc",
+       "number": 1
+      },
+      "translate": {
+       "from_cc": 11,
+       "to_cc": 1,
+       "forward_original": false,
+       "verified": true
+      },
+      "note": "Read from the plugin state: CC1 Dynamics, CC11 Expression, CC22/23/24 mic faders, CC19 reverb, CC17 release, CC18 tight. Measured CC1 range about 4-22 dB depending on the patch."
+     },
+     "vibrato": null
+    },
+    "mix": {
+     "mic": "Tree",
+     "native": {
+      "parameters": {
+       "8": 0.0,
+       "9": 1.0
+      }
+     },
+     "eq": null,
+     "per_technique_gain": false,
+     "width": null,
+     "note": "Owner rule 2026-12-15: Tree mic only (close 0, tree 1.0), one gain for the whole library, no EQ, no per-technique gain, so the recorded technique proportions stay. Mic faders are set through the plugin parameters: CC22/23 sent from the engine were ignored by Intimate Strings in the test."
+    },
+    "techniques": [
+     {
+      "id": "tremolo_con_sordino_sul_pont",
+      "path": "Trem_Sord_SP",
+      "support": "native",
+      "overlap": "separate_part",
+      "select": {
+       "method": "always"
+      }
+     }
+    ],
+    "level_offset_db": 10.5
    },
    "init_cc": [
     {
