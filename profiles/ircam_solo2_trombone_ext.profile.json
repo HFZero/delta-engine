@@ -1,0 +1,240 @@
+{
+  "schema": "delta.library_profile/v1",
+  "profile_id": "ircam.solo2.trombone.ext",
+  "revision": 1,
+  "status": "draft",
+  "kind": "sampled",
+  "key": {
+    "V": "UVI",
+    "L": "IR2",
+    "I": [
+      "Tbn"
+    ],
+    "S": [
+      "Solo"
+    ],
+    "C": [
+      "Ext"
+    ]
+  },
+  "label": "IRCAM Solo Instruments 2, Trombone, preset '_Trombone Extended KS', token IR_Tbn_Ext",
+  "roles": {
+    "standalone": true,
+    "layer_of": []
+  },
+  "provenance": {
+    "sources": [
+      "IRCAM Solo Instruments 2 manual (Trombone)",
+      "program XML and layer names from the Owner's VEP template AS_IR2_marzec.vep64 (copy), scripts/brass_states.py"
+    ],
+    "verified_by_owner": false,
+    "unverified": [
+      "Keyswitch numbers from the layer names (C0 = 24); level scan only, not judged by ear."
+    ]
+  },
+  "expression": {
+    "dynamics": {
+      "lane": "CC11",
+      "target": {
+        "type": "cc",
+        "number": 1
+      },
+      "translate": {
+        "from_cc": 11,
+        "to_cc": 1,
+        "forward_original": false
+      },
+      "note": "The script's expression mode is Modwheel (MidiModeMenu 2, ModwheelCC 1, as in the Owner's VEP template): CC1 sets note volume and timbre. CC11 would only act on the part gain, so the composer's CC11 is translated to CC1 and not forwarded."
+    },
+    "vibrato": {
+      "lane": "CC1",
+      "target": null,
+      "note": "Sampled vibrato or straight tone; no vibrato control. Composer CC1 (vibrato) is dropped for this part, because CC1 is its dynamics."
+    }
+  },
+  "techniques": [
+    {
+      "id": "straight_ord",
+      "path": "SordStraight",
+      "support": "native",
+      "overlap": "global_state",
+      "select": {
+        "method": "keyswitch",
+        "note": 12
+      },
+      "note": "PROPOSED token (not in Master Registry v1.9.0). Straight mute."
+    },
+    {
+      "id": "straight_flutter",
+      "path": "SordStraight_Flz",
+      "support": "native",
+      "overlap": "global_state",
+      "select": {
+        "method": "keyswitch",
+        "note": 13
+      },
+      "note": "PROPOSED token (not in Master Registry v1.9.0). Straight mute, fluttertongue."
+    },
+    {
+      "id": "harmon_ord",
+      "path": "SordHarmon",
+      "support": "native",
+      "overlap": "global_state",
+      "select": {
+        "method": "keyswitch",
+        "note": 14
+      },
+      "note": "PROPOSED token (not in Master Registry v1.9.0). Harmon mute."
+    },
+    {
+      "id": "harmon_flutter",
+      "path": "SordHarmon_Flz",
+      "support": "native",
+      "overlap": "global_state",
+      "select": {
+        "method": "keyswitch",
+        "note": 15
+      },
+      "note": "PROPOSED token (not in Master Registry v1.9.0). Harmon mute, fluttertongue."
+    },
+    {
+      "id": "wah_open",
+      "path": "SordWahOpen",
+      "support": "native",
+      "overlap": "global_state",
+      "select": {
+        "method": "keyswitch",
+        "note": 16
+      },
+      "note": "PROPOSED token (not in Master Registry v1.9.0). Wah-wah mute, open."
+    },
+    {
+      "id": "wah_closed",
+      "path": "SordWahClosed",
+      "support": "native",
+      "overlap": "global_state",
+      "select": {
+        "method": "keyswitch",
+        "note": 17
+      },
+      "note": "PROPOSED token (not in Master Registry v1.9.0). Wah-wah mute, closed."
+    },
+    {
+      "id": "wah_open_flutter",
+      "path": "SordWahOpen_Flz",
+      "support": "native",
+      "overlap": "global_state",
+      "select": {
+        "method": "keyswitch",
+        "note": 18
+      },
+      "note": "PROPOSED token (not in Master Registry v1.9.0). Wah-wah mute open, fluttertongue."
+    },
+    {
+      "id": "wah_closed_flutter",
+      "path": "SordWahClosed_Flz",
+      "support": "native",
+      "overlap": "global_state",
+      "select": {
+        "method": "keyswitch",
+        "note": 19
+      },
+      "note": "PROPOSED token (not in Master Registry v1.9.0). Wah-wah mute closed, fluttertongue."
+    },
+    {
+      "id": "wah_closed_to_open",
+      "path": "SordWahClosedToOpen",
+      "support": "native",
+      "overlap": "global_state",
+      "select": {
+        "method": "keyswitch",
+        "note": 20
+      },
+      "note": "PROPOSED token (not in Master Registry v1.9.0). Wah-wah closed to open."
+    },
+    {
+      "id": "wah_open_to_closed",
+      "path": "SordWahOpenToClosed",
+      "support": "native",
+      "overlap": "global_state",
+      "select": {
+        "method": "keyswitch",
+        "note": 21
+      },
+      "note": "PROPOSED token (not in Master Registry v1.9.0). Wah-wah open to closed."
+    },
+    {
+      "id": "cup_ord",
+      "path": "SordCup",
+      "support": "native",
+      "overlap": "global_state",
+      "select": {
+        "method": "keyswitch",
+        "note": 22
+      },
+      "note": "PROPOSED token (not in Master Registry v1.9.0). Cup mute."
+    },
+    {
+      "id": "cup_flutter",
+      "path": "SordCup_Flz",
+      "support": "native",
+      "overlap": "global_state",
+      "select": {
+        "method": "keyswitch",
+        "note": 23
+      },
+      "note": "PROPOSED token (not in Master Registry v1.9.0). Cup mute, fluttertongue."
+    },
+    {
+      "id": "cuivre",
+      "path": "Cuivre",
+      "support": "native",
+      "overlap": "global_state",
+      "select": {
+        "method": "keyswitch",
+        "note": 24
+      }
+    },
+    {
+      "id": "no_mouthpiece",
+      "path": "NoMouthpiece",
+      "support": "native",
+      "overlap": "global_state",
+      "select": {
+        "method": "keyswitch",
+        "note": 25
+      },
+      "note": "PROPOSED token (not in Master Registry v1.9.0). Played without the mouthpiece."
+    },
+    {
+      "id": "pedal_tone",
+      "path": "PedTone",
+      "support": "native",
+      "overlap": "global_state",
+      "select": {
+        "method": "keyswitch",
+        "note": 26
+      }
+    },
+    {
+      "id": "slap_pitched",
+      "path": "SlapP",
+      "support": "native",
+      "overlap": "global_state",
+      "select": {
+        "method": "keyswitch",
+        "note": 27
+      }
+    }
+  ],
+  "fallback_policy": "Declared fallback first, then another part of the same performer, then ordinario with a visible report. Nothing is silent.",
+  "mics": {
+    "scheme": "acoustic_samples_109",
+    "note": "IRCAM samples are one stereo close recording with no mic positions.",
+    "channels": []
+  },
+  "load": {
+    "residency": "resident",
+    "note": "UVI streams the sample starts; RAM is measured in docs/PERFORMER.md."
+  }
+}
