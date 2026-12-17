@@ -31,12 +31,12 @@ typeset -A SEAT; SEAT=(flute_1 flute oboe_1 oboe clarinet_1 clarinet bassoon_1 b
 typeset -A EXTENT; EXTENT=(section_vln1 "3.5 2.5 3" section_vln2 "3 2.5 3" section_vla "2.5 2 2" section_vc "2.5 2 2" section_db "2 1.5 2")
 # Texture performers (one source each, the leader carries the whole performer), in the Elbphilharmonie hall coordinates:
 # "x y z az width depth widthAxis emitters"; stereoIn true. The high set (violins I / II, violas) spans those three sections
-# (9.3 x 4.7 m, axis 90 deg), the low set (cellos, basses: tex_fs_lo, tex_is_lo, tex_lik_lo) spans those two (4.9 x 3.0 m,
+# (9.3 x 4.7 m, axis 90 deg), the low set (cellos, basses: frozen_strings_lo, intimate_strings_lo, liikkuva_lo) spans those two (4.9 x 3.0 m,
 # axis 57 deg); together they cover the edges of the SM sections (Owner 2026-12-15). Spans from the section seats and extents above.
-typeset -A TEXSEAT; TEXSEAT=(tex_fs "19.83 21.25 1.1 0 9.3 4.7 90 6" tex_is "19.83 21.25 1.1 0 9.3 4.7 90 6"
-  tex_lik_hi "19.83 21.25 1.1 0 9.3 4.7 90 6"
-  tex_is_bs "22.505 28.31 1.2 0 2.0 1.5 90 2"
-  tex_fs_lo "21.84 27.29 0.95 0 4.9 3.0 57 4" tex_is_lo "21.84 27.29 0.95 0 4.9 3.0 57 4" tex_lik_lo "21.84 27.29 0.95 0 4.9 3.0 57 4")
+typeset -A TEXSEAT; TEXSEAT=(frozen_strings "19.83 21.25 1.1 0 9.3 4.7 90 6" intimate_strings "19.83 21.25 1.1 0 9.3 4.7 90 6"
+  liikkuva_hi "19.83 21.25 1.1 0 9.3 4.7 90 6"
+  intimate_strings_bs "22.505 28.31 1.2 0 2.0 1.5 90 2"
+  frozen_strings_lo "21.84 27.29 0.95 0 4.9 3.0 57 4" intimate_strings_lo "21.84 27.29 0.95 0 4.9 3.0 57 4" liikkuva_lo "21.84 27.29 0.95 0 4.9 3.0 57 4")
 
 call(){ python3 /tmp/dfl/ec.py $SOCK "$1" 300 | cut -c1-120; }
 toks(){ python3 -c "import json,sys;print(' '.join(p['token'] for p in json.load(open(sys.argv[1]))['parts']))" $1; }

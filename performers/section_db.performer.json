@@ -44,9 +44,9 @@
     }
   ],
   "extensions": [
-    "tex_is_bs",
-    "tex_fs_lo",
-    "tex_is_lo",
-    "tex_lik_lo"
+    "intimate_strings_bs",
+    "frozen_strings_lo",
+    "intimate_strings_lo",
+    "liikkuva_lo"
   ]
 }

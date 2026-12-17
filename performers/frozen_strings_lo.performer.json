@@ -1,5 +1,5 @@
 {
- "name": "tex_fs_lo",
+ "name": "frozen_strings_lo",
  "leader": "FS_Lo_Harm_Trem",
  "channel": 1,
  "default": "Harm_Trem",

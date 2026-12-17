@@ -47,7 +47,7 @@ INIT_CC = [{"controller": 11, "value": 127}]
 
 # Gain in the hall per patch and register group (Owner 2026-12-15, variant C): scripts/texture_levels.json, derived from the
 # in-hall measurement by scripts/make_texture_levels.py. It replaces the library gain. The low sections (cellos, basses) play
-# their own Frozen / Intimate instances (performers tex_fs_lo / tex_is_lo, tokens FS_Lo_* / IS_Lo_*, states copied from the
+# their own Frozen / Intimate instances (performers frozen_strings_lo / intimate_strings_lo, tokens FS_Lo_* / IS_Lo_*, states copied from the
 # FS_* / IS_* states); Liikkuva has its own High / Low patches.
 LEVELS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "texture_levels.json")))["groups"]
 
@@ -77,7 +77,7 @@ def write(d):
 # composer CC11 -> CC1 (dynamics) only; initial composer dynamics 90 (about the level of SM mf at CC11 70 in the measurements)
 INIT = [{"controller": 11, "value": 90}]
 
-for key, name in (("sfa_fstr", "tex_fs"), ("sfa_istr", "tex_is")):
+for key, name in (("sfa_fstr", "frozen_strings"), ("sfa_istr", "intimate_strings")):
     lib = load(f"{key}_texture.profile.json")
     for group, suffix in (("hi", ""), ("lo", "_lo")):
         parts = []
@@ -90,10 +90,10 @@ for key, name in (("sfa_fstr", "tex_fs"), ("sfa_istr", "tex_is")):
     if key == "sfa_istr":
         # Basses: their own Intimate pizzicato instance (Owner 2026-12-15): one patch cannot sit level with SM in cellos and basses.
         t = next(t for t in lib["techniques"] if t["select"]["part"] == "IS_Pizz")
-        write(performer("tex_is_bs", hall_gain("bs", [{"token": "IS_Bs_Pizz", "profile": part_profile(lib, t), "init_cc": INIT_CC}]), INIT))
+        write(performer("intimate_strings_bs", hall_gain("bs", [{"token": "IS_Bs_Pizz", "profile": part_profile(lib, t), "init_cc": INIT_CC}]), INIT))
 
 lik = load("lik_standalone_texture.profile.json")
-for variant, name in (("Hi", "tex_lik_hi"), ("Lo", "tex_lik_lo")):
+for variant, name in (("Hi", "liikkuva_hi"), ("Lo", "liikkuva_lo")):
     parts = []
     for t in lik["techniques"]:
         token = t["select"]["part"].replace("{S}", variant)

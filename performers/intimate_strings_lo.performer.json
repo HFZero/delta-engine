@@ -1,11 +1,11 @@
 {
- "name": "tex_is",
- "leader": "IS_Lng",
+ "name": "intimate_strings_lo",
+ "leader": "IS_Lo_Lng",
  "channel": 1,
  "default": "Lng",
  "parts": [
   {
-   "token": "IS_Lng",
+   "token": "IS_Lo_Lng",
    "profile": {
     "schema": "delta.library_profile/v1",
     "profile_id": "sfa.istr.texture.long",
@@ -59,10 +59,10 @@
      "value": 127
     }
    ],
-   "level_offset_db": -4.3
+   "level_offset_db": -8.1
   },
   {
-   "token": "IS_Lng_CS",
+   "token": "IS_Lo_Lng_CS",
    "profile": {
     "schema": "delta.library_profile/v1",
     "profile_id": "sfa.istr.texture.long_con_sordino",
@@ -116,10 +116,10 @@
      "value": 127
     }
    ],
-   "level_offset_db": -1.8
+   "level_offset_db": -4.4
   },
   {
-   "token": "IS_Lng_Flt",
+   "token": "IS_Lo_Lng_Flt",
    "profile": {
     "schema": "delta.library_profile/v1",
     "profile_id": "sfa.istr.texture.long_flautando",
@@ -173,10 +173,10 @@
      "value": 127
     }
    ],
-   "level_offset_db": 6.8
+   "level_offset_db": 4.3
   },
   {
-   "token": "IS_Lng_Half",
+   "token": "IS_Lo_Lng_Half",
    "profile": {
     "schema": "delta.library_profile/v1",
     "profile_id": "sfa.istr.texture.long_half_section",
@@ -230,10 +230,10 @@
      "value": 127
     }
    ],
-   "level_offset_db": -3.3
+   "level_offset_db": -3.4
   },
   {
-   "token": "IS_Lng_Harm",
+   "token": "IS_Lo_Lng_Harm",
    "profile": {
     "schema": "delta.library_profile/v1",
     "profile_id": "sfa.istr.texture.long_harmonics",
@@ -287,10 +287,10 @@
      "value": 127
     }
    ],
-   "level_offset_db": -2.5
+   "level_offset_db": -3.9
   },
   {
-   "token": "IS_Pizz",
+   "token": "IS_Lo_Pizz",
    "profile": {
     "schema": "delta.library_profile/v1",
     "profile_id": "sfa.istr.texture.pizzicato",
@@ -344,19 +344,15 @@
      "value": 127
     }
    ],
-   "level_offset_db": -3.1,
+   "level_offset_db": 5.7,
    "velocity_curve": [
     [
-     64,
+     90,
      20
     ],
     [
-     90,
-     61
-    ],
-    [
      110,
-     127
+     116
     ],
     [
      127,
@@ -365,7 +361,7 @@
    ]
   },
   {
-   "token": "IS_Sht",
+   "token": "IS_Lo_Sht",
    "profile": {
     "schema": "delta.library_profile/v1",
     "profile_id": "sfa.istr.texture.short",
@@ -419,10 +415,10 @@
      "value": 127
     }
    ],
-   "level_offset_db": -4.7
+   "level_offset_db": -7.6
   },
   {
-   "token": "IS_Sht_CL",
+   "token": "IS_Lo_Sht_CL",
    "profile": {
     "schema": "delta.library_profile/v1",
     "profile_id": "sfa.istr.texture.short_col_legno",
@@ -476,10 +472,10 @@
      "value": 127
     }
    ],
-   "level_offset_db": -2.8
+   "level_offset_db": -6.8
   },
   {
-   "token": "IS_Sht_CS",
+   "token": "IS_Lo_Sht_CS",
    "profile": {
     "schema": "delta.library_profile/v1",
     "profile_id": "sfa.istr.texture.short_con_sordino",
@@ -533,7 +529,7 @@
      "value": 127
     }
    ],
-   "level_offset_db": -0.8
+   "level_offset_db": -6.0
   }
  ],
  "init": [

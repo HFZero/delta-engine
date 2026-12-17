@@ -88,7 +88,7 @@ for g, adj in ADJUST.items():
         v = out["groups"][g]["tokens"][tok]
         v["level_offset_db"] = round(v["level_offset_db"] + db, 1)
         v["adjust_db"] = db
-# Basses' own Intimate pizzicato (IS_Bs_Pizz, performer tex_is_bs): starts from the cello value minus the measured 10 dB excess
+# Basses' own Intimate pizzicato (IS_Bs_Pizz, performer intimate_strings_bs): starts from the cello value minus the measured 10 dB excess
 # (docs/measurements/is_lo_pizz_after_2026-12-15.json: basses +10.4 dB over SM at v90).
 lo_pizz = out["groups"]["lo"]["tokens"]["IS_Lo_Pizz"]
 out["groups"]["bs"] = {"section": "section_db", "tokens": {"IS_Bs_Pizz": {"kind": "pluck", "level_offset_db": round(lo_pizz["level_offset_db"] - 10.0, 1),
