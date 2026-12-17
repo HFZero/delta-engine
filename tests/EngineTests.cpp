@@ -432,6 +432,18 @@ TEST_CASE("instrument.trim.set scales the output smoothly and is validated", "[e
     rig.render(9600, L, R);
     CHECK(peakOf(L, 8000, 9600) == Catch::Approx(before).margin(0.01f));
 
+    // Up to +24 dB (texture libraries seated in the hall need more than +12): +18 dB against -12 dB is a factor 31.6 (master
+    // limiter off, so the float output may pass full scale).
+    REQUIRE(isOk(rig.send(R"({"id":10,"cmd":"master.limiter.set","enabled":false})")));
+    L.clear(); R.clear();
+    REQUIRE(isOk(rig.send(R"({"id":7,"cmd":"instrument.trim.set","token":"T","db":-12})")));
+    rig.render(9600, L, R);
+    const float low = peakOf(L, 8000, 9600);
+    L.clear(); R.clear();
+    REQUIRE(isOk(rig.send(R"({"id":9,"cmd":"instrument.trim.set","token":"T","db":18})")));
+    rig.render(9600, L, R);
+    CHECK(peakOf(L, 8000, 9600) / low == Catch::Approx(31.62f).margin(1.0f));
+    REQUIRE(isOk(rig.send(R"({"id":8,"cmd":"instrument.trim.set","token":"T","db":0})")));
     CHECK_FALSE(isOk(rig.send(R"({"id":4,"cmd":"instrument.trim.set","token":"T","db":30})")));
     CHECK_FALSE(isOk(rig.send(R"({"id":5,"cmd":"instrument.trim.set","token":"nope","db":0})")));
     CHECK_FALSE(isOk(rig.send(R"({"id":6,"cmd":"instrument.trim.set","token":"T"})")));

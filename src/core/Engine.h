@@ -131,7 +131,7 @@ public:
     void renderBlock(int numSamples, std::atomic<std::uint64_t>& staleParams) noexcept;
     const juce::AudioBuffer<float>& output() const { return scratch; }
     int mainOutputChannels() const { return mainOuts; }
-    /** Any thread: output trim of this instrument in dB (-24..12; 0 = unity). The audio thread ramps to it linearly over each block (no clicks). */
+    /** Any thread: output trim of this instrument in dB (-24..24; 0 = unity). The audio thread ramps to it linearly over each block (no clicks). */
     void setTrimDb(float db) noexcept { trimDbValue.store(db, std::memory_order_relaxed); trimTarget.store(std::pow(10.0f, db / 20.0f), std::memory_order_relaxed); }
     float trimDb() const noexcept { return trimDbValue.load(std::memory_order_relaxed); }
     /** Any thread: which stereo output of the plugin feeds the mix. 1 = the main output (default); 2.. = the plugin's auxiliary

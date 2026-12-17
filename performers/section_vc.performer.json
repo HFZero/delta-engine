@@ -40,8 +40,8 @@
     }
   ],
   "extensions": [
-    "frozen_strings",
-    "intimate_strings",
+    "frozen_strings_lo",
+    "intimate_strings_lo",
     "liikkuva_lo"
   ]
 }

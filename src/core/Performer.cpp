@@ -62,6 +62,23 @@ var cc(int channel, int controller, int value)
     return var(o);
 }
 
+/** Part `velocity_curve`: linear between the points, flat outside them; velocity 0 (a note-off) stays 0. */
+int curveVelocity(const std::vector<std::pair<int, int>>& curve, int v)
+{
+    if (curve.empty() || v <= 0)
+        return v;
+    if (v <= curve.front().first)
+        return curve.front().second;
+    for (size_t i = 1; i < curve.size(); ++i)
+        if (v <= curve[i].first)
+        {
+            const auto [x0, y0] = curve[i - 1];
+            const auto [x1, y1] = curve[i];
+            return juce::jlimit(1, 127, static_cast<int>(std::lround(y0 + (y1 - y0) * static_cast<double>(v - x0) / (x1 - x0))));
+        }
+    return curve.back().second;
+}
+
 var note(const char* type, juce::int64 at, int channel, int n, int velocity)
 {
     auto* o = new juce::DynamicObject();
@@ -137,8 +154,8 @@ PerformerPart PerformerService::parsePart(const var& part, const juce::File& bas
         if (level.isInt() || level.isInt64() || level.isDouble())
         {
             const double db = static_cast<double>(level);
-            if (!(db >= -24.0 && db <= 12.0))
-                pr::fail(pr::err::invalidField, "part '" + out.token + "': level_offset_db must be in -24..12");
+            if (!(db >= -24.0 && db <= 24.0))
+                pr::fail(pr::err::invalidField, "part '" + out.token + "': level_offset_db must be in -24..24");
             out.levelOffsetDb = db;
         }
         var width = part["width"];
@@ -179,6 +196,27 @@ PerformerPart PerformerService::parsePart(const var& part, const juce::File& bas
                 const int v = static_cast<int>(pr::requireInt(e, "value", 0, 127));
                 out.initCc.emplace_back(c, v);
             }
+        if (part["velocity_curve"].isArray())
+        {
+            // [[in, out], ...]: at least two points, `in` strictly rising, both 1..127; linear between points, held flat outside them
+            int lastIn = 0;
+            for (auto& pt : *part["velocity_curve"].getArray())
+            {
+                const auto* a = pt.getArray();
+                if (a == nullptr || a->size() != 2 || !(a->getReference(0).isInt() || a->getReference(0).isInt64())
+                    || !(a->getReference(1).isInt() || a->getReference(1).isInt64()))
+                    pr::fail(pr::err::invalidField, "part '" + out.token + "': velocity_curve points must be [in, out] integers");
+                const int in = static_cast<int>(a->getReference(0)), o = static_cast<int>(a->getReference(1));
+                if (in < 1 || in > 127 || o < 1 || o > 127 || in <= lastIn)
+                    pr::fail(pr::err::invalidField, "part '" + out.token + "': velocity_curve needs 1..127 values and rising inputs");
+                lastIn = in;
+                out.velocityCurve.emplace_back(in, o);
+            }
+            if (out.velocityCurve.size() < 2)
+                pr::fail(pr::err::invalidField, "part '" + out.token + "': velocity_curve needs at least two points");
+        }
+        else if (!part["velocity_curve"].isVoid())
+            pr::fail(pr::err::invalidField, "part '" + out.token + "': velocity_curve must be an array of [in, out]");
         var range = part["dynamics_range"];
         if (range.isVoid() && mix.isObject())
             range = mix["dynamics_cc1_range"];
@@ -896,7 +934,7 @@ var PerformerService::scheduleOwn(const String& name, const var& events)
                 if (sent < 0 || sent > 127)
                     pr::fail(pr::err::invalidField, "note " + String(n) + " transposed by " + String(part.transpose) + " on '" + part.token + "' is outside 0..127");
                 {
-                    auto e = note("noteOn", at, channel, sent, vel);
+                    auto e = note("noteOn", at, channel, sent, curveVelocity(part.velocityCurve, vel));
                     auto* eo = e.getDynamicObject();
                     eo->setProperty("technique", tech.id);
                     eo->setProperty("path", tech.tokens.joinIntoString("_"));

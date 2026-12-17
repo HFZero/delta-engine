@@ -69,7 +69,10 @@ for instr, (short, groups) in INSTR.items():
                 "init": [{"controller": 11, "value": 70}, {"controller": 1, "value": 40}, {"controller": 14, "value": 0}, {"controller": 34, "value": 0}]}  # CC14 distance 0 as on the solos (template Ensemble/Chamber state has 45); CC34 reverb wet 0 (Vln1 states have 64): the room comes from Delta
         # Texture performers extend the section's techniques automatically (docs/PERFORMER.md, "Extensions"); Liikkuva High for violins and
         # violas, Low for cellos and basses (assumption from the template's HS / LS groups, not confirmed by the Owner)
-        perf["extensions"] = ["frozen_strings", "intimate_strings", "liikkuva_hi" if instr in ("violin", "viola") else "liikkuva_lo"]
+        perf["extensions"] = ["frozen_strings", "intimate_strings", "liikkuva_hi"] if instr in ("violin", "viola") else ["frozen_strings_lo", "intimate_strings_lo", "liikkuva_lo"]
+        # Cellos and basses use their own Frozen / Intimate instances with low-register gains (Owner 2026-12-15, variant C: level per technique and per section)
+        if instr == "contrabass":   # the basses' own Intimate pizzicato first (the first extension holding a technique wins)
+            perf["extensions"] = ["intimate_strings_bs"] + perf["extensions"]
         if instr in XPOSE:
             for part in perf["parts"]: part["transpose"] = XPOSE[instr]
         json.dump(perf, open(f"{R}/performers/{name}.performer.json", "w"), indent=2)

@@ -130,7 +130,7 @@ public:
     juce::var settingsGet();
     juce::var settingsSet(const juce::var& params);
     /** instrument.cc.drop.set: controllers of this instrument that only `source:"timbre"` events may write (others are dropped). */
-    /** instrument.trim.set {token, db}: output trim of the instrument in dB (-24..12), smoothed on the audio thread. */
+    /** instrument.trim.set {token, db}: output trim of the instrument in dB (-24..24), smoothed on the audio thread. */
     juce::var trimSet(const juce::String& token, const juce::var& params);
     /** instrument.output.set {token, pair?, width?}: which stereo output of the plugin feeds the mix (1 = main, 2.. = auxiliary
         pairs, needs --aux-outputs) and the stereo width (side x width, 0..2) of that output. */

@@ -41,6 +41,8 @@ techniques and CC numbers come from the profiles; the engine routes and translat
 
 Definition: `{name, leader, channel, default, parts:[{token, profile | profilePath}], init:[{controller,value}]}`.
 Optional per part: `transpose` (semitones, -48..48) is added to every note sent to that part (noteOn and its noteOff); keyswitches are not moved; a result outside 0..127 is an `invalid_field` error. Used by the bass sections (Samplemodeling bass sounds an octave lower than written, template states have Transpose 0).
+
+Optional per part: `velocity_curve` (`[[in, out], ...]`, at least two points, integers 1..127, `in` strictly rising) maps the velocity of every note-on sent to that part: linear between the points, the first / last output below / above the curve; keyswitch notes keep their own velocity and a note-off is not touched. Anything else is an `invalid_field` error. Used by the Intimate Strings pizzicato patches, whose velocity spans about 5 dB against about 20 dB in SM pizzicato (Owner 2026-12-15).
 Relative `profilePath` resolves against `baseDir` (set automatically by `performer.load` with a `path`).
 Profile fields used per part: `expression.dynamics.translate`, `expression.vibrato.target`, `mics.channels`, and
 `techniques[]` (`id`, `path`, `support`, `select{method: always|keyswitch|controller, note [velocity, before] | target+value+reset}`, `overlap`).
@@ -113,7 +115,7 @@ call `performer.init` after loading, as for the other run state) and reports wha
 
 | field (profile -> part override) | does | engine call |
 |---|---|---|
-| `level_offset_db` number, or `{variant: dB}` with the part's `variant` -> `level_offset_db` | one gain for the part, -24..12 dB | `instrument.trim.set` |
+| `level_offset_db` number, or `{variant: dB}` with the part's `variant` -> `level_offset_db` | one gain for the part, -24..24 dB | `instrument.trim.set` |
 | `mix.native.output_pair` -> `output_pair` | which stereo output of the plugin is the part's sound: 1 = main, 2.. = auxiliary pair (Kontakt `st.2`) | `instrument.output.set` |
 | `mix.width` -> `width` | stereo width (side x w) of that output | `instrument.output.set` |
 | `mix.native.parameters` -> `params` | plugin parameters (id -> 0..1) set at init, e.g. Spitfire mic faders 8 (Close) 0, 9 (Tree) 1 | `instrument.params.set` |

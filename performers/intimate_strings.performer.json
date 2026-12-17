@@ -58,7 +58,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": -4.3
   },
   {
    "token": "IS_Lng_CS",
@@ -114,7 +115,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": -1.8
   },
   {
    "token": "IS_Lng_Flt",
@@ -170,7 +172,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": 6.8
   },
   {
    "token": "IS_Lng_Half",
@@ -226,7 +229,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": -3.3
   },
   {
    "token": "IS_Lng_Harm",
@@ -282,7 +286,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": -2.5
   },
   {
    "token": "IS_Pizz",
@@ -338,6 +343,25 @@
      "controller": 11,
      "value": 127
     }
+   ],
+   "level_offset_db": -3.1,
+   "velocity_curve": [
+    [
+     64,
+     20
+    ],
+    [
+     90,
+     61
+    ],
+    [
+     110,
+     127
+    ],
+    [
+     127,
+     127
+    ]
    ]
   },
   {
@@ -394,7 +418,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": -4.7
   },
   {
    "token": "IS_Sht_CL",
@@ -450,7 +475,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": -2.8
   },
   {
    "token": "IS_Sht_CS",
@@ -506,7 +532,8 @@
      "controller": 11,
      "value": 127
     }
-   ]
+   ],
+   "level_offset_db": -0.8
   }
  ],
  "init": [

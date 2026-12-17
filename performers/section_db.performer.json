@@ -44,8 +44,9 @@
     }
   ],
   "extensions": [
-    "frozen_strings",
-    "intimate_strings",
+    "intimate_strings_bs",
+    "frozen_strings_lo",
+    "intimate_strings_lo",
     "liikkuva_lo"
   ]
 }
